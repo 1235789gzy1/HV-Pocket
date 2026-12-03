@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Common Subpages -->
+    <string name="sub_loading">Loading…</string>
+    <string name="sub_refresh">Refresh</string>
+    <string name="sub_retry">Retry</string>
+    <string name="sub_cancel">Cancel</string>
+    <string name="sub_confirm">Confirm</string>
+    <string name="sub_close">Close</string>
+    <string name="sub_search">Search</string>
+    <string name="sub_search_items_hint">Search items…</string>
+    <string name="sub_not_logged_in">Please log in to HentaiVerse first.</string>
+    <string name="sub_network_error">Request failed: %1$s</string>
+    <string name="sub_empty_list">No entries found.</string>
+    <string name="sub_all">All</string>
+    <string name="sub_credits_label">Credits: %1$s</string>
+    <string name="sub_gp_label">GP: %1$s</string>
+    <string name="sub_action_success">Action completed.</string>
+
+    <!-- Character Inventory -->
+    <string name="sub_inv_total_value">Total Inventory Value</string>
+    <string name="sub_inv_total_value_sub">%1$d items (%2$d priced)</string>
+    <string name="sub_inv_unit_price">Ref: %1$s C</string>
+    <string name="sub_inv_row_total">Total: %1$s C</string>
+    <string name="sub_inv_tab_items">Inventory</string>
+    <string name="sub_inv_tab_slots">Battle Slots</string>
+    <string name="sub_inv_slot_empty">(Empty)</string>
+    <string name="sub_inv_cat_restoratives">Restoratives</string>
+    <string name="sub_inv_cat_infusions">Infusions</string>
+    <string name="sub_inv_cat_scrolls">Scrolls</string>
+    <string name="sub_inv_cat_crystals">Crystals</string>
+    <string name="sub_inv_cat_materials">Materials</string>
+    <string name="sub_inv_cat_tokens">Tokens</string>
+    <string name="sub_inv_cat_trophies">Trophies</string>
+    <string name="sub_inv_cat_artifacts">Artifacts</string>
+    <string name="sub_inv_cat_figurines">Figurines</string>
+    <string name="sub_inv_cat_monster">Monster Items</string>
+    <string name="sub_inv_cat_other">Other</string>
+
+    <!-- Character Abilities -->
+    <string name="sub_ab_points_header">Ability Points: %1$s · Mastery Points: %2$s</string>
+    <string name="sub_ab_equipped_slots">Equipped Ability Slots (%1$d)</string>
+    <string name="sub_ab_all_abilities">Abilities (%1$d)</string>
+    <string name="sub_ab_upgrade">Upgrade</string>
+    <string name="sub_ab_maxed">At Maximum</string>
+    <string name="sub_ab_upgrade_confirm_title">Upgrade Ability</string>
+    <string name="sub_ab_upgrade_confirm_msg">Spend Ability/Mastery Points to unlock or upgrade \"%1$s\"?</string>
+    <string name="sub_ab_slot_prefix">Slot #%1$s</string>
+    <string name="sub_ab_locked">Locked</string>
+    <string name="sub_ab_unlock_slot">Unlock Slot</string>
+    <string name="sub_ab_unlock_slot_confirm">Unlock ability slot #%1$s?</string>
+
+    <!-- Character Training -->
+    <string name="sub_tr_active_title">Active Training</string>
+    <string name="sub_tr_cancel_training">Cancel Training</string>
+    <string name="sub_tr_cancel_confirm">Cancel the currently active training? Spent credits are not refunded.</string>
+    <string name="sub_tr_train_btn">Train</string>
+    <string name="sub_tr_maxed">MAX</string>
+    <string name="sub_tr_confirm_title">Start Training</string>
+    <string name="sub_tr_confirm_msg">Start training \"%1$s\"?\nCost: %2$s Credits · Duration: %3$s</string>
+    <string name="sub_tr_cost_time">Cost: %1$s C · Time: %2$s</string>
+
+    <!-- Character Settings -->
+    <string name="sub_se_save">Save Settings</string>
+    <string name="sub_se_saved">Settings saved.</string>
+    <string name="sub_se_challenge_title">Challenge Level</string>
+    <string name="sub_se_title_section">Display Title</string>
+    <string name="sub_se_eqsets_title">Equipment Sets</string>
+    <string name="sub_se_vital_title">Vital Bar Style</string>
+    <string name="sub_se_shrine_title">Shrine Trophy Upgrades</string>
+    <string name="sub_se_font_title">Font Engine</string>
+    <string name="sub_se_use_custom_font">Use Custom Font</string>
+    <string name="sub_se_quickbar_summary">Quickbar &amp; Autocast slots (%1$d fields) are preserved automatically on save.</string>
+
+    <!-- Bazaar Item Shop -->
+    <string name="sub_shop_buy_tab">Store (Buy)</string>
+    <string name="sub_shop_sell_tab">Inventory (Sell)</string>
+    <string name="sub_shop_buy_price">Buy: %1$s C</string>
+    <string name="sub_shop_sell_price">Sell: %1$s C</string>
+    <string name="sub_shop_market_ref">Market Ref: %1$s C</string>
+    <string name="sub_shop_below_market_warn">NPC sell price is below market reference!</string>
+    <string name="sub_shop_buy_action">Buy</string>
+    <string name="sub_shop_sell_action">Sell</string>
+    <string name="sub_shop_qty_label">Quantity (Max: %1$s)</string>
+    <string name="sub_shop_total_cost">Total: %1$s Credits</string>
+    <string name="sub_shop_confirm_buy">Buy %1$d × %2$s for %3$s Credits?</string>
+    <string name="sub_shop_confirm_sell">Sell %1$d × %2$s for %3$s Credits?</string>
+    <string name="sub_shop_max">Max</string>
+
+    <!-- Bazaar Shrine -->
+    <string name="sub_shrine_donate_btn">Offer</string>
+    <string name="sub_shrine_reward_title">Shrine Reward</string>
+    <string name="sub_shrine_dialog_title">Make Offering</string>
+    <string name="sub_shrine_qty_label">Offerings Count (Owned: %1$d)</string>
+    <string name="sub_shrine_reward_slot_label">Equipment Reward Preference</string>
+    <string name="sub_shrine_slot_random">Default / Random</string>
+    <string name="sub_shrine_slot_1h">One-Handed Weapon</string>
+    <string name="sub_shrine_slot_2h">Two-Handed Weapon</string>
+    <string name="sub_shrine_slot_staff">Staff</string>
+    <string name="sub_shrine_slot_shield">Shield</string>
+    <string name="sub_shrine_slot_cloth">Cloth Armor</string>
+    <string name="sub_shrine_slot_light">Light Armor</string>
+    <string name="sub_shrine_slot_heavy">Heavy Armor</string>
+    <string name="sub_shrine_confirm_offer">Offer %1$d × %2$s to Snowflake?</string>
+    <string name="sub_shrine_owned">Owned: %1$d</string>
+
+    <!-- Bazaar MoogleMail -->
+    <string name="sub_mm_to">To</string>
+    <string name="sub_mm_subject">Subject</string>
+    <string name="sub_mm_body">Message</string>
+    <string name="sub_mm_attach_credits">Attach Credits (optional)</string>
+    <string name="sub_mm_send">Send Mail</string>
+    <string name="sub_mm_send_confirm">Send mail to \"%1$s\"?</string>
+    <string name="sub_mm_back">Back to List</string>
+    <string name="sub_mm_attachments">Attachments</string>
+    <string name="sub_mm_take_attachments">Take Attachments</string>
+    <string name="sub_mm_prev_page">Prev</string>
+    <string name="sub_mm_next_page">Next</string>
+    <string name="sub_mm_no_mail">No messages in this folder.</string>
+    <string name="sub_mm_unread">Unread</string>
+    <string name="sub_mm_read">Read</string>
+
+    <!-- Bazaar Lottery -->
+    <string name="sub_lot_grand_prize">Grand Prize</string>
+    <string name="sub_lot_secondary_prizes">Consolation Prizes</string>
+    <string name="sub_lot_tickets_held">Tickets Held: %1$s / %2$s</string>
+    <string name="sub_lot_ticket_cost">Ticket Cost: %1$s GP</string>
+    <string name="sub_lot_golden_stock">Golden Tickets: %1$d</string>
+    <string name="sub_lot_buy_tickets">Buy Tickets</string>
+    <string name="sub_lot_ticket_qty">Number of Tickets</string>
+    <string name="sub_lot_buy_confirm">Buy %1$d lottery ticket(s) for %2$s GP?</string>
+    <string name="sub_lot_prev">Previous</string>
+    <string name="sub_lot_next">Next</string>
+    <string name="sub_lot_today">Today</string>
+    <string name="sub_lot_weapon_tab">Weapon Lottery</string>
+    <string name="sub_lot_armor_tab">Armor Lottery</string>
+</resources>

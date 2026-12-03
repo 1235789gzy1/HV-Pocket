@@ -1,0 +1,425 @@
+package com.hentaiverse.app.feature.battle.data
+
+import com.hentaiverse.app.core.network.HvHttpClient
+import com.hentaiverse.app.feature.battle.domain.BattleStateManager
+import com.hentaiverse.app.feature.character.data.CharacterSubPagesParser
+import com.hentaiverse.app.feature.character.data.DynEquipData
+import com.hentaiverse.app.feature.character.data.EquipmentParser
+import com.hentaiverse.app.feature.character.data.EquipmentQuality
+import com.hentaiverse.app.feature.character.data.InventoryCategory
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.FormBody
+import okhttp3.Request
+import org.jsoup.Jsoup
+import timber.log.Timber
+import javax.inject.Inject
+import javax.inject.Singleton
+
+data class PreBattleEquipDurability(
+    val slotName: String,
+    val itemName: String,
+    val quality: EquipmentQuality,
+    val conditionText: String?,
+    val conditionPercent: Int?,
+    val energyText: String? = null,
+    val energyPercent: Int? = null,
+    val isUnavailable: Boolean,
+    val isEmpty: Boolean,
+)
+
+enum class QuickRepairOutcome {
+    DONE,
+    NONE_NEEDED,
+    FAILED,
+}
+
+data class PreBattleItemSlot(
+    val slotLabel: String,
+    val itemName: String,
+    val category: InventoryCategory?,
+    val stockQuantity: Long,
+    val isEmpty: Boolean,
+)
+
+data class PreBattleCheckState(
+    val isLoading: Boolean = false,
+    val isRepairing: Boolean = false,
+    val repairOutcome: QuickRepairOutcome? = null,
+    val repairMessage: String? = null,
+    val activeSet: Int = 1,
+    val equipment: List<PreBattleEquipDurability> = emptyList(),
+    val battleItems: List<PreBattleItemSlot> = emptyList(),
+    val hasLoaded: Boolean = false,
+    val error: Boolean = false,
+    val fetchedAtMillis: Long = 0L,
+) {
+    val lowDurabilityCount: Int
+        get() = equipment.count {
+            !it.isEmpty && !it.isUnavailable && (
+                (it.conditionPercent ?: 100) < LOW_DURABILITY_THRESHOLD ||
+                    (it.energyPercent ?: 100) < LOW_DURABILITY_THRESHOLD
+            )
+        }
+
+    val needsRepairCount: Int
+        get() = equipment.count {
+            !it.isEmpty && !it.isUnavailable && (
+                (it.conditionPercent != null && it.conditionPercent < 100) ||
+                    (it.energyPercent != null && it.energyPercent < 100)
+            )
+        }
+
+    val equippedItemCount: Int
+        get() = battleItems.count { !it.isEmpty }
+
+    val emptySlotCount: Int
+        get() = battleItems.count { it.isEmpty }
+
+    val outOfStockEquippedCount: Int
+        get() = battleItems.count { !it.isEmpty && it.stockQuantity <= 0L }
+
+    val lowStockEquippedCount: Int
+        get() = battleItems.count { !it.isEmpty && it.stockQuantity in 1L..9L }
+
+    companion object {
+        const val LOW_DURABILITY_THRESHOLD = 50
+        const val CRITICAL_DURABILITY_THRESHOLD = 25
+    }
+}
+
+/**
+ * Fetches equipped gear durability (`?s=Character&ss=eq`) and equipped battle item slots + stock
+ * (`?s=Character&ss=it`) for the pre-battle confirmation dialog.
+ *
+ * Uses a short TTL cache (60s) and automatically invalidates when a battle ends (`true -> false`)
+ * so rapid dialog re-opens do not trigger HV rate limits.
+ */
+@Singleton
+class PreBattleCheckRepository @Inject constructor(
+    private val httpClient: HvHttpClient,
+    private val equipmentParser: EquipmentParser,
+    private val subPagesParser: CharacterSubPagesParser,
+    private val battleStateManager: BattleStateManager,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _state = MutableStateFlow(PreBattleCheckState())
+    val state: StateFlow<PreBattleCheckState> = _state.asStateFlow()
+
+    init {
+        scope.launch {
+            var wasInBattle = battleStateManager.inBattle.value
+            battleStateManager.inBattle.collect { nowInBattle ->
+                if (wasInBattle && !nowInBattle) {
+                    invalidate()
+                }
+                wasInBattle = nowInBattle
+            }
+        }
+    }
+
+    fun invalidate() {
+        _state.update {
+            it.copy(
+                fetchedAtMillis = 0L,
+                repairOutcome = null,
+                repairMessage = null,
+            )
+        }
+    }
+
+    suspend fun load(force: Boolean = false) {
+        val current = _state.value
+        val now = System.currentTimeMillis()
+        if (current.isLoading) return
+        if (!force && current.hasLoaded && !current.error && (now - current.fetchedAtMillis) < CACHE_TTL_MILLIS) {
+            return
+        }
+
+        _state.update {
+            it.copy(
+                isLoading = true,
+                error = false,
+                repairOutcome = if (force && !it.isRepairing) null else it.repairOutcome,
+                repairMessage = if (force && !it.isRepairing) null else it.repairMessage,
+            )
+        }
+        try {
+            val (eqRes, invRes) = coroutineScope {
+                val eqDeferred = async { httpClient.get(EQUIPMENT_URL) }
+                val invDeferred = async { httpClient.get(INVENTORY_URL) }
+                eqDeferred.await() to invDeferred.await()
+            }
+
+            if (!eqRes.isSuccess && !invRes.isSuccess) {
+                _state.update { it.copy(isLoading = false, error = true) }
+                return
+            }
+
+            val parsedEqPage = if (eqRes.isSuccess) equipmentParser.parseEquipmentPage(eqRes.body) else null
+            val dynMap: Map<Long, DynEquipData> = if (
+                parsedEqPage != null &&
+                parsedEqPage.isLoggedIn &&
+                parsedEqPage.slots.any { it.inlineDetail == null && it.equipId != null }
+            ) {
+                fetchExternalDynEquipMap(eqRes.body)
+            } else {
+                emptyMap()
+            }
+
+            val eqList = if (parsedEqPage != null) {
+                if (!parsedEqPage.isLoggedIn) emptyList() else parsedEqPage.slots.map { slot ->
+                    val detail = slot.inlineDetail ?: slot.equipId?.let { id ->
+                        val dyn = dynMap[id]
+                        dyn?.detailHtml?.takeIf { it.isNotBlank() }?.let { detailHtml ->
+                            equipmentParser.parseDetailFragment(
+                                detailHtml = detailHtml,
+                                equipId = id,
+                                equipKey = dyn.key,
+                                name = dyn.title.ifBlank { slot.itemName },
+                                quality = if (dyn.qualityGrade > 0) EquipmentQuality.fromGrade(dyn.qualityGrade) else slot.quality,
+                            )
+                        }
+                    }
+                    val rawCond = detail?.condition
+                    val condPct = rawCond?.let { PERCENT_REGEX.find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
+                    val rawEnergy = detail?.energy
+                    val energyPct = rawEnergy?.let { PERCENT_REGEX.find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
+                    PreBattleEquipDurability(
+                        slotName = slot.slotName,
+                        itemName = slot.itemName,
+                        quality = slot.quality,
+                        conditionText = condPct?.let { "$it%" } ?: rawCond,
+                        conditionPercent = condPct,
+                        energyText = energyPct?.let { "$it%" } ?: rawEnergy,
+                        energyPercent = energyPct,
+                        isUnavailable = slot.isUnavailable,
+                        isEmpty = slot.isEmpty,
+                    )
+                }
+            } else current.equipment
+
+            val activeSet = parsedEqPage?.activeSet ?: current.activeSet
+
+            val itemSlots = if (invRes.isSuccess) {
+                val invPage = subPagesParser.parseInventory(invRes.body)
+                if (!invPage.isLoggedIn) emptyList() else {
+                    val byId = invPage.items.filter { it.itemId.isNotBlank() }.associateBy { it.itemId }
+                    val byName = invPage.items.associateBy { it.name.lowercase() }
+                    invPage.battleSlots.map { slot ->
+                        val empty = slot.itemName.isBlank() || slot.itemId == "0"
+                        val matched = if (empty) null else {
+                            byId[slot.itemId] ?: byName[slot.itemName.lowercase()]
+                        }
+                        PreBattleItemSlot(
+                            slotLabel = slot.slotLabel,
+                            itemName = slot.itemName,
+                            category = matched?.category,
+                            stockQuantity = matched?.quantity ?: 0L,
+                            isEmpty = empty,
+                        )
+                    }
+                }
+            } else current.battleItems
+
+            _state.update {
+                it.copy(
+                    isLoading = false,
+                    activeSet = activeSet,
+                    equipment = eqList,
+                    battleItems = itemSlots,
+                    hasLoaded = true,
+                    error = false,
+                    fetchedAtMillis = System.currentTimeMillis(),
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to load pre-battle equipment/item check")
+            _state.update { it.copy(isLoading = false, error = true) }
+        }
+    }
+
+    /**
+     * Fetches external `<script src=".../dynjs/...">` files referenced by `?s=Character&ss=eq`
+     * and parses `dynjs_equip` / `dynjs_eqstore` maps containing Condition & Energy HTML snippets.
+     */
+    private suspend fun fetchExternalDynEquipMap(eqHtml: String): Map<Long, DynEquipData> {
+        val doc = Jsoup.parse(eqHtml, BASE_URL)
+        val scriptUrls = doc.select("script[src*=/dynjs/]").mapNotNull { el ->
+            el.absUrl("src").takeIf { it.isNotBlank() }
+                ?: el.attr("src").trim().takeIf { it.isNotBlank() }?.let { raw ->
+                    when {
+                        raw.startsWith("http://") || raw.startsWith("https://") -> raw
+                        raw.startsWith("//") -> "https:$raw"
+                        raw.startsWith("/") -> "https://hentaiverse.org$raw"
+                        else -> "$BASE_URL$raw"
+                    }
+                }
+        }.distinct()
+
+        if (scriptUrls.isEmpty()) return emptyMap()
+
+        val responses = coroutineScope {
+            scriptUrls.map { url -> async { httpClient.get(url) } }.awaitAll()
+        }
+        val merged = linkedMapOf<Long, DynEquipData>()
+        responses.forEach { res ->
+            if (res.isSuccess && res.body.isNotBlank()) {
+                merged.putAll(equipmentParser.parseDynEquipMap(res.body))
+            }
+        }
+        return merged
+    }
+
+    /**
+     * 1-tap Quick Repair for all currently equipped gear via Armory Repair (`filter=equipped`).
+     */
+    suspend fun quickRepairEquipped() {
+        if (_state.value.isRepairing) return
+        _state.update {
+            it.copy(
+                isRepairing = true,
+                repairOutcome = null,
+                repairMessage = null,
+            )
+        }
+        try {
+            val getRes = httpClient.get(REPAIR_EQUIPPED_URL)
+            if (!getRes.isSuccess) {
+                _state.update {
+                    it.copy(
+                        isRepairing = false,
+                        repairOutcome = QuickRepairOutcome.FAILED,
+                        repairMessage = getRes.errorMessage ?: "HTTP ${getRes.statusCode}",
+                    )
+                }
+                return
+            }
+
+            val doc = Jsoup.parse(getRes.body, BASE_URL)
+            val form = doc.selectFirst("#equipform")
+            if (form == null) {
+                _state.update {
+                    it.copy(
+                        isRepairing = false,
+                        repairOutcome = QuickRepairOutcome.FAILED,
+                        repairMessage = null,
+                    )
+                }
+                return
+            }
+
+            val formAction = form.absUrl("action").takeIf { it.isNotBlank() } ?: REPAIR_EQUIPPED_URL
+            val formBuilder = FormBody.Builder()
+
+            // Hidden inputs (e.g. postoken)
+            form.select("input[type=hidden][name]").forEach { input ->
+                val name = input.attr("name").trim()
+                if (name.isNotEmpty()) {
+                    formBuilder.add(name, input.attr("value"))
+                }
+            }
+
+            // All enabled eqids[] checkboxes
+            val eqIds = mutableListOf<String>()
+            form.select("input[name='eqids[]'], input[name=eqids[]]").forEach { cb ->
+                if (!cb.hasAttr("disabled")) {
+                    val value = cb.attr("value").trim()
+                    if (value.isNotEmpty()) {
+                        eqIds += value
+                        formBuilder.add("eqids[]", value)
+                    }
+                }
+            }
+
+            if (eqIds.isEmpty()) {
+                load(force = true)
+                _state.update {
+                    it.copy(
+                        isRepairing = false,
+                        repairOutcome = QuickRepairOutcome.NONE_NEEDED,
+                        repairMessage = null,
+                    )
+                }
+                return
+            }
+
+            // Submit button name/value if present
+            val submitBtn = form.selectFirst("#equipsubmit, input[type=submit], button[type=submit]")
+            val submitName = submitBtn?.attr("name")?.trim().orEmpty()
+            if (submitName.isNotEmpty()) {
+                formBuilder.add(submitName, submitBtn?.attr("value").orEmpty())
+            }
+
+            val postResult = withContext(Dispatchers.IO) {
+                val client = httpClient.getClient()
+                val request = Request.Builder()
+                    .url(formAction)
+                    .post(formBuilder.build())
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    val bodyStr = response.body?.string().orEmpty()
+                    Triple(response.isSuccessful, response.code, bodyStr)
+                }
+            }
+
+            val (ok, code, postBody) = postResult
+            if (!ok) {
+                _state.update {
+                    it.copy(
+                        isRepairing = false,
+                        repairOutcome = QuickRepairOutcome.FAILED,
+                        repairMessage = "HTTP $code",
+                    )
+                }
+                return
+            }
+
+            val postDoc = Jsoup.parse(postBody, BASE_URL)
+            val serverMsg = postDoc.selectFirst("#messagebox_outer, #messagebox")
+                ?.text()?.trim()?.takeIf { it.isNotBlank() }
+
+            load(force = true)
+            _state.update {
+                it.copy(
+                    isRepairing = false,
+                    repairOutcome = QuickRepairOutcome.DONE,
+                    repairMessage = serverMsg,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Quick repair equipped gear failed")
+            _state.update {
+                it.copy(
+                    isRepairing = false,
+                    repairOutcome = QuickRepairOutcome.FAILED,
+                    repairMessage = e.localizedMessage ?: e.javaClass.simpleName,
+                )
+            }
+        }
+    }
+
+    companion object {
+        private const val CACHE_TTL_MILLIS = 60_000L
+        private const val BASE_URL = "https://hentaiverse.org/"
+        private const val EQUIPMENT_URL = "https://hentaiverse.org/?s=Character&ss=eq"
+        private const val INVENTORY_URL = "https://hentaiverse.org/?s=Character&ss=it"
+        private const val REPAIR_EQUIPPED_URL = "https://hentaiverse.org/?s=Bazaar&ss=am&screen=repair&filter=equipped"
+        private val PERCENT_REGEX = Regex("""(\d+)\s*%""")
+    }
+}

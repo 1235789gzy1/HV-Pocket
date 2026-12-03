@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dawn_dismiss_hint">点击关闭首页提醒</string>
+    <string name="news_check_now">立即检测遭遇战</string>
+    <string name="news_checking">正在检测遭遇战…</string>
+    <string name="news_check_dawn_and_encounter">已记录每日奖励，发现可进入的遭遇战。</string>
+    <string name="news_check_dawn">已记录每日奖励，未发现遭遇战。</string>
+    <string name="news_check_encounter">发现遭遇战，可在角色首页进入。</string>
+    <string name="news_check_no_events">未发现遭遇战。</string>
+    <string name="news_check_sign_in">请先登录 E-Hentai，再检测遭遇战。</string>
+    <string name="news_check_failed">检测失败，请检查网络或代理后重试。</string>
+</resources>

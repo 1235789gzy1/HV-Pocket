@@ -1,0 +1,398 @@
+package com.hentaiverse.app.feature.character.data
+
+import androidx.annotation.StringRes
+import com.hentaiverse.app.R
+import com.hentaiverse.app.core.network.HvHttpClient
+import com.hentaiverse.app.feature.battle.domain.BattleStateManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import timber.log.Timber
+import javax.inject.Inject
+import javax.inject.Singleton
+
+data class CharacterOverviewUiState(
+    val page: CharacterOverviewPage? = null,
+    val currencies: CurrencyBalances = CurrencyBalances(),
+    val pendingDeltas: Map<String, Int> = emptyMap(),
+    val isLoadingCharacter: Boolean = false,
+    val isLoadingCurrencies: Boolean = false,
+    val isSubmittingAction: Boolean = false,
+    @StringRes val errorMessageRes: Int? = null,
+    @StringRes val statusMessageRes: Int? = null,
+)
+
+/**
+ * 进程级角色数据与余额缓存仓库。
+ *
+ * 为避免切换标签页触发高频请求导致限速，仅在以下时机主动请求网络：
+ *  1. APP 冷启动首次进入主页；
+ *  2. 战斗状态由 true -> false（战斗结束返回主页）；
+ *  3. 用户手动点击刷新按钮，或提交加点/切换人格操作。
+ */
+@Singleton
+class CharacterOverviewRepository @Inject constructor(
+    private val httpClient: HvHttpClient,
+    private val characterParser: CharacterParser,
+    private val currencyParser: CurrencyParser,
+    private val battleStateManager: BattleStateManager,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private val _state = MutableStateFlow(CharacterOverviewUiState())
+    val state: StateFlow<CharacterOverviewUiState> = _state.asStateFlow()
+
+    @Volatile
+    private var needsRefresh: Boolean = true
+
+    @Volatile
+    private var wasInBattle: Boolean = battleStateManager.inBattle.value
+
+    init {
+        scope.launch {
+            battleStateManager.inBattle.collect { inBattle ->
+                if (wasInBattle && !inBattle) {
+                    needsRefresh = true
+                }
+                wasInBattle = inBattle
+            }
+        }
+    }
+
+    suspend fun ensureLoadedIfNeeded() {
+        val current = _state.value
+        if (!needsRefresh || current.isLoadingCharacter || current.isLoadingCurrencies) return
+        needsRefresh = false
+        refreshAll()
+    }
+
+    suspend fun refreshAll() {
+        needsRefresh = false
+        coroutineScope {
+            val charJob = async { fetchCharacterOverviewInternal() }
+            val currJob = async { fetchCurrenciesInternal() }
+            charJob.await()
+            currJob.await()
+        }
+    }
+
+    suspend fun refreshCurrencies() {
+        fetchCurrenciesInternal()
+    }
+
+    private suspend fun fetchCharacterOverviewInternal() {
+        if (_state.value.isLoadingCharacter) return
+        _state.update { it.copy(isLoadingCharacter = true, errorMessageRes = null) }
+        try {
+            val res = httpClient.get(CHARACTER_URL)
+            if (!res.isSuccess) {
+                _state.update {
+                    it.copy(isLoadingCharacter = false, errorMessageRes = R.string.character_load_failed)
+                }
+                return
+            }
+            val parsed = characterParser.parse(res.body, res.finalUrl)
+            if (parsed.isInBattle) {
+                needsRefresh = true
+                battleStateManager.markInBattle()
+                _state.update { it.copy(isLoadingCharacter = false) }
+                return
+            }
+            if (!parsed.isLoggedIn) {
+                needsRefresh = true
+                _state.update {
+                    it.copy(
+                        page = parsed,
+                        isLoadingCharacter = false,
+                        errorMessageRes = R.string.character_login_required,
+                    )
+                }
+                return
+            }
+            val partialNetworth = currencyParser.parseExchangePage(res.body)
+            _state.update { cur ->
+                cur.copy(
+                    page = parsed,
+                    currencies = if (!partialNetworth.credits.isNullOrBlank()) {
+                        cur.currencies.copy(credits = partialNetworth.credits)
+                    } else {
+                        cur.currencies
+                    },
+                    isLoadingCharacter = false,
+                    errorMessageRes = null,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to load character overview")
+            _state.update {
+                it.copy(isLoadingCharacter = false, errorMessageRes = R.string.character_load_failed)
+            }
+        }
+    }
+
+    private suspend fun fetchCurrenciesInternal() {
+        if (_state.value.isLoadingCurrencies) return
+        _state.update { it.copy(isLoadingCurrencies = true) }
+        try {
+            var credits: String? = null
+            var hath: String? = null
+            var gpRaw: Long? = null
+
+            coroutineScope {
+                val hathDeferred = async { httpClient.get(EXCHANGE_HATH_URL) }
+                val gpDeferred = async { httpClient.get(EXCHANGE_GP_URL) }
+
+                val hathRes = hathDeferred.await()
+                if (hathRes.isSuccess) {
+                    val p = currencyParser.parseExchangePage(hathRes.body)
+                    credits = p.credits ?: credits
+                    hath = p.hath ?: hath
+                }
+                val gpRes = gpDeferred.await()
+                if (gpRes.isSuccess) {
+                    val p = currencyParser.parseExchangePage(gpRes.body)
+                    credits = credits ?: p.credits
+                    gpRaw = p.gpRaw ?: gpRaw
+                }
+            }
+
+            if (!battleStateManager.inBattle.value && (credits == null || gpRaw == null)) {
+                val lotteryRes = httpClient.get(LOTTERY_URL)
+                if (lotteryRes.isSuccess) {
+                    val p = currencyParser.parseExchangePage(lotteryRes.body)
+                    credits = credits ?: p.credits
+                    gpRaw = gpRaw ?: p.gpRaw
+                }
+            }
+            if (!battleStateManager.inBattle.value && (credits == null || hath == null)) {
+                val mailRes = httpClient.get(MOOGLE_MAIL_URL)
+                if (mailRes.isSuccess) {
+                    val p = currencyParser.parseExchangePage(mailRes.body)
+                    credits = credits ?: p.credits
+                    hath = hath ?: p.hath
+                }
+            }
+
+            val formattedGp = gpRaw?.let(CurrencyParser::formatGp)
+
+            _state.update { cur ->
+                cur.copy(
+                    currencies = CurrencyBalances(
+                        credits = credits ?: cur.currencies.credits,
+                        hath = hath ?: cur.currencies.hath,
+                        gp = formattedGp?.value ?: cur.currencies.gp,
+                        gpUnit = formattedGp?.unit ?: cur.currencies.gpUnit,
+                        updatedAtMillis = System.currentTimeMillis(),
+                    ),
+                    isLoadingCurrencies = false,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to load currency balances")
+            _state.update { it.copy(isLoadingCurrencies = false) }
+        }
+    }
+
+    fun computePendingExpCost(page: CharacterOverviewPage?, deltas: Map<String, Int>): Long {
+        if (page == null) return 0L
+        return page.attributes.sumOf { attr ->
+            AttributeExpCalculator.deltaCost(attr.base, deltas[attr.key] ?: 0)
+        }
+    }
+
+    fun adjustAttribute(key: String, delta: Int) {
+        val current = _state.value
+        val page = current.page ?: return
+        val attr = page.attributes.firstOrNull { it.key == key } ?: return
+        val usableExp = page.usableExp
+
+        _state.update { cur ->
+            val oldDelta = cur.pendingDeltas[key] ?: 0
+            var newDelta = (oldDelta + delta).coerceAtLeast(1 - attr.base)
+            if (delta > 0 && usableExp != null) {
+                // 逐点校验经验预算，最多加到剩余经验允许的最大值
+                var candidate = oldDelta
+                val targetEnd = newDelta
+                while (candidate < targetEnd) {
+                    val trialMap = cur.pendingDeltas.toMutableMap().apply { put(key, candidate + 1) }
+                    if (computePendingExpCost(page, trialMap) <= usableExp) {
+                        candidate++
+                    } else {
+                        break
+                    }
+                }
+                if (candidate == oldDelta) {
+                    return@update cur.copy(statusMessageRes = R.string.character_insufficient_exp)
+                }
+                newDelta = candidate
+            }
+            val updatedMap = cur.pendingDeltas.toMutableMap()
+            if (newDelta == 0) updatedMap.remove(key) else updatedMap[key] = newDelta
+            cur.copy(pendingDeltas = updatedMap, statusMessageRes = null)
+        }
+    }
+
+    fun setAttributeTarget(key: String, targetValue: Int) {
+        val current = _state.value
+        val page = current.page ?: return
+        val attr = page.attributes.firstOrNull { it.key == key } ?: return
+        val desiredDelta = (targetValue.coerceAtLeast(1)) - attr.base
+        val usableExp = page.usableExp
+
+        _state.update { cur ->
+            val trialMap = cur.pendingDeltas.toMutableMap()
+            if (desiredDelta == 0) trialMap.remove(key) else trialMap[key] = desiredDelta
+            if (usableExp != null && computePendingExpCost(page, trialMap) > usableExp) {
+                return@update cur.copy(statusMessageRes = R.string.character_insufficient_exp)
+            }
+            cur.copy(pendingDeltas = trialMap, statusMessageRes = null)
+        }
+    }
+
+    fun resetAttributes() {
+        _state.update { it.copy(pendingDeltas = emptyMap(), statusMessageRes = null) }
+    }
+
+    suspend fun applyAttributes() {
+        val current = _state.value
+        val page = current.page ?: return
+        if (current.isSubmittingAction) return
+        if (current.pendingDeltas.values.none { it != 0 }) return
+        val usable = page.usableExp
+        if (usable != null && computePendingExpCost(page, current.pendingDeltas) > usable) {
+            _state.update { it.copy(statusMessageRes = R.string.character_insufficient_exp) }
+            return
+        }
+
+        _state.update { it.copy(isSubmittingAction = true, statusMessageRes = null) }
+        try {
+            val params = linkedMapOf<String, String>()
+            params.putAll(page.attrHiddenInputs)
+            page.attributes.forEach { attr ->
+                val fieldName = page.attrInputNames[attr.key] ?: attr.key
+                val delta = current.pendingDeltas[attr.key] ?: 0
+                val valueToSend = if (page.attrSubmitTotalValue) attr.base + delta else delta
+                params[fieldName] = valueToSend.toString()
+            }
+            val targetUrl = page.attrFormAction.ifBlank { CHARACTER_URL }
+            val res = httpClient.postForm(targetUrl, params)
+            if (!res.isSuccess) {
+                _state.update {
+                    it.copy(isSubmittingAction = false, statusMessageRes = R.string.character_apply_failed)
+                }
+                return
+            }
+            val updated = characterParser.parse(res.body, res.finalUrl)
+            if (updated.isInBattle) {
+                needsRefresh = true
+                battleStateManager.markInBattle()
+                _state.update { it.copy(isSubmittingAction = false, pendingDeltas = emptyMap()) }
+                return
+            }
+            if (!updated.isLoggedIn || updated.attributes.isEmpty()) {
+                _state.update {
+                    it.copy(isSubmittingAction = false, statusMessageRes = R.string.character_apply_failed)
+                }
+                return
+            }
+            val anyChanged = updated.attributes.any { next ->
+                val prev = page.attributes.firstOrNull { it.key == next.key }
+                prev != null && prev.base != next.base
+            }
+            if (!anyChanged) {
+                _state.update {
+                    it.copy(
+                        page = updated,
+                        isSubmittingAction = false,
+                        statusMessageRes = R.string.character_apply_failed,
+                    )
+                }
+                return
+            }
+            _state.update { cur ->
+                cur.copy(
+                    page = updated,
+                    pendingDeltas = emptyMap(),
+                    isSubmittingAction = false,
+                    statusMessageRes = R.string.character_apply_success,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to apply attribute allocation")
+            _state.update {
+                it.copy(isSubmittingAction = false, statusMessageRes = R.string.character_apply_failed)
+            }
+        }
+    }
+
+    suspend fun switchPersona(personaId: String) {
+        val current = _state.value
+        val page = current.page ?: return
+        if (current.isSubmittingAction) return
+        val currentSelectedId = page.personas.firstOrNull { it.isSelected }?.id
+        if (currentSelectedId == personaId) return
+
+        _state.update { it.copy(isSubmittingAction = true, statusMessageRes = null) }
+        try {
+            val params = linkedMapOf<String, String>()
+            params.putAll(page.personaHiddenInputs)
+            params["persona_set"] = personaId
+            val targetUrl = page.personaFormAction.ifBlank { CHARACTER_URL }
+            val res = httpClient.postForm(targetUrl, params)
+            if (!res.isSuccess) {
+                _state.update {
+                    it.copy(isSubmittingAction = false, statusMessageRes = R.string.character_persona_switch_failed)
+                }
+                return
+            }
+            val updated = characterParser.parse(res.body, res.finalUrl)
+            if (updated.isInBattle) {
+                needsRefresh = true
+                battleStateManager.markInBattle()
+                _state.update { it.copy(isSubmittingAction = false) }
+                return
+            }
+            _state.update { cur ->
+                cur.copy(
+                    page = updated,
+                    pendingDeltas = emptyMap(),
+                    isSubmittingAction = false,
+                    statusMessageRes = R.string.character_persona_switched,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to switch persona")
+            _state.update {
+                it.copy(isSubmittingAction = false, statusMessageRes = R.string.character_persona_switch_failed)
+            }
+        }
+    }
+
+    fun dismissStatusMessage() {
+        _state.update { it.copy(statusMessageRes = null) }
+    }
+
+    companion object {
+        const val CHARACTER_URL = "https://hentaiverse.org/?s=Character&ss=ch"
+        const val EXCHANGE_HATH_URL = "https://e-hentai.org/exchange.php?t=hath"
+        const val EXCHANGE_GP_URL = "https://e-hentai.org/exchange.php?t=gp"
+        const val LOTTERY_URL = "https://hentaiverse.org/?s=Bazaar&ss=la"
+        const val MOOGLE_MAIL_URL = "https://hentaiverse.org/?s=Bazaar&ss=mm"
+    }
+}

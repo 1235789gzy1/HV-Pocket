@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dawn_dismiss_hint">Tap to dismiss from home</string>
+    <string name="news_check_now">Check for an encounter now</string>
+    <string name="news_checking">Checking for an encounter…</string>
+    <string name="news_check_dawn_and_encounter">Daily reward recorded; an encounter is available.</string>
+    <string name="news_check_dawn">Daily reward recorded; no encounter is available.</string>
+    <string name="news_check_encounter">An encounter is available on the Character screen.</string>
+    <string name="news_check_no_events">No encounter found.</string>
+    <string name="news_check_sign_in">Sign in to E-Hentai before checking.</string>
+    <string name="news_check_failed">The check failed. Verify the network or proxy and try again.</string>
+</resources>

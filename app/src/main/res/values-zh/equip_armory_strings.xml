@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Character Equipment & Detail Sheet -->
+    <string name="eqa_refresh">刷新</string>
+    <string name="eqa_change">更换</string>
+    <string name="eqa_info">详情</string>
+    <string name="eqa_set_label">套装 %1$d</string>
+    <string name="eqa_empty_slot">（空）</string>
+    <string name="eqa_unavailable_slot">（当前主手武器不可用）</string>
+    <string name="eqa_login_expired">登录会话已过期，请重新登录。</string>
+    <string name="eqa_load_failed">加载失败：%1$s</string>
+    <string name="eqa_action_failed">操作失败：%1$s</string>
+    <string name="eqa_set_switched">已切换至套装 %1$d</string>
+    <string name="eqa_equip_success">装备已更新</string>
+    <string name="eqa_unequip">卸下当前装备</string>
+    <string name="eqa_equip_selected">装备</string>
+    <string name="eqa_select_for_slot">选择装备：%1$s</string>
+    <string name="eqa_no_candidates">该槽位没有可用的备选装备。</string>
+    <string name="eqa_combat_stats">战斗属性</string>
+    <string name="eqa_detail_title">装备详情</string>
+    <string name="eqa_detail_loading">正在加载装备详情…</string>
+    <string name="eqa_detail_unavailable">无法加载详情（缺少装备密钥）。</string>
+    <string name="eqa_detail_combat">战斗与加成属性</string>
+    <string name="eqa_detail_highlights">特效与伤害</string>
+    <string name="eqa_copy_url">复制链接</string>
+    <string name="eqa_copied">已复制</string>
+    <string name="eqa_share_url">分享</string>
+    <string name="eqa_mode_raw">原始</string>
+    <string name="eqa_mode_percent">百分比</string>
+    <string name="eqa_mode_max_potency">满潜能</string>
+    <string name="eqa_mode_lv500">Lv.500</string>
+    <string name="eqa_avg_roll">平均Roll: %1$.1f%%</string>
+    <string name="eqa_close">关闭</string>
+    <string name="eqa_cancel">取消</string>
+    <string name="eqa_confirm">确认</string>
+
+    <!-- Armory -->
+    <string name="eqa_armory_type_equipped">已装备</string>
+    <string name="eqa_armory_inv_cap">装备栏：%1$d / %2$d</string>
+    <string name="eqa_armory_store_cap">仓库：%1$d / %2$d</string>
+    <string name="eqa_armory_balance">余额：%1$s C</string>
+    <string name="eqa_armory_empty">当前分类下没有可用装备。</string>
+    <string name="eqa_armory_select_unprotected">全选未保护</string>
+    <string name="eqa_armory_select_better_sell">选出售更值</string>
+    <string name="eqa_armory_select_better_salvage">选分解更值</string>
+    <string name="eqa_armory_clear_selection">清空</string>
+    <string name="eqa_armory_selected_count">已选：%1$d</string>
+    <string name="eqa_armory_sell_value">出售：%1$s C</string>
+    <string name="eqa_armory_salvage_value">分解：~%1$s C</string>
+    <string name="eqa_armory_purchase_price">购买：%1$s C</string>
+    <string name="eqa_armory_sell_salvage_remains">同时出售分解残骸</string>
+    <string name="eqa_armory_replace_charms">替换损坏的符咒</string>
+    <string name="eqa_armory_confirm_title">确认%1$s</string>
+    <string name="eqa_armory_confirm_body">确定要对已选的 %2$d 件装备执行%1$s操作吗？</string>
+    <string name="eqa_armory_confirm_high_value_warn">警告：已选装备中包含 %1$d 件无双/传奇品质装备！</string>
+    <string name="eqa_armory_action_done">操作完成（%1$s）</string>
+    <string name="eqa_armory_organize_pin">置顶</string>
+    <string name="eqa_armory_organize_unpin">取消置顶</string>
+    <string name="eqa_armory_organize_store">存仓</string>
+    <string name="eqa_armory_organize_unstore">取仓</string>
+    <string name="eqa_armory_organize_protect">保护</string>
+    <string name="eqa_armory_organize_lock">锁定</string>
+    <string name="eqa_armory_organize_unlock">解除保护/锁定</string>
+    <string name="eqa_armory_total_credits">总计：%1$s C</string>
+    <string name="eqa_armory_total_materials">涉及材料：</string>
+
+    <!-- Armory Modify Detail -->
+    <string name="eqa_modify_title">改造装备</string>
+    <string name="eqa_modify_back">返回列表</string>
+    <string name="eqa_modify_upgrade_tier">强化等级：%1$s</string>
+    <string name="eqa_modify_charm_points">符咒点数：%1$s</string>
+    <string name="eqa_modify_charms">符咒槽位</string>
+    <string name="eqa_modify_base_rolls">基础属性 Roll 值</string>
+    <string name="eqa_modify_upgrade_cost">预计升级开销：%1$s C</string>
+    <string name="eqa_modify_upgrade_btn">强化升级</string>
+    <string name="eqa_modify_fully_upgraded">已满级</string>
+    <string name="eqa_modify_confirm_upgrade">确认强化</string>
+    <string name="eqa_modify_confirm_upgrade_body">确定要强化 %1$s 吗？将消耗所需材料与 Credits。</string>
+    <string name="eqa_modify_actions">改造操作</string>
+</resources>

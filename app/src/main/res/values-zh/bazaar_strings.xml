@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="monsterlab_login_expired">登录已过期，请重新登录。</string>
+    <string name="monsterlab_refreshed_gifts">已刷新并记录今日礼物：%1$d 件。</string>
+    <string name="monsterlab_refreshed_monsters">已刷新 %1$d 只怪物的状态。</string>
+    <string name="monsterlab_pills_used">已使用快乐药丸（槽位 #%1$d）。</string>
+    <string name="monsterlab_monster_fed">已喂食槽位 #%1$d 的怪物。</string>
+    <string name="monsterlab_logs_reset">已重置怪物实验室礼物记录。</string>
+    <string name="monsterlab_refresh_failed">刷新怪物实验室失败。</string>
+    <string name="monsterlab_list_unavailable">服务器未返回可读取的怪物列表。仍显示先前已加载的槽位（如有）。</string>
+    <string name="monsterlab_action_failed">怪物实验室操作失败。</string>
+    <string name="monsterlab_http_error">请求失败（HTTP %1$d）。</string>
+    <string name="monsterlab_popup_summary">%1$s：%2$d 只怪物共赠送了 %3$d 件礼物</string>
+    <string name="monsterlab_feed_cost_counts">需要：%1$d 份怪物料理、%2$d 份怪物饲料</string>
+    <string name="monsterlab_unlock_with_stock">解锁怪物槽（%1$d 混沌代币） · 库存：%2$d</string>
+    <string name="monsterlab_empty_slot">空槽</string>
+    <string name="monsterlab_level_race">等级 %1$d · %2$s</string>
+    <string name="monsterlab_race_arthropod">节肢动物</string>
+    <string name="monsterlab_race_avion">飞禽</string>
+    <string name="monsterlab_race_beast">野兽</string>
+    <string name="monsterlab_race_celestial">天人</string>
+    <string name="monsterlab_race_daimon">魔灵</string>
+    <string name="monsterlab_race_dragonkin">龙类</string>
+    <string name="monsterlab_race_elemental">元素</string>
+    <string name="monsterlab_race_giant">巨人</string>
+    <string name="monsterlab_race_humanoid">类人</string>
+    <string name="monsterlab_race_mechanoid">机器人</string>
+    <string name="monsterlab_race_reptilian">爬行动物</string>
+    <string name="monsterlab_race_sprite">妖精</string>
+    <string name="monsterlab_race_undead">不死族</string>
+    <string name="monsterlab_race_unknown">未知</string>
+</resources>

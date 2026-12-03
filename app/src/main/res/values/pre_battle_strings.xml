@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pre_battle_equip_section">Equipment Durability (SET %1$d)</string>
+    <string name="pre_battle_items_section">Equipped Battle Items (%1$d / %2$d)</string>
+    <string name="pre_battle_items_hint">Only items equipped in battle slots can be used during combat.</string>
+    <string name="pre_battle_loading">Checking gear durability and battle items…</string>
+    <string name="pre_battle_load_failed">Could not load pre-battle status. You can still enter or retry.</string>
+    <string name="pre_battle_low_durability_warn">%1$d equipped item(s) below 50%% durability!</string>
+    <string name="pre_battle_no_items_warn">No battle items equipped! Inventory items cannot be used unless equipped.</string>
+    <string name="pre_battle_out_of_stock_warn">%1$d equipped battle item(s) have 0 stock remaining.</string>
+    <string name="pre_battle_empty_slots">+%1$d empty battle slot(s)</string>
+    <string name="pre_battle_slot_empty">(Empty)</string>
+    <string name="pre_battle_slot_unavailable">(Unavailable)</string>
+    <string name="pre_battle_goto_repair">Repair</string>
+    <string name="pre_battle_goto_inventory">Equip Items</string>
+    <string name="pre_battle_quick_repair">Quick Repair</string>
+    <string name="pre_battle_repairing">Repairing…</string>
+    <string name="pre_battle_repair_done">Equipped gear repaired!</string>
+    <string name="pre_battle_repair_none">All equipped gear is already at full condition.</string>
+    <string name="pre_battle_repair_failed">Quick repair failed.</string>
+    <string name="pre_battle_cat_restorative">Restorative</string>
+    <string name="pre_battle_cat_infusion">Infusion</string>
+    <string name="pre_battle_cat_scroll">Scroll</string>
+    <string name="pre_battle_cat_other">Item</string>
+</resources>

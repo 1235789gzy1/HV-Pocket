@@ -1,0 +1,138 @@
+package com.hentaiverse.app.feature.battle.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BattleParserTest {
+
+    private val parser = BattleParser()
+
+    @Test
+    fun `parses overcharge dots spirit stance elite monsters and skillbook 3rd-arg icons`() {
+        val html = """
+            <html><body>
+              <div id="pane_vitals">
+                <div id="vcp">
+                  <div>
+                    <div class="vc"></div><div class="vc"></div><div class="vc"></div>
+                    <div class="vc"></div><div class="vc vcr"></div>
+                  </div>
+                </div>
+                <div id="vrhd">11172</div>
+                <div id="vrm">5891</div>
+                <div id="vbs"><img src="/y/s/bar_red.png" style="width:144px"></div>
+              </div>
+              <div id="pane_action">
+                <img id="ckey_spirit" src="/y/battle/spirit_a.png" onclick="battle.lock_action(this,0,'spirit')">
+              </div>
+              <div id="quickbar">
+                <div class="btqs" onclick="battle.set_hostile_skill('magic', 213)" onmouseover="battle.set_infopane_spell('Imperil', 'Weakens monster defense.', 'imperil', 10, 0, 0)">
+                  <img class="btqi" src="/y/a/imperil.png"><img class="btqb" src="/y/ab/b.png">
+                </div>
+                <div class="btqs" onclick="battle.set_hostile_skill('magic', 142)" onmouseover="battle.set_infopane_spell('Downburst', 'Wind spell.', 'downburst', 12, 0, 0)">
+                  <img class="btqi" src="/y/a/downburst.png"><img class="btqb" src="/y/ab/1.png">
+                </div>
+              </div>
+              <div id="table_magic">
+                <div class="bts">
+                  <div id="213" class="btsd" onmouseover="battle.set_infopane_spell('Imperil', 'Weakens monster defense.', 'imperil', 10, 0, 0)">
+                    <div>Imperil</div>
+                  </div>
+                </div>
+              </div>
+              <div id="mkey_1" class="btm1" onclick="battle.commit_target(1)">
+                <div class="btm2" style="background:#FFD54F"><div>500</div></div>
+                <div class="btm3"><div class="fc2"><div>Timepiece Phase II</div></div></div>
+                <div class="btm4"><img alt="health" style="width:120px"></div>
+              </div>
+              <div id="mkey_2" class="btm1" onclick="battle.commit_target(2)">
+                <div class="btm2"><div>500</div></div>
+                <div class="btm3"><div class="fc2"><div>Slime</div></div></div>
+                <div class="btm4"><img alt="health" style="width:60px"></div>
+              </div>
+            </body></html>
+        """.trimIndent()
+
+        val page = parser.parse(html)
+        assertTrue(page.isInBattle)
+        assertTrue(page.vitals.spiritStanceActive)
+        assertEquals(4.5f, page.vitals.overchargeOrbs, 0.01f)
+        assertEquals(112, page.vitals.overchargePercent)
+
+        assertEquals(1, page.spells.size)
+        assertEquals("/y/a/imperil.png", page.spells.single().iconUrl)
+
+        assertEquals(2, page.quickSkills.size)
+        assertEquals("", page.quickSkills[0].hotkey)
+        assertEquals("1", page.quickSkills[1].hotkey)
+
+        assertEquals(2, page.enemies.size)
+        assertTrue(page.enemies[0].isElite)
+        assertEquals("#FFD54F", page.enemies[0].eliteColorHex)
+        assertFalse(page.enemies[1].isElite)
+    }
+
+    @Test
+    fun `parses orange overcharge bar and inactive spirit icon`() {
+        val html = """
+            <html><body>
+              <div id="pane_vitals">
+                <img src="/y/s/bar_orange.png" style="width:207px">
+                <div id="vrhd">1000</div>
+              </div>
+              <div id="pane_action">
+                <img id="ckey_spirit" src="/y/battle/spirit_n.png" onclick="battle.lock_action(this,0,'spirit')">
+              </div>
+            </body></html>
+        """.trimIndent()
+        val page = parser.parse(html)
+        assertFalse(page.vitals.spiritStanceActive)
+        assertEquals(5.0f, page.vitals.overchargeOrbs, 0.05f)
+        assertEquals(125, page.vitals.overchargePercent)
+    }
+
+    @Test
+    fun `parses player buffs with duration detects spark triggered and skill action mode`() {
+        val html = """
+            <html><body>
+              <div id="pane_vitals">
+                <div id="vrhd">250</div>
+                <img src="/y/s/bar_green.png" style="width:20px">
+              </div>
+              <div id="pane_effects">
+                <img src="/y/e/regen.png" onmouseover="battle.set_infopane_effect('Regen', 'Heals every turn', 12)">
+                <img src="/y/e/fallenshield.png" onmouseover="battle.set_infopane_effect('Spark Triggered', 'Spark consumed', 5)">
+              </div>
+              <div id="quickbar">
+                <div class="btqs" onclick="battle.lock_action(this,1,'skill',2301); battle.set_hostile_skill(2301)"
+                     onmouseover="battle.set_infopane_spell('Skyward Sword','Slash','skyward',0,2,5)">
+                  <img class="btqi" src="/y/a/skyward.png">
+                </div>
+                <div class="btqs" onclick="battle.lock_action(this,1,'magic','412'); battle.set_friendly_skill('412')"
+                     onmouseover="battle.set_infopane_spell('Full-Cure','Heal','fullcure',10,0,8)">
+                  <img class="btqi" src="/y/a/fullcure.png">
+                </div>
+              </div>
+              <table id="textlog"><tr><td>Your Spark of Life restores you from the brink of defeat.</td></tr></table>
+            </body></html>
+        """.trimIndent()
+
+        val page = parser.parse(html)
+        assertTrue(page.sparkTriggered)
+        assertEquals(2, page.playerEffects.size)
+        assertEquals("Regen", page.playerEffects[0].name)
+        assertEquals(12, page.playerEffects[0].durationTurns)
+        assertEquals("/y/e/fallenshield.png", page.playerEffects[1].iconUrl)
+
+        assertEquals(2, page.quickSkills.size)
+        assertTrue(page.quickSkills[0].isAvailable)
+        assertEquals(2301, page.quickSkills[0].skillId)
+        assertEquals("skill", page.quickSkills[0].actionMode)
+        assertTrue(page.quickSkills[1].isAvailable)
+        assertEquals(412, page.quickSkills[1].skillId)
+        assertEquals("magic", page.quickSkills[1].actionMode)
+        assertTrue(page.quickSkills[1].isFriendly)
+    }
+}

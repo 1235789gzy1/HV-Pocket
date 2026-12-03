@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 通用子页 -->
+    <string name="sub_loading">加载中…</string>
+    <string name="sub_refresh">刷新</string>
+    <string name="sub_retry">重试</string>
+    <string name="sub_cancel">取消</string>
+    <string name="sub_confirm">确认</string>
+    <string name="sub_close">关闭</string>
+    <string name="sub_search">搜索</string>
+    <string name="sub_search_items_hint">搜索物品名称…</string>
+    <string name="sub_not_logged_in">请先登录 HentaiVerse。</string>
+    <string name="sub_network_error">请求失败：%1$s</string>
+    <string name="sub_empty_list">暂无数据。</string>
+    <string name="sub_all">全部</string>
+    <string name="sub_credits_label">Credits：%1$s</string>
+    <string name="sub_gp_label">GP：%1$s</string>
+    <string name="sub_action_success">操作成功。</string>
+
+    <!-- 角色物品栏 -->
+    <string name="sub_inv_total_value">库存总估值</string>
+    <string name="sub_inv_total_value_sub">共 %1$d 种物品（%2$d 种已定价）</string>
+    <string name="sub_inv_unit_price">参考价：%1$s C</string>
+    <string name="sub_inv_row_total">小计：%1$s C</string>
+    <string name="sub_inv_tab_items">物品库存</string>
+    <string name="sub_inv_tab_slots">战斗快捷栏</string>
+    <string name="sub_inv_slot_empty">（空）</string>
+    <string name="sub_inv_cat_restoratives">恢复品</string>
+    <string name="sub_inv_cat_infusions">魔药</string>
+    <string name="sub_inv_cat_scrolls">卷轴</string>
+    <string name="sub_inv_cat_crystals">水晶</string>
+    <string name="sub_inv_cat_materials">材料</string>
+    <string name="sub_inv_cat_tokens">代币</string>
+    <string name="sub_inv_cat_trophies">奖杯</string>
+    <string name="sub_inv_cat_artifacts">遗物</string>
+    <string name="sub_inv_cat_figurines">雕像</string>
+    <string name="sub_inv_cat_monster">怪物物品</string>
+    <string name="sub_inv_cat_other">其他</string>
+
+    <!-- 角色技能 -->
+    <string name="sub_ab_points_header">技能点：%1$s · 精通点：%2$s</string>
+    <string name="sub_ab_equipped_slots">已装备技能槽（%1$d）</string>
+    <string name="sub_ab_all_abilities">技能列表（%1$d）</string>
+    <string name="sub_ab_upgrade">升级</string>
+    <string name="sub_ab_maxed">已满级</string>
+    <string name="sub_ab_upgrade_confirm_title">升级技能</string>
+    <string name="sub_ab_upgrade_confirm_msg">消耗技能点/精通点解锁或升级「%1$s」？</string>
+    <string name="sub_ab_slot_prefix">槽位 #%1$s</string>
+    <string name="sub_ab_locked">未解锁</string>
+    <string name="sub_ab_unlock_slot">解锁槽位</string>
+    <string name="sub_ab_unlock_slot_confirm">确认解锁技能槽 #%1$s？</string>
+
+    <!-- 角色训练 -->
+    <string name="sub_tr_active_title">正在训练</string>
+    <string name="sub_tr_cancel_training">取消训练</string>
+    <string name="sub_tr_cancel_confirm">确认取消当前训练？已消耗的 Credits 不会退还。</string>
+    <string name="sub_tr_train_btn">训练</string>
+    <string name="sub_tr_maxed">已满级</string>
+    <string name="sub_tr_confirm_title">开始训练</string>
+    <string name="sub_tr_confirm_msg">开始训练「%1$s」？\n费用：%2$s Credits · 时长：%3$s</string>
+    <string name="sub_tr_cost_time">费用：%1$s C · 时长：%2$s</string>
+
+    <!-- 角色设置 -->
+    <string name="sub_se_save">保存设置</string>
+    <string name="sub_se_saved">设置已保存。</string>
+    <string name="sub_se_challenge_title">挑战等级</string>
+    <string name="sub_se_title_section">显示称号</string>
+    <string name="sub_se_eqsets_title">装备套装设定</string>
+    <string name="sub_se_vital_title">状态栏风格</string>
+    <string name="sub_se_shrine_title">神殿奖杯升级</string>
+    <string name="sub_se_font_title">字体引擎</string>
+    <string name="sub_se_use_custom_font">使用自定义字体</string>
+    <string name="sub_se_quickbar_summary">快捷栏与自动施法配置（%1$d 项）将在保存时自动保留。</string>
+
+    <!-- 道具商店 -->
+    <string name="sub_shop_buy_tab">商店购买</string>
+    <string name="sub_shop_sell_tab">背包出售</string>
+    <string name="sub_shop_buy_price">买入：%1$s C</string>
+    <string name="sub_shop_sell_price">卖出：%1$s C</string>
+    <string name="sub_shop_market_ref">市场参考：%1$s C</string>
+    <string name="sub_shop_below_market_warn">NPC 回收价低于市场参考价！</string>
+    <string name="sub_shop_buy_action">购买</string>
+    <string name="sub_shop_sell_action">出售</string>
+    <string name="sub_shop_qty_label">数量（上限：%1$s）</string>
+    <string name="sub_shop_total_cost">合计：%1$s Credits</string>
+    <string name="sub_shop_confirm_buy">确认花费 %3$s Credits 购买 %1$d × %2$s？</string>
+    <string name="sub_shop_confirm_sell">确认出售 %1$d × %2$s 获得 %3$s Credits？</string>
+    <string name="sub_shop_max">最大</string>
+
+    <!-- 雪花神殿 -->
+    <string name="sub_shrine_donate_btn">献祭</string>
+    <string name="sub_shrine_reward_title">神殿赐福</string>
+    <string name="sub_shrine_dialog_title">向雪花神殿献祭</string>
+    <string name="sub_shrine_qty_label">献祭次数（拥有：%1$d）</string>
+    <string name="sub_shrine_reward_slot_label">装备奖励偏好</string>
+    <string name="sub_shrine_slot_random">默认 / 随机</string>
+    <string name="sub_shrine_slot_1h">单手武器</string>
+    <string name="sub_shrine_slot_2h">双手武器</string>
+    <string name="sub_shrine_slot_staff">法杖</string>
+    <string name="sub_shrine_slot_shield">盾牌</string>
+    <string name="sub_shrine_slot_cloth">布甲</string>
+    <string name="sub_shrine_slot_light">轻甲</string>
+    <string name="sub_shrine_slot_heavy">重甲</string>
+    <string name="sub_shrine_confirm_offer">确认向雪花献祭 %1$d × %2$s？</string>
+    <string name="sub_shrine_owned">拥有：%1$d</string>
+
+    <!-- 莫古力邮箱 -->
+    <string name="sub_mm_to">收件人</string>
+    <string name="sub_mm_subject">主题</string>
+    <string name="sub_mm_body">正文</string>
+    <string name="sub_mm_attach_credits">附带 Credits（可选）</string>
+    <string name="sub_mm_send">发送邮件</string>
+    <string name="sub_mm_send_confirm">确认向「%1$s」发送邮件？</string>
+    <string name="sub_mm_back">返回列表</string>
+    <string name="sub_mm_attachments">附件</string>
+    <string name="sub_mm_take_attachments">领取附件</string>
+    <string name="sub_mm_prev_page">上一页</string>
+    <string name="sub_mm_next_page">下一页</string>
+    <string name="sub_mm_no_mail">当前文件夹没有邮件。</string>
+    <string name="sub_mm_unread">未读</string>
+    <string name="sub_mm_read">已读</string>
+
+    <!-- 彩票抽奖 -->
+    <string name="sub_lot_grand_prize">头奖装备</string>
+    <string name="sub_lot_secondary_prizes">安慰奖列表</string>
+    <string name="sub_lot_tickets_held">已持有彩票：%1$s / %2$s</string>
+    <string name="sub_lot_ticket_cost">单张票价：%1$s GP</string>
+    <string name="sub_lot_golden_stock">黄金彩票库存：%1$d</string>
+    <string name="sub_lot_buy_tickets">购买彩票</string>
+    <string name="sub_lot_ticket_qty">购买数量</string>
+    <string name="sub_lot_buy_confirm">确认花费 %2$s GP 购买 %1$d 张彩票？</string>
+    <string name="sub_lot_prev">上一期</string>
+    <string name="sub_lot_next">下一期</string>
+    <string name="sub_lot_today">本期</string>
+    <string name="sub_lot_weapon_tab">武器抽奖</string>
+    <string name="sub_lot_armor_tab">防具抽奖</string>
+</resources>

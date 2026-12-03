@@ -1,0 +1,433 @@
+﻿package com.hentaiverse.app.feature.battle.presentation
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavController
+import com.hentaiverse.app.R
+import com.hentaiverse.app.core.hv.HvDictionary
+import com.hentaiverse.app.core.ui.components.HvSubTabRow
+import com.hentaiverse.app.feature.battle.data.ArenaChallenge
+import com.hentaiverse.app.feature.battle.data.BattleEntryAction
+import com.hentaiverse.app.feature.battle.data.ItemWorldEquipItem
+import com.hentaiverse.app.navigation.Screen
+
+@Composable
+internal fun BattleSubTabRow(navController: NavController, selected: Battlefield) {
+    val tabs = Battlefield.entries.map { stringResource(it.labelRes) }
+    HvSubTabRow(tabs, selected.ordinal, scrollable = true, onTabSelected = { index ->
+        selected.destinationAt(index)?.let { destination ->
+            if (navController.currentDestination?.route != selected.screen.route) return@let
+            if (!navController.popBackStack(destination.route, inclusive = false)) {
+                navController.navigate(destination.route) {
+                    popUpTo(Screen.BattleArena.route) { inclusive = false }
+                    launchSingleTop = true
+                }
+            }
+        }
+    })
+}
+
+@Composable
+internal fun OfficialBattleLobbyButton(battlefield: Battlefield) {
+    val uriHandler = LocalUriHandler.current
+    var confirmOpen by rememberSaveable { mutableStateOf(false) }
+    var openFailed by rememberSaveable { mutableStateOf(false) }
+    val title = stringResource(battlefield.labelRes)
+
+    OutlinedButton(onClick = { confirmOpen = true; openFailed = false }) {
+        Text(stringResource(R.string.battle_lobby_open))
+    }
+    if (openFailed) {
+        Text(stringResource(R.string.battle_lobby_open_failed), color = MaterialTheme.colorScheme.error)
+    }
+    if (confirmOpen) {
+        AlertDialog(
+            onDismissRequest = { confirmOpen = false },
+            title = { Text(stringResource(R.string.battle_lobby_confirm_title, title)) },
+            text = { Text(stringResource(R.string.battle_lobby_confirm_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmOpen = false
+                    try {
+                        uriHandler.openUri(battlefield.lobbyUrl)
+                    } catch (_: IllegalArgumentException) {
+                        openFailed = true
+                    }
+                }) { Text(stringResource(R.string.battle_lobby_confirm_open)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmOpen = false }) { Text(stringResource(R.string.common_cancel)) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun LobbyErrorBanner(errorMessage: String?, fallbackMessage: BattleMessage?) {
+    val text = errorMessage ?: fallbackMessage?.localizedText() ?: return
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(12.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+        )
+    }
+}
+
+// ─── Ring of Blood (ss=rb) ───────────────────────────────────────────────────
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BattleRingOfBloodScreen(
+    navController: NavController,
+    viewModel: BattleLobbyViewModel = hiltViewModel(),
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val preBattleCheck by viewModel.preBattleCheck.collectAsStateWithLifecycle()
+    val robPage = uiState.robPage
+    var pendingChallenge by remember { mutableStateOf<ArenaChallenge?>(null) }
+
+    LaunchedEffect(Unit) { viewModel.loadRingOfBlood() }
+
+    pendingChallenge?.let { ch ->
+        PreBattleConfirmDialog(
+            title = battleLobbyTerm(ch.name),
+            details = "${ch.minLevel} · ${battleLobbyTerm(ch.entryCost)}",
+            isEntering = uiState.isEntering,
+            checkState = preBattleCheck,
+            onRequestLoad = { force -> viewModel.loadPreBattleCheck(force) },
+            onQuickRepair = { viewModel.quickRepairEquipped() },
+            onNavigateToRepair = {
+                pendingChallenge = null
+                navController.navigate(Screen.BazaarArmory.route)
+            },
+            onNavigateToInventory = {
+                pendingChallenge = null
+                navController.navigate(Screen.CharacterInventory.route)
+            },
+            onDismiss = { pendingChallenge = null },
+            onConfirm = {
+                val action = ch.entryAction
+                pendingChallenge = null
+                if (action != null) viewModel.enterBattle(action) { viewModel.loadRingOfBlood() }
+            },
+        )
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.nav_battle)) },
+                actions = {
+                    IconButton(
+                        onClick = { viewModel.loadRingOfBlood() },
+                        enabled = !uiState.isLoading && !uiState.isEntering,
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.common_refresh))
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+            )
+        },
+    ) { ip ->
+        Column(Modifier.fillMaxSize().padding(ip)) {
+            BattleSubTabRow(navController, Battlefield.RING_OF_BLOOD)
+            when {
+                uiState.isLoading && robPage == null -> {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+                else -> {
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        LobbyErrorBanner(uiState.errorMessage, uiState.fallbackMessage)
+                        if (robPage != null && robPage.tokensOfBlood.isNotBlank()) {
+                            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                                Text(
+                                    text = stringResource(R.string.battle_rob_tokens_balance, robPage.tokensOfBlood),
+                                    modifier = Modifier.padding(12.dp),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            }
+                        }
+                        robPage?.challenges.orEmpty().forEach { ch ->
+                            ArenaChallengeCard(
+                                ch = ch,
+                                isEntering = uiState.isEntering,
+                                onStartClick = { pendingChallenge = ch },
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        OfficialBattleLobbyButton(Battlefield.RING_OF_BLOOD)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ─── GrindFest (ss=gr) ───────────────────────────────────────────────────────
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BattleGrindFestScreen(
+    navController: NavController,
+    viewModel: BattleLobbyViewModel = hiltViewModel(),
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val preBattleCheck by viewModel.preBattleCheck.collectAsStateWithLifecycle()
+    val grPage = uiState.grindFestPage
+    var confirmAction by remember { mutableStateOf<BattleEntryAction?>(null) }
+
+    LaunchedEffect(Unit) { viewModel.loadGrindFest() }
+
+    confirmAction?.let { action ->
+        PreBattleConfirmDialog(
+            title = stringResource(Battlefield.GRINDFEST.labelRes),
+            details = stringResource(R.string.grindfest_stamina_cost),
+            isEntering = uiState.isEntering,
+            checkState = preBattleCheck,
+            onRequestLoad = { force -> viewModel.loadPreBattleCheck(force) },
+            onQuickRepair = { viewModel.quickRepairEquipped() },
+            onNavigateToRepair = {
+                confirmAction = null
+                navController.navigate(Screen.BazaarArmory.route)
+            },
+            onNavigateToInventory = {
+                confirmAction = null
+                navController.navigate(Screen.CharacterInventory.route)
+            },
+            onDismiss = { confirmAction = null },
+            onConfirm = {
+                confirmAction = null
+                viewModel.enterBattle(action) { viewModel.loadGrindFest() }
+            },
+        )
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.nav_battle)) },
+                actions = {
+                    IconButton(
+                        onClick = { viewModel.loadGrindFest() },
+                        enabled = !uiState.isLoading && !uiState.isEntering,
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.common_refresh))
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+            )
+        },
+    ) { ip ->
+        Column(Modifier.fillMaxSize().padding(ip)) {
+            BattleSubTabRow(navController, Battlefield.GRINDFEST)
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                LobbyErrorBanner(uiState.errorMessage, uiState.fallbackMessage)
+                Text(
+                    stringResource(Battlefield.GRINDFEST.labelRes),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(stringResource(R.string.grindfest_desc), style = MaterialTheme.typography.bodyMedium)
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(stringResource(R.string.grindfest_max_rounds), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.grindfest_stamina_cost), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.grindfest_credit_reward), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                val action = grPage?.entryAction
+                Button(
+                    onClick = { if (action != null) confirmAction = action },
+                    enabled = grPage?.canStart == true && action != null && !uiState.isEntering && !uiState.isLoading,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (uiState.isEntering || uiState.isLoading) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                    } else {
+                        Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (uiState.isEntering) stringResource(R.string.battle_entering)
+                        else stringResource(R.string.battle_enter_grindfest),
+                    )
+                }
+                OfficialBattleLobbyButton(Battlefield.GRINDFEST)
+            }
+        }
+    }
+}
+
+// ─── Item World (ss=iw) ───────────────────────────────────────────────────────
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BattleItemWorldScreen(
+    navController: NavController,
+    viewModel: BattleLobbyViewModel = hiltViewModel(),
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val preBattleCheck by viewModel.preBattleCheck.collectAsStateWithLifecycle()
+    val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
+    val iwPage = uiState.itemWorldPage
+    var pendingItem by remember { mutableStateOf<ItemWorldEquipItem?>(null) }
+
+    LaunchedEffect(Unit) { viewModel.loadItemWorld() }
+
+    pendingItem?.let { item ->
+        PreBattleConfirmDialog(
+            title = HvDictionary.equipment(item.name, language),
+            details = listOf(item.upgradeText, item.seedCost).filter { it.isNotBlank() }.joinToString(" · "),
+            isEntering = uiState.isEntering,
+            checkState = preBattleCheck,
+            onRequestLoad = { force -> viewModel.loadPreBattleCheck(force) },
+            onQuickRepair = { viewModel.quickRepairEquipped() },
+            onNavigateToRepair = {
+                pendingItem = null
+                navController.navigate(Screen.BazaarArmory.route)
+            },
+            onNavigateToInventory = {
+                pendingItem = null
+                navController.navigate(Screen.CharacterInventory.route)
+            },
+            onDismiss = { pendingItem = null },
+            onConfirm = {
+                val action = item.entryAction
+                pendingItem = null
+                if (action != null) viewModel.enterBattle(action) { viewModel.loadItemWorld() }
+            },
+        )
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.nav_battle)) },
+                actions = {
+                    IconButton(
+                        onClick = { viewModel.loadItemWorld() },
+                        enabled = !uiState.isLoading && !uiState.isEntering,
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.common_refresh))
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+            )
+        },
+    ) { ip ->
+        Column(Modifier.fillMaxSize().padding(ip)) {
+            BattleSubTabRow(navController, Battlefield.ITEM_WORLD)
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                LobbyErrorBanner(uiState.errorMessage, uiState.fallbackMessage)
+
+                if (iwPage != null && iwPage.availableSeeds.isNotBlank()) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                        Text(
+                            text = stringResource(R.string.battle_itemworld_seeds, iwPage.availableSeeds),
+                            modifier = Modifier.padding(12.dp),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                }
+
+                if (iwPage != null && iwPage.filters.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        iwPage.filters.forEach { filter ->
+                            FilterChip(
+                                selected = filter.isSelected,
+                                onClick = { viewModel.loadItemWorld(filter.url) },
+                                label = { Text(filter.label) },
+                            )
+                        }
+                    }
+                }
+
+                when {
+                    uiState.isLoading && iwPage == null -> {
+                        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    }
+                    iwPage != null && iwPage.items.isEmpty() -> {
+                        Card(Modifier.fillMaxWidth()) {
+                            Text(
+                                text = stringResource(R.string.battle_itemworld_empty),
+                                modifier = Modifier.padding(14.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    else -> {
+                        iwPage?.items.orEmpty().forEach { item ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth().clickable(enabled = !uiState.isEntering && item.entryAction != null) {
+                                    pendingItem = item
+                                },
+                                elevation = CardDefaults.cardElevation(1.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(HvDictionary.equipment(item.name, language), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                                        val sub = listOf(item.upgradeText, item.seedCost).filter { it.isNotBlank() }.joinToString(" · ")
+                                        if (sub.isNotBlank()) {
+                                            Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Button(
+                                        onClick = { pendingItem = item },
+                                        enabled = !uiState.isEntering && item.entryAction != null,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    ) {
+                                        Text(stringResource(R.string.battle_enter_itemworld), style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                OfficialBattleLobbyButton(Battlefield.ITEM_WORLD)
+            }
+        }
+    }
+}

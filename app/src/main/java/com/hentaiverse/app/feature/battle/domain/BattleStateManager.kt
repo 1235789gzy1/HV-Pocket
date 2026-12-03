@@ -1,0 +1,92 @@
+package com.hentaiverse.app.feature.battle.domain
+
+import com.hentaiverse.app.core.network.HvHttpClient
+import com.hentaiverse.app.feature.battle.data.BattleEntryAction
+import com.hentaiverse.app.feature.battle.data.BattleLobbyParser
+import com.hentaiverse.app.feature.battle.data.BattleParser
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.jsoup.Jsoup
+import javax.inject.Inject
+import javax.inject.Singleton
+
+sealed interface BattleEntryResult {
+    data object EnteredBattle : BattleEntryResult
+    data class Failed(
+        val serverMessage: String? = null,
+        val statusCode: Int = -1,
+    ) : BattleEntryResult
+}
+
+/**
+ * 全局战斗状态管理器。
+ *
+ * 核心规则：进入战斗后，网页端无法访问任何战斗之外的内容，必须等待战斗结束。
+ * 因此 APP 在 [inBattle] 为 true 时必须强制停留在战斗页面，其余页面一律不可访问。
+ *
+ * 状态由 [refresh]（抓取 hentaiverse.org 判定是否战斗界面）驱动，
+ * 也可由 ViewModel 通过 [markInBattle] / [markEnded] 直接标记。
+ */
+@Singleton
+class BattleStateManager @Inject constructor(
+    private val httpClient: HvHttpClient,
+    private val parser: BattleParser,
+) {
+    private val _inBattle = MutableStateFlow(false)
+    val inBattle: StateFlow<Boolean> = _inBattle.asStateFlow()
+
+    /**
+     * 抓取首页并判定当前是否为战斗界面。
+     * 未登录、网络失败、非战斗页面均视为「不在战斗中」。
+     */
+    suspend fun refresh(): Boolean {
+        val res = httpClient.get(BATTLE_URL)
+        val inBattle = res.isSuccess && parser.parse(res.body).isInBattle
+        _inBattle.value = inBattle
+        return inBattle
+    }
+
+    fun markInBattle() {
+        _inBattle.value = true
+    }
+
+    fun markEnded() {
+        _inBattle.value = false
+    }
+
+    /**
+     * 提交战斗大厅入场请求（竞技场 / 浴血擂台 / 压榨界 / 道具界），并检查是否成功进入战斗。
+     */
+    suspend fun enterLobbyBattle(action: BattleEntryAction): BattleEntryResult {
+        try {
+            val res = if (action.isPost) {
+                httpClient.postForm(action.actionUrl, action.params)
+            } else {
+                httpClient.get(action.actionUrl)
+            }
+            if (!res.isSuccess) {
+                return BattleEntryResult.Failed(statusCode = res.statusCode)
+            }
+            if (parser.parse(res.body).isInBattle) {
+                _inBattle.value = true
+                return BattleEntryResult.EnteredBattle
+            }
+            // 二次确认是否已在服务端进入战斗
+            if (refresh()) {
+                return BattleEntryResult.EnteredBattle
+            }
+            val serverErr = BattleLobbyParser.extractErrorMessage(Jsoup.parse(res.body, res.finalUrl))
+            return BattleEntryResult.Failed(serverMessage = serverErr, statusCode = res.statusCode)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return BattleEntryResult.Failed()
+        }
+    }
+
+    companion object {
+        const val BATTLE_URL = "https://hentaiverse.org/"
+    }
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dict_settlement_loot_value">预计掉落估值</string>
+    <string name="dict_settlement_total_gain">总收益 (Credits + 掉落)</string>
+    <string name="dict_loot_count_value">%1$s (≈%2$s Cr)</string>
+</resources>

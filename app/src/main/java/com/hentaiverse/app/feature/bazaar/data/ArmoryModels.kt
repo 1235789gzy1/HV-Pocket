@@ -1,0 +1,142 @@
+package com.hentaiverse.app.feature.bazaar.data
+
+import com.hentaiverse.app.feature.character.data.EquipmentDetail
+import com.hentaiverse.app.feature.character.data.EquipmentQuality
+
+/** The 7 Armory sub-tabs (`?s=Bazaar&ss=am&screen=<screen>`). */
+enum class ArmoryScreenTab(val screenParam: String) {
+    ORGANIZE("organize"),
+    MODIFY("modify"),
+    REPAIR("repair"),
+    SOULBIND("soulbind"),
+    PURCHASE("purchase"),
+    SELL("sell"),
+    SALVAGE("salvage"),
+    ;
+
+    companion object {
+        fun fromParam(param: String?): ArmoryScreenTab =
+            entries.firstOrNull { it.screenParam.equals(param, ignoreCase = true) } ?: ORGANIZE
+    }
+}
+
+/** Equipment type filter bar (`&filter=<filter>`). */
+enum class ArmoryFilter(val filterParam: String) {
+    EQUIPPED("equipped"),
+    NEW("new"),
+    WEAPON_1H("weapon_1handed"),
+    WEAPON_2H("weapon_2handed"),
+    WEAPON_STAFF("weapon_staff"),
+    SHIELD("shield"),
+    ARMOR_CLOTH("armor_cloth"),
+    ARMOR_LIGHT("armor_light"),
+    ARMOR_HEAVY("armor_heavy"),
+    SALVAGED("salvaged"),
+    ;
+
+    companion object {
+        fun fromParam(param: String?): ArmoryFilter =
+            entries.firstOrNull { it.filterParam.equals(param, ignoreCase = true) } ?: NEW
+    }
+}
+
+/** Organize batch actions (`set_pinned`, `set_stored`, `set_locked`). */
+enum class ArmoryOrganizeAction(val paramName: String, val paramValue: String) {
+    PIN("set_pinned", "1"),
+    UNPIN("set_pinned", "-1"),
+    STORE("set_stored", "1"),
+    UNSTORE("set_stored", "-1"),
+    PROTECT("set_locked", "1"),
+    LOCK("set_locked", "2"),
+    CLEAR_PROTECT_LOCK("set_locked", "-1"),
+}
+
+/** One equipment row inside `#equiplist`. */
+data class ArmoryEquipRow(
+    val equipId: Long,
+    val equipKey: String? = null,
+    val name: String,
+    val groupLabel: String = "",
+    val quality: EquipmentQuality = EquipmentQuality.UNKNOWN,
+    val isEquipped: Boolean = false,
+    val isLocked: Boolean = false,
+    val isProtected: Boolean = false,
+    val isPinned: Boolean = false,
+    val isStored: Boolean = false,
+    val isCheckboxDisabled: Boolean = false,
+    val extraColumnText: String = "",
+    /** Credits from `eqitems[id].c` or parsed from the row's price column (sell price / purchase price / salvage remains). */
+    val credits: Long? = null,
+    /** Exact materials from `eqitems[id].m` resolved through `itemdata` (repair cost / salvage yield / soulbind cost). */
+    val materials: Map<String, Long> = emptyMap(),
+    val checkboxName: String = "eqids[]",
+    val checkboxValue: String = equipId.toString(),
+    val inlineDetail: EquipmentDetail? = null,
+) {
+    /** Whether this item should be skipped by "Select All Unprotected". */
+    val isProtectedForBatch: Boolean
+        get() = isLocked || isProtected || isPinned || isCheckboxDisabled || quality.isHighValue
+}
+
+/** Parsed Armory list page (`?s=Bazaar&ss=am&screen=<tab>&filter=<filter>`). */
+data class ArmoryListPage(
+    val isLoggedIn: Boolean = true,
+    val screen: ArmoryScreenTab = ArmoryScreenTab.ORGANIZE,
+    val filter: ArmoryFilter = ArmoryFilter.NEW,
+    val availableFilters: List<ArmoryFilter> = emptyList(),
+    val formMethod: String = "post",
+    val formAction: String? = null,
+    val hiddenInputs: Map<String, String> = emptyMap(),
+    val submitLabel: String = "",
+    val inventoryUsed: Int? = null,
+    val inventoryMax: Int? = null,
+    val storageUsed: Int? = null,
+    val storageMax: Int? = null,
+    val creditBalance: Long? = null,
+    val hasSellSalvageOption: Boolean = false,
+    val hasReplaceCharmsOption: Boolean = false,
+    val itemStock: Map<String, Long> = emptyMap(),
+    val items: List<ArmoryEquipRow> = emptyList(),
+    val message: String? = null,
+)
+
+/** One charm slot on the single-item Modify screen. */
+data class ArmoryCharmSlot(
+    val slotNumber: Int,
+    val charmName: String? = null,
+    val conditionText: String? = null,
+    val pouchName: String? = null,
+    val clickUrl: String? = null,
+)
+
+/** Action button/form available on the single-item Modify screen (e.g. Upgrade, Reforge, Enchant, Stat Fuse). */
+data class ArmoryModifyAction(
+    val label: String,
+    val enabled: Boolean = true,
+    val formAction: String? = null,
+    val formMethod: String = "post",
+    val hiddenInputs: Map<String, String> = emptyMap(),
+    val navigateUrl: String? = null,
+)
+
+/** Parsed single-item Modify screen (`?s=Bazaar&ss=am&screen=modify&filter=<f>&eqids[]=<id>`). */
+data class ArmoryModifyPage(
+    val isLoggedIn: Boolean = true,
+    val equipId: Long,
+    val name: String = "",
+    val quality: EquipmentQuality = EquipmentQuality.UNKNOWN,
+    val detail: EquipmentDetail? = null,
+    val charmPoints: String = "",
+    val charmSlots: List<ArmoryCharmSlot> = emptyList(),
+    val upgradeTierText: String = "",
+    val canUpgrade: Boolean = false,
+    val upgradeButtonText: String = "",
+    val upgradeFormAction: String? = null,
+    val upgradeHiddenInputs: Map<String, String> = emptyMap(),
+    val upgradeMaterials: Map<String, Long> = emptyMap(),
+    val upgradeCredits: Long = 0L,
+    val baseRolls: List<Pair<String, String>> = emptyList(),
+    val statFuseUrl: String? = null,
+    val extraActions: List<ArmoryModifyAction> = emptyList(),
+    val message: String? = null,
+)

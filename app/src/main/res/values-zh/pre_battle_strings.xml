@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pre_battle_equip_section">装备耐久度（套装 %1$d）</string>
+    <string name="pre_battle_items_section">战斗物品栏（已装备 %1$d / %2$d）</string>
+    <string name="pre_battle_items_hint">只有装备在战斗物品栏中的道具才能在战斗内使用，仅在库存中无法使用。</string>
+    <string name="pre_battle_loading">正在检查装备耐久与战斗物品栏…</string>
+    <string name="pre_battle_load_failed">获取战前状态失败，可重试或直接进入战斗。</string>
+    <string name="pre_battle_low_durability_warn">警告：有 %1$d 件装备耐久低于 50%%！</string>
+    <string name="pre_battle_no_items_warn">警告：未装备任何战斗物品！即使背包有库存，战斗中也无法使用。</string>
+    <string name="pre_battle_out_of_stock_warn">警告：有 %1$d 个已装备的战斗物品库存为 0！</string>
+    <string name="pre_battle_empty_slots">另有 %1$d 个空槽位未装备</string>
+    <string name="pre_battle_slot_empty">（空）</string>
+    <string name="pre_battle_slot_unavailable">（不可用）</string>
+    <string name="pre_battle_goto_repair">去修理</string>
+    <string name="pre_battle_goto_inventory">去装备道具</string>
+    <string name="pre_battle_quick_repair">一键快捷修理</string>
+    <string name="pre_battle_repairing">正在修理…</string>
+    <string name="pre_battle_repair_done">已修理所有已穿戴装备！</string>
+    <string name="pre_battle_repair_none">无需修理，已穿戴装备状态均良好。</string>
+    <string name="pre_battle_repair_failed">快捷修理失败。</string>
+    <string name="pre_battle_cat_restorative">恢复</string>
+    <string name="pre_battle_cat_infusion">魔药</string>
+    <string name="pre_battle_cat_scroll">卷轴</string>
+    <string name="pre_battle_cat_other">道具</string>
+</resources>

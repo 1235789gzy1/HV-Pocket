@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="monsterlab_login_expired">Your session has expired. Please sign in again.</string>
+    <string name="monsterlab_refreshed_gifts">Refreshed and recorded %1$d gifts today.</string>
+    <string name="monsterlab_refreshed_monsters">Refreshed monster status (%1$d).</string>
+    <string name="monsterlab_pills_used">Used Happy Pills (slot #%1$d).</string>
+    <string name="monsterlab_monster_fed">Fed monster in slot #%1$d.</string>
+    <string name="monsterlab_logs_reset">Monster Lab gift logs have been reset.</string>
+    <string name="monsterlab_refresh_failed">Could not refresh the Monster Lab.</string>
+    <string name="monsterlab_list_unavailable">The server did not return a readable monster list. Displaying any previously loaded slots.</string>
+    <string name="monsterlab_action_failed">The Monster Lab action failed.</string>
+    <string name="monsterlab_http_error">Request failed (HTTP %1$d).</string>
+    <string name="monsterlab_popup_summary">%1$s: Gifts from monsters: %3$d (%2$d contributing)</string>
+    <string name="monsterlab_feed_cost_counts">Requires: %1$dx Monster Cuisine, %2$dx Monster Chow</string>
+    <string name="monsterlab_unlock_with_stock">Unlock Monster Slot (%1$d Chaos Tokens) · Stock: %2$d</string>
+    <string name="monsterlab_empty_slot">Empty Slot</string>
+    <string name="monsterlab_level_race">Lv. %1$d · %2$s</string>
+    <string name="monsterlab_race_arthropod">Arthropod</string>
+    <string name="monsterlab_race_avion">Avion</string>
+    <string name="monsterlab_race_beast">Beast</string>
+    <string name="monsterlab_race_celestial">Celestial</string>
+    <string name="monsterlab_race_daimon">Daimon</string>
+    <string name="monsterlab_race_dragonkin">Dragonkin</string>
+    <string name="monsterlab_race_elemental">Elemental</string>
+    <string name="monsterlab_race_giant">Giant</string>
+    <string name="monsterlab_race_humanoid">Humanoid</string>
+    <string name="monsterlab_race_mechanoid">Mechanoid</string>
+    <string name="monsterlab_race_reptilian">Reptilian</string>
+    <string name="monsterlab_race_sprite">Sprite</string>
+    <string name="monsterlab_race_undead">Undead</string>
+    <string name="monsterlab_race_unknown">Unknown</string>
+</resources>

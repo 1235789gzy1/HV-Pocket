@@ -1,0 +1,238 @@
+package com.hentaiverse.app.feature.news.domain
+
+import android.content.Context
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import com.hentaiverse.app.core.network.HvHttpClient
+import com.hentaiverse.app.core.notification.HvNotificationManager
+import com.hentaiverse.app.feature.news.data.EhNewsParser
+import com.hentaiverse.app.feature.news.data.EncounterRecord
+import com.hentaiverse.app.feature.news.data.EncounterStatus
+import com.hentaiverse.app.feature.news.data.NewsCheckStatus
+import com.hentaiverse.app.feature.news.data.NewsCheckWorker
+import com.hentaiverse.app.feature.news.data.NewsMonitorRepository
+import com.hentaiverse.app.feature.news.data.NewsMonitorState
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import timber.log.Timber
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+
+sealed interface EncounterEnterResult {
+    data class EnteredBattle(val finalUrl: String, val html: String) : EncounterEnterResult
+    data object MarkedInvalid : EncounterEnterResult
+}
+
+/**
+ * Coordinates periodic checks (default every 10 minutes) of https://e-hentai.org/news.php:
+ * 1. Captures "Dawn of a New Day" reward banner after UTC 00:00 and sends a notification.
+ * 2. Captures Random Encounter URLs (placeholder until live encounter DOM is confirmed),
+ *    caches the URL until a new encounter URL appears, sends a notification, and allows
+ *    entering the encounter from the Home screen.
+ * 3. If accessing a cached encounter URL fails to enter battle, marks it [EncounterStatus.INVALIDATED]
+ *    WITHOUT removing it, so the user can retry if it was a transient network error.
+ */
+@Singleton
+class NewsMonitorManager @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val httpClient: HvHttpClient,
+    private val parser: EhNewsParser,
+    private val repository: NewsMonitorRepository,
+    private val notificationManager: HvNotificationManager,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val isCheckingFlow = MutableStateFlow(false)
+    private var foregroundLoopStarted = false
+
+    val state: StateFlow<NewsMonitorState> = combine(
+        repository.state,
+        isCheckingFlow,
+    ) { repoState, checking ->
+        repoState.copy(isChecking = checking)
+    }.stateIn(
+        scope = scope,
+        started = SharingStarted.Eagerly,
+        initialValue = NewsMonitorState(),
+    )
+
+    companion object {
+        const val NEWS_URL = "https://e-hentai.org/news.php"
+        private const val WORK_NAME = "hv_news_periodic_check"
+    }
+
+    fun startMonitoring() {
+        scheduleNextBackgroundCheck()
+        if (foregroundLoopStarted) return
+        foregroundLoopStarted = true
+        scope.launch {
+            while (isActive) {
+                val current = repository.state.first()
+                if (current.autoCheckEnabled && httpClient.cookieJar.hasValidSession()) {
+                    val elapsed = System.currentTimeMillis() - current.lastCheckedAtMillis
+                    val intervalMs = current.checkIntervalMinutes * 60_000L
+                    if (elapsed >= intervalMs) {
+                        checkNewsNow()
+                    }
+                }
+                delay(60_000L) // check schedule every minute while process is alive
+            }
+        }
+    }
+
+    fun scheduleNextBackgroundCheck(delayMinutes: Long = 10L) {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+        val request = OneTimeWorkRequestBuilder<NewsCheckWorker>()
+            .setInitialDelay(delayMinutes, TimeUnit.MINUTES)
+            .setConstraints(constraints)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            WORK_NAME,
+            ExistingWorkPolicy.REPLACE,
+            request,
+        )
+    }
+
+    suspend fun checkNewsNow(): Boolean {
+        if (!isCheckingFlow.compareAndSet(expect = false, update = true)) return false
+        val now = System.currentTimeMillis()
+        return try {
+            if (!httpClient.cookieJar.hasValidSession()) {
+                repository.updateCheckMeta(now, NewsCheckStatus.SIGN_IN_REQUIRED)
+                return false
+            }
+            val result = httpClient.get(NEWS_URL)
+            if (!result.isSuccess) {
+                repository.updateCheckMeta(now, if (result.statusCode == 401) NewsCheckStatus.SIGN_IN_REQUIRED else NewsCheckStatus.FAILED)
+                return false
+            }
+
+            val parsed = parser.parse(result.body, now)
+            if (!parsed.isLoggedIn || result.finalUrl.contains("/bounce_login.php", ignoreCase = true)) {
+                repository.updateCheckMeta(now, NewsCheckStatus.SIGN_IN_REQUIRED)
+                return false
+            }
+            val prevState = repository.state.first()
+
+            // 1. Dawn of a New Day check (only notify once per UTC date)
+            parsed.dawnReward?.let { dawn ->
+                val alreadyCapturedToday = prevState.latestDawnReward?.utcDate == dawn.utcDate
+                if (!alreadyCapturedToday) {
+                    repository.saveDawnReward(dawn)
+                    notificationManager.notifyDawnReward(dawn)
+                    Timber.i("Captured Dawn of a New Day: ${dawn.rewardSummary}")
+                }
+            }
+
+            // 2. Random Encounter check (keep cached until a NEW unique URL appears)
+            if (!parsed.encounterUrl.isNullOrBlank() && !parsed.encounterKey.isNullOrBlank() &&
+                parsed.encounterKey != prevState.lastHandledEncounterKey
+            ) {
+                val prevEncounter = prevState.currentEncounter
+                val isNewEncounter = prevEncounter == null ||
+                    (prevEncounter.url != parsed.encounterUrl && prevEncounter.encounterKey != parsed.encounterKey)
+
+                if (isNewEncounter) {
+                    val newRecord = EncounterRecord(
+                        url = parsed.encounterUrl,
+                        encounterKey = parsed.encounterKey,
+                        discoveredAtMillis = now,
+                        status = EncounterStatus.ACTIVE,
+                    )
+                    repository.saveEncounter(newRecord)
+                    notificationManager.notifyRandomEncounter(newRecord)
+                    Timber.i("New Random Encounter captured: ${newRecord.url}")
+                }
+            }
+
+            val hasActiveEncounter = repository.state.first().currentEncounter?.status == EncounterStatus.ACTIVE
+            val status = when {
+                parsed.dawnReward != null && hasActiveEncounter -> NewsCheckStatus.DAWN_AND_ENCOUNTER
+                parsed.dawnReward != null -> NewsCheckStatus.DAWN
+                hasActiveEncounter -> NewsCheckStatus.ENCOUNTER
+                else -> NewsCheckStatus.NO_EVENTS
+            }
+            repository.updateCheckMeta(now, status)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "News check failed")
+            repository.updateCheckMeta(now, NewsCheckStatus.FAILED)
+            false
+        } finally {
+            isCheckingFlow.value = false
+        }
+    }
+
+    /**
+     * Attempts to enter the currently cached encounter URL via direct HTTP request.
+     * If accessing it does NOT enter a battle (or hits a network error), marks it
+     * [EncounterStatus.INVALIDATED] WITHOUT deleting the cached record.
+     */
+    suspend fun tryEnterCachedEncounter(): EncounterEnterResult {
+        val encounter = repository.state.first().currentEncounter
+            ?: return EncounterEnterResult.MarkedInvalid
+
+        val now = System.currentTimeMillis()
+        val result = httpClient.get(encounter.url)
+        if (!result.isSuccess) {
+            val reason = result.errorMessage ?: "HTTP ${result.statusCode}"
+            repository.saveEncounter(
+                encounter.copy(
+                    status = EncounterStatus.INVALIDATED,
+                    attemptCount = encounter.attemptCount + 1,
+                    lastAttemptAtMillis = now,
+                    lastReason = reason,
+                )
+            )
+            return EncounterEnterResult.MarkedInvalid
+        }
+
+        return if (parser.isEnteredBattle(result.body, result.finalUrl)) {
+            EncounterEnterResult.EnteredBattle(result.finalUrl, result.body)
+        } else {
+            val reason = "battle_not_entered"
+            repository.saveEncounter(
+                encounter.copy(
+                    status = EncounterStatus.INVALIDATED,
+                    attemptCount = encounter.attemptCount + 1,
+                    lastAttemptAtMillis = now,
+                    lastReason = reason,
+                )
+            )
+            EncounterEnterResult.MarkedInvalid
+        }
+    }
+
+    fun updateDawnHomeState(utcDate: String, sessionId: String, dismiss: Boolean) {
+        scope.launch { repository.updateDawnHomeState(utcDate, sessionId, dismiss) }
+    }
+
+    suspend fun setAutoCheckEnabled(enabled: Boolean) {
+        repository.setAutoCheckEnabled(enabled)
+        if (enabled) scheduleNextBackgroundCheck()
+    }
+
+    /** 清除当前遭遇战提醒（点击进入后调用，无论成功失败）。 */
+    suspend fun clearCurrentEncounter() {
+        repository.clearEncounterManually()
+    }
+}

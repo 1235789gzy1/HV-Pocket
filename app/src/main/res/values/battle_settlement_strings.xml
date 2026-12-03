@@ -1,0 +1,45 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settlement_round">Round</string>
+    <string name="settlement_round_values">%1$d / %2$d</string>
+    <string name="settlement_actions">Actions</string>
+    <string name="settlement_turns">Turns</string>
+    <string name="settlement_elapsed">Elapsed time</string>
+    <string name="settlement_elapsed_value">%1$d:%2$02d</string>
+    <string name="settlement_speed">Turns per second</string>
+    <string name="settlement_riddle">Riddle Master</string>
+    <string name="settlement_spark">Spark activations</string>
+    <string name="settlement_victory">Victory</string>
+    <string name="settlement_defeat">Defeat</string>
+    <string name="settlement_fled">Fled</string>
+    <string name="settlement_unknown_outcome">Battle ended (outcome unconfirmed)</string>
+    <string name="settlement_damage_dealt">Damage dealt</string>
+    <string name="settlement_damage_taken">Damage taken</string>
+    <string name="settlement_spirit_absorbed">Spirit Shield absorbed</string>
+    <string name="settlement_crit_stack">Critical hit stacks</string>
+    <string name="settlement_debuff_resist">Debuff resistance</string>
+    <string name="settlement_actions_used">Basic actions used</string>
+    <string name="settlement_rewards">Rewards and loot</string>
+    <string name="settlement_proficiency">Proficiency gains</string>
+    <string name="settlement_total">Total</string>
+    <string name="settlement_extra_damage">Additional damage</string>
+    <string name="settlement_unclassified">Unclassified</string>
+    <string name="settlement_glance">Glances</string>
+    <string name="settlement_hit">Hits</string>
+    <string name="settlement_crit">Critical hits</string>
+    <string name="settlement_miss">Misses</string>
+    <string name="settlement_partial_parry">Partial parries</string>
+    <string name="settlement_partial_resist">Partial resists</string>
+    <string name="settlement_partial_block">Partial blocks</string>
+    <string name="settlement_counter">Counter</string>
+    <string name="settlement_piercing">Piercing</string>
+    <string name="settlement_void">Void</string>
+    <string name="settlement_food">Food</string>
+    <string name="settlement_other_loot">Other loot</string>
+    <string name="settlement_show_log">Show log</string>
+    <string name="settlement_hide_log">Hide log</string>
+    <string name="settlement_round_complete">Round complete</string>
+    <string name="settlement_next_round_prompt">Continue when you are ready for the next round.</string>
+    <string name="settlement_next_round">Next round</string>
+    <string name="settlement_riddle_prompt">Complete the Riddle Master challenge on the game website, then refresh here.</string>
+</resources>

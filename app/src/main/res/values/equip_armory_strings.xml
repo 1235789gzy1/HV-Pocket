@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Character Equipment & Detail Sheet -->
+    <string name="eqa_refresh">Refresh</string>
+    <string name="eqa_change">Change</string>
+    <string name="eqa_info">Info</string>
+    <string name="eqa_set_label">SET %1$d</string>
+    <string name="eqa_empty_slot">(empty)</string>
+    <string name="eqa_unavailable_slot">(unavailable with current mainhand)</string>
+    <string name="eqa_login_expired">Session expired. Please log in again.</string>
+    <string name="eqa_load_failed">Failed to load: %1$s</string>
+    <string name="eqa_action_failed">Action failed: %1$s</string>
+    <string name="eqa_set_switched">Switched to SET %1$d</string>
+    <string name="eqa_equip_success">Equipment updated</string>
+    <string name="eqa_unequip">Unequip Current</string>
+    <string name="eqa_equip_selected">Equip</string>
+    <string name="eqa_select_for_slot">Select Equipment: %1$s</string>
+    <string name="eqa_no_candidates">No available equipment for this slot.</string>
+    <string name="eqa_combat_stats">Combat Stats</string>
+    <string name="eqa_detail_title">Equipment Details</string>
+    <string name="eqa_detail_loading">Loading equipment details…</string>
+    <string name="eqa_detail_unavailable">Detailed stats unavailable (no equipment key).</string>
+    <string name="eqa_detail_combat">Combat &amp; Bonus Stats</string>
+    <string name="eqa_detail_highlights">Effects &amp; Damage</string>
+    <string name="eqa_copy_url">Copy Link</string>
+    <string name="eqa_copied">Copied</string>
+    <string name="eqa_share_url">Share</string>
+    <string name="eqa_mode_raw">Raw</string>
+    <string name="eqa_mode_percent">Percent</string>
+    <string name="eqa_mode_max_potency">Max Potency</string>
+    <string name="eqa_mode_lv500">Lv.500</string>
+    <string name="eqa_avg_roll">Avg Roll: %1$.1f%%</string>
+    <string name="eqa_close">Close</string>
+    <string name="eqa_cancel">Cancel</string>
+    <string name="eqa_confirm">Confirm</string>
+
+    <!-- Armory -->
+    <string name="eqa_armory_type_equipped">Equipped</string>
+    <string name="eqa_armory_inv_cap">Inventory: %1$d / %2$d</string>
+    <string name="eqa_armory_store_cap">Storage: %1$d / %2$d</string>
+    <string name="eqa_armory_balance">Balance: %1$s C</string>
+    <string name="eqa_armory_empty">No available equipment of this type.</string>
+    <string name="eqa_armory_select_unprotected">Select Unprotected</string>
+    <string name="eqa_armory_select_better_sell">Select Sell Better</string>
+    <string name="eqa_armory_select_better_salvage">Select Salvage Better</string>
+    <string name="eqa_armory_clear_selection">Clear</string>
+    <string name="eqa_armory_selected_count">Selected: %1$d</string>
+    <string name="eqa_armory_sell_value">Sell: %1$s C</string>
+    <string name="eqa_armory_salvage_value">Salvage: ~%1$s C</string>
+    <string name="eqa_armory_purchase_price">Buy: %1$s C</string>
+    <string name="eqa_armory_sell_salvage_remains">Also sell salvage remains</string>
+    <string name="eqa_armory_replace_charms">Replace torn charms</string>
+    <string name="eqa_armory_confirm_title">Confirm %1$s</string>
+    <string name="eqa_armory_confirm_body">Execute %1$s on %2$d selected item(s)?</string>
+    <string name="eqa_armory_confirm_high_value_warn">Warning: Selection includes %1$d Peerless/Legendary item(s)!</string>
+    <string name="eqa_armory_action_done">Completed (%1$s)</string>
+    <string name="eqa_armory_organize_pin">Pin</string>
+    <string name="eqa_armory_organize_unpin">Unpin</string>
+    <string name="eqa_armory_organize_store">Store</string>
+    <string name="eqa_armory_organize_unstore">Unstore</string>
+    <string name="eqa_armory_organize_protect">Protect</string>
+    <string name="eqa_armory_organize_lock">Lock</string>
+    <string name="eqa_armory_organize_unlock">Clear Protect/Lock</string>
+    <string name="eqa_armory_total_credits">Total Credits: %1$s C</string>
+    <string name="eqa_armory_total_materials">Materials:</string>
+
+    <!-- Armory Modify Detail -->
+    <string name="eqa_modify_title">Modify Equipment</string>
+    <string name="eqa_modify_back">Back to List</string>
+    <string name="eqa_modify_upgrade_tier">Upgrade Tier: %1$s</string>
+    <string name="eqa_modify_charm_points">Charm Points: %1$s</string>
+    <string name="eqa_modify_charms">Charm Slots</string>
+    <string name="eqa_modify_base_rolls">Base Stat Rolls</string>
+    <string name="eqa_modify_upgrade_cost">Estimated Upgrade Cost: %1$s C</string>
+    <string name="eqa_modify_upgrade_btn">Upgrade</string>
+    <string name="eqa_modify_fully_upgraded">Fully Upgraded</string>
+    <string name="eqa_modify_confirm_upgrade">Confirm Upgrade</string>
+    <string name="eqa_modify_confirm_upgrade_body">Upgrade %1$s? Required materials and credits will be consumed.</string>
+    <string name="eqa_modify_actions">Actions</string>
+</resources>

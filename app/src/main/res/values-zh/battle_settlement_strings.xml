@@ -1,0 +1,45 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settlement_round">轮次</string>
+    <string name="settlement_round_values">%1$d / %2$d</string>
+    <string name="settlement_actions">行动次数</string>
+    <string name="settlement_turns">回合数</string>
+    <string name="settlement_elapsed">用时</string>
+    <string name="settlement_elapsed_value">%1$d:%2$02d</string>
+    <string name="settlement_speed">每秒回合数</string>
+    <string name="settlement_riddle">谜语</string>
+    <string name="settlement_spark">火花触发</string>
+    <string name="settlement_victory">胜利</string>
+    <string name="settlement_defeat">战败</string>
+    <string name="settlement_fled">已逃跑</string>
+    <string name="settlement_unknown_outcome">战斗已结束（结果未确认）</string>
+    <string name="settlement_damage_dealt">造成伤害</string>
+    <string name="settlement_damage_taken">承受伤害</string>
+    <string name="settlement_spirit_absorbed">灵力盾吸收</string>
+    <string name="settlement_crit_stack">暴击堆叠</string>
+    <string name="settlement_debuff_resist">减益抵抗</string>
+    <string name="settlement_actions_used">基础行动明细</string>
+    <string name="settlement_rewards">奖励与掉落</string>
+    <string name="settlement_proficiency">熟练度提升</string>
+    <string name="settlement_total">总计</string>
+    <string name="settlement_extra_damage">额外伤害</string>
+    <string name="settlement_unclassified">未分类</string>
+    <string name="settlement_glance">擦伤</string>
+    <string name="settlement_hit">击中</string>
+    <string name="settlement_crit">暴击</string>
+    <string name="settlement_miss">未击中</string>
+    <string name="settlement_partial_parry">部分招架</string>
+    <string name="settlement_partial_resist">部分抵抗</string>
+    <string name="settlement_partial_block">部分格挡</string>
+    <string name="settlement_counter">反击</string>
+    <string name="settlement_piercing">刺击</string>
+    <string name="settlement_void">虚空</string>
+    <string name="settlement_food">食物</string>
+    <string name="settlement_other_loot">其他战利品</string>
+    <string name="settlement_show_log">显示日志</string>
+    <string name="settlement_hide_log">隐藏日志</string>
+    <string name="settlement_round_complete">本轮结束</string>
+    <string name="settlement_next_round_prompt">准备好后可进入下一轮。</string>
+    <string name="settlement_next_round">下一轮</string>
+    <string name="settlement_riddle_prompt">请先在游戏官网完成谜语挑战，然后在此刷新。</string>
+</resources>

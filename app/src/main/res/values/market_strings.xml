@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mk_refresh">Refresh</string>
+    <string name="mk_deposit_withdraw">Transfer</string>
+    <string name="mk_deposit">Deposit</string>
+    <string name="mk_withdraw">Withdraw</string>
+    <string name="mk_transfer_title">Transfer Credits</string>
+    <string name="mk_transfer_amount">Amount (Credits)</string>
+    <string name="mk_transfer_max_account">Max Account</string>
+    <string name="mk_transfer_max_market">Max Market</string>
+    <string name="mk_transfer_invalid">Enter a positive credit amount.</string>
+    <string name="mk_transfer_done">Credit transfer submitted.</string>
+
+    <string name="mk_ref_price_title">Reference Prices</string>
+    <string name="mk_ref_price_count">%1$d priced</string>
+    <string name="mk_ref_set_bid">Ref = Bid</string>
+    <string name="mk_ref_set_ask">Ref = Ask</string>
+    <string name="mk_ref_fetch_all">Fetch All</string>
+    <string name="mk_ref_fetch_all_bid">Fetch All (Bid)</string>
+    <string name="mk_ref_fetch_all_ask">Fetch All (Ask)</string>
+    <string name="mk_ref_edit_prices">Edit Prices</string>
+    <string name="mk_ref_fetching_progress">Fetching %1$d / %2$d…</string>
+    <string name="mk_ref_updated_bid">Updated reference prices from Market Bid (%1$d items).</string>
+    <string name="mk_ref_updated_ask">Updated reference prices from Market Ask (%1$d items).</string>
+    <string name="mk_ref_all_updated">Fetched all categories and updated reference prices (%1$d items).</string>
+
+    <string name="mk_col_ref">Ref</string>
+    <string name="mk_ref_unset">—</string>
+    <string name="mk_search_hint">Search items…</string>
+    <string name="mk_only_in_stock">My Stock</string>
+    <string name="mk_empty_browse">No market items loaded. Tap Refresh to load.</string>
+    <string name="mk_empty_orders">No active orders in this category.</string>
+    <string name="mk_empty_logs">No log entries found.</string>
+    <string name="mk_login_expired">Session expired. Please sign in again.</string>
+    <string name="mk_http_error">Request failed (HTTP %1$d).</string>
+    <string name="mk_network_error">Request failed: %1$s</string>
+
+    <string name="mk_single_price_title">Edit Reference Price</string>
+    <string name="mk_single_price_label">Reference Price (Credits)</string>
+    <string name="mk_single_price_hint">0 or empty clears the reference price</string>
+    <string name="mk_single_price_use_bid">Use Bid (%1$s)</string>
+    <string name="mk_single_price_use_ask">Use Ask (%1$s)</string>
+    <string name="mk_single_price_saved">Saved reference price for %1$s.</string>
+
+    <string name="mk_editor_title">Reference Price Manager</string>
+    <string name="mk_editor_tab_list">List</string>
+    <string name="mk_editor_tab_bulk">Bulk Text</string>
+    <string name="mk_editor_bulk_hint">Format: Item Name @ Price (one per line)</string>
+    <string name="mk_editor_bulk_error">Invalid line: %1$s</string>
+    <string name="mk_editor_reset">Reset Defaults</string>
+    <string name="mk_editor_reset_confirm">Reset all reference prices to HV Utils defaults?</string>
+    <string name="mk_editor_saved">Reference prices saved.</string>
+    <string name="mk_editor_reset_done">Reference prices reset to defaults.</string>
+
+    <string name="mk_orderbook_loading">Loading order book…</string>
+    <string name="mk_orderbook_stock">Your Stock: %1$s · Batch: x%2$d</string>
+    <string name="mk_orderbook_sell_orders">Listed Sell Orders</string>
+    <string name="mk_orderbook_buy_orders">Listed Buy Orders</string>
+    <string name="mk_orderbook_no_sell">No sell orders listed.</string>
+    <string name="mk_orderbook_no_buy">No buy orders listed.</string>
+    <string name="mk_orderbook_col_qty">Qty</string>
+    <string name="mk_orderbook_col_price">Batch Price</string>
+    <string name="mk_orderbook_col_total">Total</string>
+    <string name="mk_orderbook_place_buy">Buy Order</string>
+    <string name="mk_orderbook_place_sell">Sell Order</string>
+    <string name="mk_orderbook_batches">Batches (x%1$d)</string>
+    <string name="mk_orderbook_batch_price">Price / Batch (C)</string>
+    <string name="mk_orderbook_est_total">Est. Total: %1$s C (%2$s / unit)</string>
+    <string name="mk_orderbook_submit_buy">Submit Buy Order</string>
+    <string name="mk_orderbook_submit_sell">Submit Sell Order</string>
+    <string name="mk_orderbook_cancel_order">Cancel Order</string>
+    <string name="mk_orderbook_confirm_buy">Place Buy Order for %1$d batches (%2$s items) at %3$s C/batch (Total: %4$s C)?</string>
+    <string name="mk_orderbook_confirm_sell">Place Sell Order for %1$d batches (%2$s items) at %3$s C/batch (Total: %4$s C)?</string>
+    <string name="mk_orderbook_confirm_cancel">Cancel your current order for %1$s?</string>
+    <string name="mk_orderbook_invalid">Enter valid batch count and price.</string>
+    <string name="mk_orderbook_submitted">Order submitted.</string>
+    <string name="mk_orderbook_cancelled">Order cancelled.</string>
+    <string name="mk_orderbook_open_hint">Tap order row to autofill</string>
+
+    <string name="mk_order_outbid">Outbid</string>
+    <string name="mk_order_my_price">Mine: %1$s</string>
+    <string name="mk_order_cancel">Cancel</string>
+    <string name="mk_order_manage">Manage</string>
+    <string name="mk_save">Save</string>
+    <string name="mk_cancel">Cancel</string>
+    <string name="mk_confirm">Confirm</string>
+    <string name="mk_close">Close</string>
+</resources>

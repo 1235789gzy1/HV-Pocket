@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dict_settlement_loot_value">Estimated Loot Value</string>
+    <string name="dict_settlement_total_gain">Total Gain (Credits + Loot)</string>
+    <string name="dict_loot_count_value">%1$s (≈%2$s Cr)</string>
+</resources>

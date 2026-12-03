@@ -1,0 +1,378 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HentaiverseApp</string>
+
+    <!-- Bottom Navigation -->
+    <string name="nav_character">角色</string>
+    <string name="nav_bazaar">市场</string>
+    <string name="nav_battle">战斗</string>
+    <string name="nav_settings">设置</string>
+
+    <!-- Onboarding / Welcome -->
+    <string name="onboarding_welcome_title">欢迎使用 HentaiverseApp</string>
+    <string name="onboarding_welcome_subtitle">深度定制的 HentaiVerse 客户端，开始前请先配置语言与网络代理。</string>
+    <string name="onboarding_step_language">1. 选择语言</string>
+    <string name="onboarding_step_proxy">2. 代理服务器（可选）</string>
+    <string name="onboarding_proxy_hint">登录 E-Hentai 与过 Cloudflare 验证通常需要代理，且会同时应用于登录 WebView</string>
+    <string name="onboarding_show_auth">添加用户名 / 密码认证（可选）</string>
+    <string name="onboarding_hide_auth">收起认证信息</string>
+    <string name="onboarding_continue_login">保存并前往登录</string>
+    <string name="onboarding_skip_direct">不使用代理，直接登录</string>
+
+    <!-- Auth -->
+    <string name="login_title">登录 E-Hentai 账号</string>
+    <string name="login_instruction">请完成 Cloudflare 安全验证并登录您的 E-Hentai 账号。</string>
+    <string name="login_proxy_active">代理: %1$s</string>
+
+    <!-- Character sub-tabs -->
+    <string name="character_tab_stats">属性</string>
+    <string name="character_tab_equipment">装备</string>
+    <string name="character_tab_abilities">技能</string>
+    <string name="character_tab_training">训练</string>
+    <string name="character_tab_inventory">物品</string>
+    <string name="character_tab_settings">游戏设置</string>
+
+    <!-- Character screen -->
+    <string name="character_persona">当前人格</string>
+    <string name="character_persona_slots">人格槽位: %1$d / %2$d</string>
+    <string name="character_primary_attrs">主要属性</string>
+    <string name="character_proficiency">熟练度</string>
+    <string name="character_combat_stats">战斗属性</string>
+    <string name="character_isekai_bonus">异世界加成: %1$s</string>
+    <string name="character_rename">重命名</string>
+    <string name="character_clone_persona">克隆人格</string>
+    <string name="character_new_persona">新建人格</string>
+    <string name="character_apply">应用加点</string>
+    <string name="character_unsaved_changes">未提交</string>
+
+    <!-- Attribute table headers -->
+    <string name="attr_header_name">属性</string>
+    <string name="attr_header_base">基础</string>
+    <string name="attr_header_equip">装备</string>
+    <string name="attr_header_alloc">加点</string>
+
+    <!-- Primary attributes -->
+    <string name="attr_strength">力量</string>
+    <string name="attr_dexterity">敏捷</string>
+    <string name="attr_agility">灵活</string>
+    <string name="attr_endurance">耐力</string>
+    <string name="attr_intelligence">智力</string>
+    <string name="attr_wisdom">智慧</string>
+
+    <!-- Proficiency -->
+    <string name="proficiency_equipment">装备熟练度</string>
+    <string name="proficiency_magic">魔法熟练度</string>
+
+    <!-- Combat stats -->
+    <string name="combat_mainhand">主手攻击</string>
+    <string name="combat_magic">魔法攻击</string>
+    <string name="combat_vitals">生命值</string>
+    <string name="combat_avoidance">回避</string>
+    <string name="combat_mitigation">伤害减免</string>
+
+    <!-- Equipment slots -->
+    <string name="equip_mainhand">主手</string>
+    <string name="equip_offhand">副手</string>
+    <string name="equip_helmet">头盔</string>
+    <string name="equip_body">身体</string>
+    <string name="equip_hands">手套</string>
+    <string name="equip_legs">腿部</string>
+    <string name="equip_feet">鞋子</string>
+
+    <!-- Bazaar sub-tabs -->
+    <string name="bazaar_tab_monsterlab">怪物实验室</string>
+    <string name="bazaar_tab_itemshop">道具店</string>
+    <string name="bazaar_tab_shrine">雪花祭坛</string>
+    <string name="bazaar_tab_market">交易市场</string>
+    <string name="bazaar_tab_armory">军械库</string>
+    <string name="bazaar_tab_mail">莫古力邮局</string>
+    <string name="bazaar_tab_lottery">彩票</string>
+
+    <!-- Monster Lab -->
+    <string name="monsterlab_daily_reward_title">🎁 今日每日奖励已记录</string>
+    <string name="monsterlab_daily_reward_desc">UTC 0 后出现的奖励弹窗内容已保存</string>
+    <string name="monsterlab_feed_all">喂食全部怪物</string>
+    <string name="monsterlab_feed_cost">需要: 2x Monster Cuisine, 254x Monster Chow</string>
+    <string name="monsterlab_unlock_slot">解锁怪物槽 (%1$d 混沌代币)</string>
+    <string name="monsterlab_unlock_stock">当前库存: %1$d</string>
+    <string name="monsterlab_monsters">怪物列表 (共 140 格)</string>
+    <string name="monsterlab_more_slots">…还有 %1$d 个槽位</string>
+    <string name="monsterlab_reward_stats_title">怪物实验室奖励统计</string>
+    <string name="monsterlab_total_gifts_badge">总计 %1$d 件</string>
+    <string name="monsterlab_tracking_since">开始统计时间: %1$s</string>
+    <string name="monsterlab_view_summary_log">汇总与日志</string>
+    <string name="monsterlab_fetch_live">刷新实验室</string>
+    <string name="monsterlab_monsters_count">怪物 %1$d / 显示 %2$d</string>
+    <string name="monsterlab_mode_20">每页 20 条</string>
+    <string name="monsterlab_mode_all">全部显示</string>
+    <string name="monsterlab_show_empty">显示空槽</string>
+    <string name="monsterlab_sort_slot">编号</string>
+    <string name="monsterlab_sort_gifts">礼物数</string>
+    <string name="monsterlab_sort_morale">心情</string>
+    <string name="monsterlab_sort_hunger">饥饿度</string>
+    <string name="monsterlab_sort_pl">战力</string>
+    <string name="monsterlab_prev_page">上一页</string>
+    <string name="monsterlab_next_page">下一页</string>
+    <string name="monsterlab_page_indicator">第 %1$d / %2$d 页</string>
+    <string name="monsterlab_morale">心情</string>
+    <string name="monsterlab_hunger">饥饿度</string>
+    <string name="monsterlab_summary_btn">奖励汇总</string>
+    <string name="monsterlab_summary_dialog_title">礼物奖励汇总与日志</string>
+    <string name="monsterlab_summary_totals">总计 %1$d 件礼物 · 已统计 %2$s 天（日均 %3$s 件）</string>
+    <string name="monsterlab_item_totals">奖励物品汇总</string>
+    <string name="monsterlab_only_received">仅看已获得</string>
+    <string name="monsterlab_show_all_materials">展开全部材料</string>
+    <string name="monsterlab_recent_logs">近期礼物日志</string>
+    <string name="monsterlab_no_logs_yet">暂无记录，刷新页面出现弹窗后会自动采集</string>
+    <string name="monsterlab_reset_btn">重置记录</string>
+    <string name="monsterlab_reset_title">重置奖励统计</string>
+    <string name="monsterlab_reset_confirm">确定要清空所有已记录的怪物礼物数量与历史日志吗？</string>
+    <string name="monsterlab_monster_gift_total">累计赠送礼物: %1$d 件</string>
+    <string name="monsterlab_feed_food">喂食 (饥饿)</string>
+    <string name="monsterlab_feed_pills">快乐药丸 (心情)</string>
+
+    <!-- Item Shop -->
+    <string name="itemshop_all">全部</string>
+    <string name="itemshop_restoratives">恢复药品</string>
+    <string name="itemshop_infusions">魔药</string>
+    <string name="itemshop_scrolls">卷轴</string>
+    <string name="itemshop_crystals">水晶</string>
+    <string name="itemshop_materials">材料</string>
+    <string name="itemshop_special">特殊</string>
+
+    <!-- Market -->
+    <string name="market_browse">浏览物品</string>
+    <string name="market_buy_orders">我的买单</string>
+    <string name="market_sell_orders">我的卖单</string>
+    <string name="market_account_log">账户记录</string>
+    <string name="market_trade_log">交易记录</string>
+    <string name="market_account_balance">账户余额</string>
+    <string name="market_balance">市场余额</string>
+    <string name="market_cat_consumables">消耗品</string>
+    <string name="market_cat_materials">材料</string>
+    <string name="market_cat_trophies">奖杯</string>
+    <string name="market_cat_artifacts">圣遗物</string>
+    <string name="market_cat_figures">公仔</string>
+    <string name="market_cat_monster">怪物物品</string>
+
+    <!-- Armory -->
+    <string name="armory_organize">整理</string>
+    <string name="armory_modify">强化改造</string>
+    <string name="armory_repair">修理</string>
+    <string name="armory_soulbind">灵魂绑定</string>
+    <string name="armory_purchase">购买</string>
+    <string name="armory_sell">出售</string>
+    <string name="armory_salvage">分解</string>
+
+    <!-- MoogleMail -->
+    <string name="mail_inbox">收件箱</string>
+    <string name="mail_compose">写信</string>
+    <string name="mail_sent">已发送</string>
+
+    <!-- Lottery -->
+    <string name="lottery_weapon_title">武器彩票</string>
+    <string name="lottery_armor_title">防具彩票</string>
+
+    <!-- Battle -->
+    <string name="rob_tokens_held">持有血液代币: %1$d 枚</string>
+    <string name="rob_cost">%1$d 代币</string>
+    <string name="grindfest_title">压榨界 (GrindFest)</string>
+    <string name="itemworld_title">道具界 (Item World)</string>
+    <string name="itemworld_seeds">可用世界种子: %1$d</string>
+
+    <!-- Settings groups -->
+    <string name="settings_group_account">账号</string>
+    <string name="settings_group_network">网络</string>
+    <string name="settings_group_appearance">外观</string>
+    <string name="settings_group_about">关于</string>
+
+    <!-- Settings items -->
+    <string name="settings_account">账号</string>
+    <string name="settings_account_subtitle">查看或退出当前 EH 账号</string>
+    <string name="settings_proxy">代理设置</string>
+    <string name="settings_proxy_subtitle">为所有请求配置 HTTP/SOCKS 代理</string>
+    <string name="settings_appearance">外观</string>
+    <string name="settings_appearance_subtitle">主题风格、深色模式、颜色</string>
+    <string name="settings_language">语言</string>
+    <string name="settings_language_subtitle">更改应用显示语言</string>
+    <string name="settings_encounter_monitor">遭遇战检测</string>
+    <string name="settings_encounter_monitor_subtitle">定时检查随机遭遇战与新的一天奖励，并推送通知</string>
+    <string name="settings_about">关于</string>
+    <string name="settings_theme_mode">主题模式</string>
+    <string name="settings_dynamic_color">Material You 动态配色</string>
+    <string name="settings_dynamic_color_subtitle">根据壁纸自动生成颜色（Android 12+）</string>
+    <string name="settings_buff_display">敌人状态效果显示方式</string>
+    <string name="settings_buff_icon">图标</string>
+    <string name="settings_buff_text">文字</string>
+    <string name="settings_buff_both">图标+文字</string>
+
+    <!-- Theme modes -->
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+
+    <!-- Proxy -->
+    <string name="proxy_enabled">代理已启用</string>
+    <string name="proxy_disabled">代理未启用</string>
+    <string name="proxy_server">代理服务器</string>
+    <string name="proxy_tap_to_edit">点击编辑完整设置</string>
+    <string name="proxy_configure">配置代理服务器…</string>
+    <string name="proxy_enable_title">启用代理</string>
+    <string name="proxy_enable_subtitle">为所有游戏请求路由至代理服务器</string>
+    <string name="proxy_type_label">代理类型</string>
+    <string name="proxy_presets">快捷预设</string>
+    <string name="proxy_server_address">服务器地址</string>
+    <string name="proxy_host">主机地址</string>
+    <string name="proxy_port">端口</string>
+    <string name="proxy_auth_optional">认证（可选）</string>
+    <string name="proxy_username">用户名</string>
+    <string name="proxy_password">密码</string>
+    <string name="proxy_show">显示</string>
+    <string name="proxy_hide">隐藏</string>
+    <string name="proxy_note">注意：代理已同时应用于游戏 API（OkHttp）与登录页面（WebView ProxyController）。</string>
+
+    <!-- World / Isekai -->
+    <string name="world_persistent">永续世界</string>
+    <string name="world_isekai">异世界</string>
+    <string name="world_switch">切换世界</string>
+
+    <!-- Status bar -->
+    <string name="status_stamina">体力</string>
+    <string name="status_level">等级</string>
+
+    <!-- Notifications & News Monitor -->
+    <string name="notif_channel_dawn_name">每日奖励提醒</string>
+    <string name="notif_channel_dawn_desc">UTC 0 点后首次访问 e-hentai.org/news.php 获取的新的一天奖励</string>
+    <string name="notif_channel_encounter_name">遭遇战提醒</string>
+    <string name="notif_channel_encounter_desc">发现新的随机遭遇战链接时推送高优先级通知</string>
+    <string name="notif_dawn_title">新的一天奖励已领取</string>
+    <string name="notif_encounter_title">发现随机遭遇战！</string>
+    <string name="notif_encounter_body">点击返回应用进入遭遇战 (Key: %1$s)</string>
+    <string name="dawn_banner_title">新的一天奖励 (%1$s UTC)</string>
+    <string name="encounter_active_title">发现新的随机遭遇战！</string>
+    <string name="encounter_invalid_title">遭遇战链接已标记失效（已保留）</string>
+    <string name="encounter_cached_key">缓存链接 Key: %1$s</string>
+    <string name="encounter_enter">进入遭遇战</string>
+    <string name="encounter_retry_enter">重试进入遭遇战</string>
+    <string name="encounter_dialog_title">遭遇战状态</string>
+    <string name="news_monitor_title">News 定时监测（每 %1$d 分钟）</string>
+    <string name="news_never_checked">尚未检查</string>
+
+    <!-- Account & About -->
+    <string name="account_logged_in">已登录 E-Hentai / HentaiVerse 账号</string>
+    <string name="account_not_logged_in">尚未检测到有效登录 Cookie</string>
+    <string name="account_cookie_desc">Cookie 已持久化保存在本地，用于直接发送游戏请求及监测 e-hentai.org/news.php。</string>
+    <string name="account_logout_relogin">清除 Cookie 并重新登录</string>
+    <string name="about_description">深度定制的 HentaiVerse 原生 Android 客户端（ARMv8 64位，Android 15+），支持自定义代理、本地持久化登录与新闻/遭遇战监测。</string>
+
+    <!-- Common -->
+    <string name="common_ok">确认</string>
+    <string name="common_cancel">取消</string>
+    <string name="common_save">保存</string>
+    <string name="common_loading">加载中…</string>
+    <string name="common_error">发生错误</string>
+    <string name="common_retry">重试</string>
+    <string name="common_close">关闭</string>
+    <string name="common_refresh">刷新</string>
+    <string name="common_todo">TODO: 完整实现</string>
+
+    <!-- Battle extras -->
+
+    <!-- Equipment type tabs (shared by Armory & Item World) -->
+    <string name="armory_type_new">新</string>
+    <string name="armory_type_onehanded">单手</string>
+    <string name="armory_type_twohanded">双手</string>
+    <string name="armory_type_staffs">法杖</string>
+    <string name="armory_type_shield">盾牌</string>
+    <string name="armory_type_cloth">布甲</string>
+    <string name="armory_type_light">轻甲</string>
+    <string name="armory_type_heavy">重甲</string>
+    <string name="armory_type_salvaged">已分解</string>
+
+    <!-- Abilities -->
+    <string name="abilities_points">技能点: %1$d · 精通点: %2$d</string>
+    <string name="abilities_bar_desc">技能栏（Major / Supportive / Utility 三组），点击或拖拽技能到技能格。</string>
+    <string name="abilities_unlocked">已解锁技能</string>
+    <string name="abilities_maxed">已满级</string>
+    <string name="abilities_more_hint">完整技能目录待从 API 加载</string>
+
+    <!-- Training -->
+    <string name="training_credits">信用点: %1$s</string>
+    <string name="training_desc">在这里消耗信用点进行各种 Henjutsu 训练。训练实时进行，一次只能训练一项。</string>
+    <string name="training_meta">消耗 %1$s · 耗时 %2$s</string>
+
+    <!-- Inventory categories -->
+    <string name="inventory_cat_restoratives">恢复药品</string>
+    <string name="inventory_cat_infusions">注入剂</string>
+    <string name="inventory_cat_scrolls">卷轴</string>
+    <string name="inventory_cat_tokens">代币</string>
+    <string name="inventory_cat_crystals">水晶</string>
+    <string name="inventory_cat_materials">材料</string>
+    <string name="inventory_more_hint">完整物品栏待从 API 加载</string>
+
+    <!-- Character game settings -->
+    <string name="char_settings_challenge">挑战等级</string>
+    <string name="char_settings_challenge_desc">当普通难度的怪物不再有挑战性时，可在此提高挑战等级。更高等级提升 EXP，但怪物 HP 与伤害更高。随等级提升解锁更高难度。</string>
+    <string name="char_settings_title">显示称号</string>
+    <string name="char_settings_font">字体引擎</string>
+    <string name="char_settings_font_desc">可自定义字体族、字号、字重、样式与垂直偏移。</string>
+    <string name="char_settings_equipment_sets">套装设定</string>
+    <string name="char_settings_set_abilities">使用独立的技能配置</string>
+    <string name="char_settings_set_battle_items">使用独立的战斗物品配置</string>
+    <string name="char_settings_set_skillbar">使用独立的技能栏/自动施法配置</string>
+    <string name="char_settings_vital_bar">活力条风格</string>
+    <string name="char_settings_vital_bar_desc">标准（分段式）或实用（数字条）。</string>
+    <string name="char_settings_shrine">献祭升级</string>
+    <string name="char_settings_shrine_desc">默认随等级提升，雪花会接受更多低级奖杯换取更高等级奖杯。可在此覆盖该行为。</string>
+
+    <!-- Item Shop -->
+    <string name="itemshop_your_inventory">我的物品</string>
+    <string name="itemshop_store_inventory">商店库存</string>
+    <string name="itemshop_store_hint">商店物品列表（名称 | 库存 | 单价 | 买入按钮）待从 API 加载</string>
+
+    <!-- Shrine -->
+    <string name="shrine_title">雪花祭坛</string>
+    <string name="shrine_welcome">欢迎来到丰收女神雪花的祭坛。</string>
+    <string name="shrine_desc">向丰收女神雪花献上贡品，她会根据你的贡品赐予各种恩惠。选择一个奖杯、圣遗物或收藏品继续。</string>
+    <string name="shrine_offerings">可献祭物品</string>
+
+    <!-- Market columns -->
+    <string name="market_col_stock">我的库存</string>
+    <string name="market_col_bid">市价买入</string>
+    <string name="market_col_ask">市价卖出</string>
+    <string name="market_col_market">市场库存</string>
+
+    <!-- Armory -->
+    <string name="armory_capacity">装备容量: %1$d / %2$d</string>
+    <string name="armory_states_desc">装备状态：📌 收藏 · 📦 存储 · 🛡️ 保护 · 🔒 锁定 · 🗡️ 已装备</string>
+    <string name="armory_load_hint">装备列表（整理/改造/修复/灵魂绑定/购买/出售/分解）待从 API 加载</string>
+
+    <!-- MoogleMail -->
+    <string name="mail_write">写信</string>
+    <string name="mail_read">已读邮件</string>
+    <string name="mail_title">莫古力邮局</string>
+    <string name="mail_from">发件人</string>
+    <string name="mail_subject">主题</string>
+    <string name="mail_sent_time">发送时间</string>
+    <string name="mail_read_state">已读</string>
+    <string name="mail_empty">暂无邮件</string>
+
+    <!-- Lottery -->
+    <string name="lottery_grand_prize">今日大奖</string>
+    <string name="lottery_prize_2">二等奖</string>
+    <string name="lottery_prize_3">三等奖</string>
+    <string name="lottery_prize_4">四等奖</string>
+    <string name="lottery_prize_5">五等奖</string>
+    <string name="lottery_gp_balance">GP 余额: %1$s</string>
+    <string name="lottery_ticket_cost">每张彩票 1,000 GP</string>
+    <string name="lottery_held">持有 %1$d / 已售 %2$s 张</string>
+    <string name="lottery_weapon_draw">开奖时间: 每日 UTC 00:00</string>
+    <string name="lottery_armor_draw">开奖时间: 每日 UTC 12:00</string>
+
+    <!-- Debug Menu -->
+    <string name="debug_menu_title">调试菜单</string>
+    <string name="debug_menu_subtitle">用于离线预览和验证 UI 交互的开发者工具。</string>
+    <string name="debug_tap_remaining">再点击 %1$d 次进入调试菜单</string>
+    <string name="debug_enter_test_battle">进入测试战斗场景</string>
+    <string name="debug_enter_test_battle_desc">打开离线战斗沙盒：包含 16 槽快捷技能、技能书图标、斗气黄点、灵动架势开关与精英怪展示。</string>
+</resources>

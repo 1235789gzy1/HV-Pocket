@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mk_refresh">刷新</string>
+    <string name="mk_deposit_withdraw">存取</string>
+    <string name="mk_deposit">存入市场</string>
+    <string name="mk_withdraw">取回账户</string>
+    <string name="mk_transfer_title">市场存取 Credits</string>
+    <string name="mk_transfer_amount">金额 (Credits)</string>
+    <string name="mk_transfer_max_account">全部账户余额</string>
+    <string name="mk_transfer_max_market">全部市场余额</string>
+    <string name="mk_transfer_invalid">请输入大于 0 的金额。</string>
+    <string name="mk_transfer_done">存取请求已提交。</string>
+
+    <string name="mk_ref_price_title">参考价管理</string>
+    <string name="mk_ref_price_count">已设 %1$d 项</string>
+    <string name="mk_ref_set_bid">参考价=出价</string>
+    <string name="mk_ref_set_ask">参考价=要价</string>
+    <string name="mk_ref_fetch_all">全分类抓取</string>
+    <string name="mk_ref_fetch_all_bid">全分类抓取(出价)</string>
+    <string name="mk_ref_fetch_all_ask">全分类抓取(要价)</string>
+    <string name="mk_ref_edit_prices">编辑价格</string>
+    <string name="mk_ref_fetching_progress">正在抓取 %1$d / %2$d…</string>
+    <string name="mk_ref_updated_bid">已用市场出价更新参考价（%1$d 项）。</string>
+    <string name="mk_ref_updated_ask">已用市场要价更新参考价（%1$d 项）。</string>
+    <string name="mk_ref_all_updated">已抓取全部分类并更新参考价（%1$d 项）。</string>
+
+    <string name="mk_col_ref">参考价</string>
+    <string name="mk_ref_unset">—</string>
+    <string name="mk_search_hint">搜索物品…</string>
+    <string name="mk_only_in_stock">仅看有库存</string>
+    <string name="mk_empty_browse">暂无市场物品，请点击刷新加载。</string>
+    <string name="mk_empty_orders">当前分类暂无挂单。</string>
+    <string name="mk_empty_logs">暂无日志记录。</string>
+    <string name="mk_login_expired">登录会话已过期，请重新登录。</string>
+    <string name="mk_http_error">请求失败 (HTTP %1$d)。</string>
+    <string name="mk_network_error">请求失败：%1$s</string>
+
+    <string name="mk_single_price_title">编辑参考价</string>
+    <string name="mk_single_price_label">参考价 (Credits)</string>
+    <string name="mk_single_price_hint">填 0 或留空表示清除参考价</string>
+    <string name="mk_single_price_use_bid">使用出价 (%1$s)</string>
+    <string name="mk_single_price_use_ask">使用要价 (%1$s)</string>
+    <string name="mk_single_price_saved">已保存 %1$s 的参考价。</string>
+
+    <string name="mk_editor_title">参考价编辑器</string>
+    <string name="mk_editor_tab_list">列表编辑</string>
+    <string name="mk_editor_tab_bulk">批量文本</string>
+    <string name="mk_editor_bulk_hint">格式：英文物品名 @ 价格（每行一条）</string>
+    <string name="mk_editor_bulk_error">格式错误：%1$s</string>
+    <string name="mk_editor_reset">重置默认</string>
+    <string name="mk_editor_reset_confirm">确定将所有参考价重置为 HV Utils 默认值？</string>
+    <string name="mk_editor_saved">参考价已保存。</string>
+    <string name="mk_editor_reset_done">已重置为默认参考价。</string>
+
+    <string name="mk_orderbook_loading">正在加载订单簿…</string>
+    <string name="mk_orderbook_stock">你的库存：%1$s · 每批 x%2$d</string>
+    <string name="mk_orderbook_sell_orders">卖单列表 (Sell Orders)</string>
+    <string name="mk_orderbook_buy_orders">买单列表 (Buy Orders)</string>
+    <string name="mk_orderbook_no_sell">当前无卖单。</string>
+    <string name="mk_orderbook_no_buy">当前无买单。</string>
+    <string name="mk_orderbook_col_qty">数量</string>
+    <string name="mk_orderbook_col_price">每批单价</string>
+    <string name="mk_orderbook_col_total">总价</string>
+    <string name="mk_orderbook_place_buy">下买单</string>
+    <string name="mk_orderbook_place_sell">下卖单</string>
+    <string name="mk_orderbook_batches">批数 (x%1$d)</string>
+    <string name="mk_orderbook_batch_price">每批价格 (C)</string>
+    <string name="mk_orderbook_est_total">预计总价：%1$s C（单价 %2$s C）</string>
+    <string name="mk_orderbook_submit_buy">提交买单</string>
+    <string name="mk_orderbook_submit_sell">提交卖单</string>
+    <string name="mk_orderbook_cancel_order">撤销挂单</string>
+    <string name="mk_orderbook_confirm_buy">确认提交买单：%1$d 批（共 %2$s 个），每批 %3$s C（总计 %4$s C）？</string>
+    <string name="mk_orderbook_confirm_sell">确认提交卖单：%1$d 批（共 %2$s 个），每批 %3$s C（总计 %4$s C）？</string>
+    <string name="mk_orderbook_confirm_cancel">确认撤销 %1$s 的当前挂单？</string>
+    <string name="mk_orderbook_invalid">请输入有效的批数和价格。</string>
+    <string name="mk_orderbook_submitted">挂单已提交。</string>
+    <string name="mk_orderbook_cancelled">挂单已撤销。</string>
+    <string name="mk_orderbook_open_hint">点击订单行可自动填入价格与数量</string>
+
+    <string name="mk_order_outbid">已被压价</string>
+    <string name="mk_order_my_price">我的出价：%1$s</string>
+    <string name="mk_order_cancel">撤销</string>
+    <string name="mk_order_manage">管理</string>
+    <string name="mk_save">保存</string>
+    <string name="mk_cancel">取消</string>
+    <string name="mk_confirm">确认</string>
+    <string name="mk_close">关闭</string>
+</resources>

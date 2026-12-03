@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shr_stats_btn">祭坛统计</string>
+    <string name="shr_stats_title">祭坛献祭统计</string>
+    <string name="shr_stats_empty">暂无献祭记录，献祭后将按批次自动统计掉落概率。</string>
+    <string name="shr_stats_new_batch">开始新批次</string>
+    <string name="shr_stats_new_batch_armed">下次献祭将自动开启新批次</string>
+    <string name="shr_stats_reset">重置记录</string>
+    <string name="shr_stats_reset_confirm_title">重置祭坛记录</string>
+    <string name="shr_stats_reset_confirm_body">确定清空所有已保存的祭坛献祭统计记录吗？</string>
+    <string name="shr_stats_delete_session">删除此记录</string>
+    <string name="shr_stats_offered_count">×%1$d</string>
+    <string name="shr_stats_equip_section">装备掉落统计</string>
+    <string name="shr_stats_reward_section">材料 / 货币 / 加成</string>
+
+    <string name="shr_filter_on">过滤: 开</string>
+    <string name="shr_filter_off">过滤: 关</string>
+    <string name="shr_filter_rules_btn">过滤规则</string>
+    <string name="shr_filter_hidden_count">已隐藏 %1$d 项</string>
+    <string name="shr_filter_rules_title">祭坛过滤规则</string>
+    <string name="shr_filter_rules_desc">开启过滤时，勾选的物品将被隐藏以防误献祭（默认隐藏所有公仔）。</string>
+    <string name="shr_filter_reset_default">恢复默认</string>
+
+    <string name="shr_artifact_no_equip_hint">圣遗物只掉落材料/货币/属性加成，不掉落装备，无需选择装备部位</string>
+    <string name="shr_trophy_equip_hint">奖杯/无双券只掉落装备，请选择目标装备部位</string>
+    <string name="shr_tag_non_equip">材料/加成</string>
+    <string name="shr_tag_equip">掉落装备</string>
+    <string name="shr_required_per_offer">每次消耗 %1$d</string>
+    <string name="shr_batch_all">全部(%1$d)</string>
+    <string name="shr_batch_progress">正在献祭 %1$s：%2$d / %3$d</string>
+    <string name="shr_batch_cancel">取消</string>
+</resources>

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shr_stats_btn">Shrine Stats</string>
+    <string name="shr_stats_title">Shrine Offering Statistics</string>
+    <string name="shr_stats_empty">No offering records yet. Donate items to track per-session drop rates.</string>
+    <string name="shr_stats_new_batch">New Batch</string>
+    <string name="shr_stats_new_batch_armed">Next donation will start a new session</string>
+    <string name="shr_stats_reset">Reset</string>
+    <string name="shr_stats_reset_confirm_title">Reset Shrine History</string>
+    <string name="shr_stats_reset_confirm_body">Delete all saved shrine offering session records?</string>
+    <string name="shr_stats_delete_session">Delete session</string>
+    <string name="shr_stats_offered_count">×%1$d</string>
+    <string name="shr_stats_equip_section">Equipment Drops</string>
+    <string name="shr_stats_reward_section">Materials &amp; Bonuses</string>
+
+    <string name="shr_filter_on">Filter: ON</string>
+    <string name="shr_filter_off">Filter: OFF</string>
+    <string name="shr_filter_rules_btn">Filter Rules</string>
+    <string name="shr_filter_hidden_count">%1$d hidden</string>
+    <string name="shr_filter_rules_title">Shrine Filter Rules</string>
+    <string name="shr_filter_rules_desc">Checked items are hidden when Filter is ON to prevent accidental sacrifice (Figurines are hidden by default).</string>
+    <string name="shr_filter_reset_default">Reset Default</string>
+
+    <string name="shr_artifact_no_equip_hint">Artifacts &amp; collectibles only drop materials, currency, or attribute bonuses — never equipment. No equipment slot needed.</string>
+    <string name="shr_trophy_equip_hint">Trophies &amp; Peerless Vouchers drop equipment. Choose your target equipment slot below.</string>
+    <string name="shr_tag_non_equip">Materials / Bonus</string>
+    <string name="shr_tag_equip">Equipment</string>
+    <string name="shr_required_per_offer">Cost %1$d / offer</string>
+    <string name="shr_batch_all">All (%1$d)</string>
+    <string name="shr_batch_progress">Offering %1$s: %2$d / %3$d</string>
+    <string name="shr_batch_cancel">Cancel</string>
+</resources>
