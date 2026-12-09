@@ -72,7 +72,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
 import com.hentaiverse.app.core.hv.HvDictionary
+import com.hentaiverse.app.core.ui.components.EquipmentStyledName
 import com.hentaiverse.app.core.ui.components.HvSubTabRow
+import com.hentaiverse.app.navigation.Screen
 import com.hentaiverse.app.feature.character.data.CandidateEquipItem
 import com.hentaiverse.app.feature.character.data.CharacterStatSection
 import com.hentaiverse.app.feature.character.data.EquipSlotSelectionPage
@@ -106,6 +108,7 @@ fun CharacterEquipmentScreen(navController: NavController) {
     Scaffold(
         topBar = {
             TopAppBar(
+                expandedHeight = 44.dp,
                 title = { Text(stringResource(R.string.nav_character)) },
                 actions = {
                     IconButton(onClick = { viewModel.refresh() }, enabled = !state.isLoading) {
@@ -236,11 +239,17 @@ fun CharacterEquipmentScreen(navController: NavController) {
                         onChangeClick = { viewModel.openSlotPicker(slot) },
                         onInfoClick = {
                             if (!slot.isUnavailable && !slot.isEmpty) {
-                                viewModel.openEquipmentDetail(
-                                    equipId = slot.equipId,
-                                    equipKey = slot.equipKey,
-                                    inlineDetail = slot.inlineDetail,
-                                )
+                                val eid = slot.equipId
+                                if (eid != null) {
+                                    viewModel.cacheInlineDetail(slot.inlineDetail)
+                                    navController.navigate(Screen.EquipmentDetail.createRoute(eid, slot.equipKey))
+                                } else {
+                                    viewModel.openEquipmentDetail(
+                                        equipId = slot.equipId,
+                                        equipKey = slot.equipKey,
+                                        inlineDetail = slot.inlineDetail,
+                                    )
+                                }
                             }
                         },
                     )
@@ -276,11 +285,9 @@ fun CharacterEquipmentScreen(navController: NavController) {
             onEquip = { viewModel.equipCandidate(it.equipId) },
             onUnequip = { viewModel.unequipCurrentSlot() },
             onInspect = { candidate ->
-                viewModel.openEquipmentDetail(
-                    equipId = candidate.equipId,
-                    equipKey = candidate.equipKey,
-                    inlineDetail = candidate.inlineDetail,
-                )
+                viewModel.dismissSlotPicker()
+                viewModel.cacheInlineDetail(candidate.inlineDetail)
+                navController.navigate(Screen.EquipmentDetail.createRoute(candidate.equipId, candidate.equipKey))
             },
         )
     }
@@ -337,29 +344,26 @@ private fun EquipmentSlotCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(2.dp))
-                Text(
-                    text = when {
-                        slot.isUnavailable -> stringResource(R.string.eqa_unavailable_slot)
-                        slot.isEmpty -> stringResource(R.string.eqa_empty_slot)
-                        else -> translatedItem
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (quality.isHighValue) FontWeight.SemiBold else FontWeight.Medium,
-                    color = when {
-                        !hasItem -> MaterialTheme.colorScheme.onSurfaceVariant
-                        quality != EquipmentQuality.UNKNOWN -> quality.color
-                        else -> MaterialTheme.colorScheme.onSurface
-                    },
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (showEnglishSub) {
+                if (!hasItem) {
                     Text(
-                        text = slot.itemName,
-                        style = MaterialTheme.typography.bodySmall,
+                        text = if (slot.isUnavailable) {
+                            stringResource(R.string.eqa_unavailable_slot)
+                        } else {
+                            stringResource(R.string.eqa_empty_slot)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    EquipmentStyledName(
+                        rawName = slot.itemName,
+                        quality = quality,
+                        language = language,
+                        levelOrTier = slot.inlineDetail?.levelOrTier,
+                        tradeStatus = slot.inlineDetail?.tradeStatus,
+                        nameStyle = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                        showEnglishSubtitle = isZh,
                     )
                 }
             }
@@ -485,21 +489,22 @@ private fun SlotCandidatePickerDialog(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = if (badges.isNotEmpty()) "$badges $translated" else translated,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.Medium,
-                                            color = if (item.quality != EquipmentQuality.UNKNOWN) item.quality.color else MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        if (isZh && translated != item.name) {
+                                        if (badges.isNotEmpty()) {
                                             Text(
-                                                text = item.name,
+                                                text = badges,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
+                                        EquipmentStyledName(
+                                            rawName = item.name,
+                                            quality = item.quality,
+                                            language = language,
+                                            levelOrTier = item.inlineDetail?.levelOrTier,
+                                            tradeStatus = item.inlineDetail?.tradeStatus,
+                                            nameStyle = MaterialTheme.typography.bodySmall,
+                                            maxLines = 2,
+                                            showEnglishSubtitle = isZh,
+                                        )
                                     }
                                     IconButton(
                                         onClick = { onInspect(item) },

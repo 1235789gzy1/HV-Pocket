@@ -103,6 +103,26 @@ data class Spell(
     val school: MagicSchool = MagicSchool.OTHER,
 )
 
+/** 小马验证（Riddlemaster）单个多选选项。 */
+data class BattleRiddleOption(
+    val value: String,
+    val label: String,
+    val ponyNameEn: String,
+    val fieldName: String = "riddleanswer[]",
+)
+
+/** 小马验证（Riddlemaster）页面数据。 */
+data class BattleRiddleData(
+    val imageUrl: String = "",
+    val formAction: String = "https://hentaiverse.org/",
+    val answerFieldName: String = "riddleanswer[]",
+    val hiddenInputs: Map<String, String> = emptyMap(),
+    val submitName: String? = null,
+    val submitValue: String? = null,
+    val options: List<BattleRiddleOption> = emptyList(),
+    val isDebugDemo: Boolean = false,
+)
+
 /** 完整战斗页面解析结果。 */
 data class BattlePage(
     val isInBattle: Boolean,
@@ -116,6 +136,7 @@ data class BattlePage(
     val enemies: List<BattleEnemy> = emptyList(),
     val spells: List<Spell> = emptyList(),   // Skillbook 法术列表（含图标）
     val log: List<BattleLogEntry> = emptyList(),
+    val riddle: BattleRiddleData? = null,
 )
 
 /** 把相对图标路径（/y/a/xxx.png）拼成完整 URL。 */

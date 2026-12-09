@@ -60,6 +60,7 @@ private fun BazaarLotteryContent(
     Scaffold(
         topBar = {
             TopAppBar(
+                expandedHeight = 44.dp,
                 title = { Text(stringResource(R.string.nav_bazaar)) },
                 actions = {
                     IconButton(onClick = { viewModel.refresh(isWeapon) }, enabled = !state.isLoading && !state.isSubmitting) {
@@ -79,8 +80,14 @@ private fun BazaarLotteryContent(
                 ),
                 selectedIndex = if (isWeapon) 0 else 1,
                 onTabSelected = { idx ->
-                    if (idx == 0 && !isWeapon) navController.navigate(Screen.BazaarWeaponLottery.route)
-                    if (idx == 1 && isWeapon) navController.navigate(Screen.BazaarArmorLottery.route)
+                    if (idx == 0 && !isWeapon) navController.navigate(Screen.BazaarWeaponLottery.route) {
+                        popUpTo(Screen.BazaarMonsterLab.route) { inclusive = false }
+                        launchSingleTop = true
+                    }
+                    if (idx == 1 && isWeapon) navController.navigate(Screen.BazaarArmorLottery.route) {
+                        popUpTo(Screen.BazaarMonsterLab.route) { inclusive = false }
+                        launchSingleTop = true
+                    }
                 },
             )
             if (state.isLoading || state.isSubmitting) {

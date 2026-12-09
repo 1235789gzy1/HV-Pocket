@@ -1,4 +1,4 @@
-﻿package com.hentaiverse.app.feature.character.presentation
+package com.hentaiverse.app.feature.character.presentation
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -18,12 +18,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -73,6 +73,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -84,9 +85,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.hv.HvDictionary
 import com.hentaiverse.app.core.ui.components.HvSubTabRow
 import com.hentaiverse.app.core.ui.theme.HvColors
 import com.hentaiverse.app.feature.character.data.AttributeExpCalculator
+import com.hentaiverse.app.feature.character.data.CharacterOverviewPage
 import com.hentaiverse.app.feature.character.data.CurrencyBalances
 import com.hentaiverse.app.feature.character.data.GpUnit
 import com.hentaiverse.app.feature.character.data.PersonaOption
@@ -102,6 +105,7 @@ import com.hentaiverse.app.feature.news.presentation.LocalDawnHomeSession
 import com.hentaiverse.app.navigation.Screen
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -115,10 +119,8 @@ fun CharacterStatsScreen(
     viewModel: CharacterStatsViewModel = hiltViewModel(),
 ) {
     val dawnHomeSessionId = LocalDawnHomeSession.current
-    val newsState by viewModel.newsState.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val encounterFeedback by viewModel.encounterFeedback.collectAsStateWithLifecycle()
-    val isEnteringEncounter by viewModel.isEnteringEncounter.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val statusText = uiState.statusMessageRes?.let { stringResource(it) }
@@ -129,19 +131,35 @@ fun CharacterStatsScreen(
         }
     }
 
-    val subTabs = listOf(
-        stringResource(R.string.character_tab_stats),
-        stringResource(R.string.character_tab_equipment),
-        stringResource(R.string.character_tab_abilities),
-        stringResource(R.string.character_tab_training),
-        stringResource(R.string.character_tab_inventory),
-        stringResource(R.string.character_tab_settings),
-    )
+    val tabStats = stringResource(R.string.character_tab_stats)
+    val tabEquip = stringResource(R.string.character_tab_equipment)
+    val tabAbilities = stringResource(R.string.character_tab_abilities)
+    val tabTraining = stringResource(R.string.character_tab_training)
+    val tabInventory = stringResource(R.string.character_tab_inventory)
+    val tabSettings = stringResource(R.string.character_tab_settings)
+    val subTabs = remember(tabStats, tabEquip, tabAbilities, tabTraining, tabInventory, tabSettings) {
+        listOf(tabStats, tabEquip, tabAbilities, tabTraining, tabInventory, tabSettings)
+    }
 
-    val page = uiState.page
+    val isPlaceholder = uiState.page == null
+    val page = uiState.page ?: CharacterOverviewPage.PLACEHOLDER
     val pendingDeltas = uiState.pendingDeltas
-    val hasPendingChanges = pendingDeltas.values.any { it != 0 }
+    val hasPendingChanges = remember(pendingDeltas) { pendingDeltas.values.any { it != 0 } }
     var expandedGroups by remember { mutableStateOf(setOf("vitals", "mainhand", "Vitals", "Mainhand Attack")) }
+
+    val onRefreshAll = remember(viewModel) { { viewModel.refreshAll() } }
+    val onRefreshCurrencies = remember(viewModel) { { viewModel.fetchCurrencies() } }
+    val onSelectPersona = remember(viewModel) { { id: String -> viewModel.switchPersona(id) } }
+    val onDecrementAttr = remember(viewModel) { { key: String -> viewModel.adjustAttribute(key, -1) } }
+    val onIncrementAttr = remember(viewModel) { { key: String -> viewModel.adjustAttribute(key, +1) } }
+    val onSetAttrTarget = remember(viewModel) { { key: String, target: Int -> viewModel.setAttributeTarget(key, target) } }
+    val onApplyAttrs = remember(viewModel) { { viewModel.applyAttributes() } }
+    val onResetAttrs = remember(viewModel) { { viewModel.resetAttributes() } }
+    val onToggleGroup = remember {
+        { group: String ->
+            expandedGroups = if (group in expandedGroups) expandedGroups - group else expandedGroups + group
+        }
+    }
 
     encounterFeedback?.let { messageRes ->
         AlertDialog(
@@ -160,13 +178,14 @@ fun CharacterStatsScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
+                expandedHeight = 52.dp,
                 title = {
                     Column {
                         Text(stringResource(R.string.nav_character))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatusChip("⚡ ${stringResource(R.string.status_stamina)}: ${page?.stamina ?: "—"}")
-                            StatusChip(page?.levelText ?: "Lv.—")
-                            val worldLabel = if (page?.worldName.equals("Persistent", ignoreCase = true) || page == null) {
+                            StatusChip("⚡ ${stringResource(R.string.status_stamina)}: ${page.stamina}")
+                            StatusChip(page.levelText)
+                            val worldLabel = if (page.worldName.equals("Persistent", ignoreCase = true)) {
                                 stringResource(R.string.world_persistent)
                             } else {
                                 page.worldName
@@ -177,7 +196,7 @@ fun CharacterStatsScreen(
                 },
                 actions = {
                     IconButton(
-                        onClick = { viewModel.refreshAll() },
+                        onClick = onRefreshAll,
                         enabled = !uiState.isLoadingCharacter && !uiState.isSubmittingAction,
                     ) {
                         if (uiState.isLoadingCharacter) {
@@ -198,122 +217,149 @@ fun CharacterStatsScreen(
 
             HvSubTabRow(
                 tabs = subTabs, selectedIndex = 0,
-                onTabSelected = { idx ->
-                    when (idx) {
-                        1 -> navController.navigate(Screen.CharacterEquipment.route)
-                        2 -> navController.navigate(Screen.CharacterAbilities.route)
-                        3 -> navController.navigate(Screen.CharacterTraining.route)
-                        4 -> navController.navigate(Screen.CharacterInventory.route)
-                        5 -> navController.navigate(Screen.CharacterSettings.route)
-                    }
-                },
+                onTabSelected = { idx -> navToCharacter(navController, idx) },
                 scrollable = true,
             )
 
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-
-                // ══ Dawn of a New Day + Random Encounter Monitor ══════════════
-                NewsAndEncounterCard(
-                    newsState = newsState,
-                    isEnteringEncounter = isEnteringEncounter,
-                    dawnHomeSessionId = dawnHomeSessionId,
-                    onDawnSeen = { viewModel.markDawnHomeSeen(it, dawnHomeSessionId) },
-                    onDawnDismiss = { viewModel.markDawnHomeSeen(it, dawnHomeSessionId, dismiss = true) },
-                    onCheck = { viewModel.checkNewsNow() },
-                    onEnterEncounter = { viewModel.enterCachedEncounter() },
-                )
+                // ══ Dawn of a New Day + Random Encounter Monitor（独立订阅，避免刷新牵连整页重组）══
+                item(key = "news_encounter") {
+                    NewsAndEncounterSection(
+                        viewModel = viewModel,
+                        dawnHomeSessionId = dawnHomeSessionId,
+                    )
+                }
 
                 // ══ Currency Balances (Credits / Hath / GP) ═══════════════════
-                CurrencyBalancesCard(
-                    currencies = uiState.currencies,
-                    isLoading = uiState.isLoadingCurrencies,
-                    onRefresh = { viewModel.fetchCurrencies() },
-                )
+                item(key = "currencies") {
+                    CurrencyBalancesCard(
+                        currencies = uiState.currencies,
+                        isLoading = uiState.isLoadingCurrencies,
+                        onRefresh = onRefreshCurrencies,
+                    )
+                }
 
                 uiState.errorMessageRes?.let { errRes ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                    item(key = "error") {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
                         ) {
-                            Text(
-                                text = stringResource(errRes),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = { viewModel.refreshAll() }) {
-                                Text(stringResource(R.string.common_retry))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(errRes),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = onRefreshAll) {
+                                    Text(stringResource(R.string.common_retry))
+                                }
                             }
                         }
                     }
                 }
 
-                // ══ Persona card ══════════════════════════════════════════════
-                if (page != null && page.personas.isNotEmpty()) {
-                    PersonaCard(
-                        personas = page.personas,
-                        slotsText = page.personaSlotsText,
-                        isSubmitting = uiState.isSubmittingAction,
-                        onSelectPersona = { viewModel.switchPersona(it) },
-                    )
+                // ══ Persona card（冷启动默认展示 "-"，拉取后原地更新数值）═════
+                if (page.personas.isNotEmpty()) {
+                    item(key = "persona") {
+                        PersonaCard(
+                            personas = page.personas,
+                            slotsText = page.personaSlotsText,
+                            isSubmitting = uiState.isSubmittingAction || isPlaceholder,
+                            onSelectPersona = onSelectPersona,
+                        )
+                    }
                 }
 
                 // ══ Primary Attributes + Stat Allocation ══════════════════════
-                if (page != null && page.attributes.isNotEmpty()) {
-                    PrimaryAttributesCard(
-                        attrs = page.attributes,
-                        pendingDeltas = pendingDeltas,
-                        usableExp = page.usableExp,
-                        usableExpText = page.usableExpText,
-                        isekaiBonusText = page.isekaiBonusText,
-                        hasPendingChanges = hasPendingChanges,
-                        isSubmitting = uiState.isSubmittingAction,
-                        onDecrement = { key -> viewModel.adjustAttribute(key, -1) },
-                        onIncrement = { key -> viewModel.adjustAttribute(key, +1) },
-                        onSetTarget = { key, target -> viewModel.setAttributeTarget(key, target) },
-                        onApply = { viewModel.applyAttributes() },
-                        onReset = { viewModel.resetAttributes() },
-                    )
+                if (page.attributes.isNotEmpty()) {
+                    item(key = "attributes") {
+                        PrimaryAttributesCard(
+                            attrs = page.attributes,
+                            pendingDeltas = pendingDeltas,
+                            usableExp = page.usableExp,
+                            usableExpText = page.usableExpText,
+                            isekaiBonusText = page.isekaiBonusText,
+                            hasPendingChanges = hasPendingChanges,
+                            isSubmitting = uiState.isSubmittingAction,
+                            isPlaceholder = isPlaceholder,
+                            onDecrement = onDecrementAttr,
+                            onIncrement = onIncrementAttr,
+                            onSetTarget = onSetAttrTarget,
+                            onApply = onApplyAttrs,
+                            onReset = onResetAttrs,
+                        )
+                    }
                 }
 
                 // ══ Proficiency ═══════════════════════════════════════════════
-                if (page != null && (page.equipmentProficiencies.isNotEmpty() || page.magicProficiencies.isNotEmpty())) {
-                    ProficiencyCard(
-                        equipProficiencies = page.equipmentProficiencies,
-                        magicProficiencies = page.magicProficiencies,
-                    )
+                if (page.equipmentProficiencies.isNotEmpty() || page.magicProficiencies.isNotEmpty()) {
+                    item(key = "proficiencies") {
+                        ProficiencyCard(
+                            equipProficiencies = page.equipmentProficiencies,
+                            magicProficiencies = page.magicProficiencies,
+                        )
+                    }
                 }
 
-                // ══ Combat Stats ═══════════════════════════════════════════════
-                if (page != null && page.combatStatGroups.isNotEmpty()) {
-                    CombatStatsCard(
-                        groups = page.combatStatGroups,
-                        expandedGroups = expandedGroups,
-                        onToggleGroup = { group ->
-                            expandedGroups = if (group in expandedGroups) {
-                                expandedGroups - group
-                            } else {
-                                expandedGroups + group
-                            }
-                        },
-                    )
+                // ══ Combat Stats（按分组拆为独立 LazyColumn item，避免滚入时单帧绘制全部 6 组）═
+                if (page.combatStatGroups.isNotEmpty()) {
+                    item(key = "combat_stats_header", contentType = "section_header") {
+                        Text(
+                            text = stringResource(R.string.character_combat_stats),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                        )
+                    }
+                    items(
+                        items = page.combatStatGroups,
+                        key = { "combat_group_${it.title}" },
+                        contentType = { "combat_group" },
+                    ) { group ->
+                        CombatStatGroupCard(
+                            group = group,
+                            isExpanded = group.title in expandedGroups,
+                            onToggle = { onToggleGroup(group.title) },
+                        )
+                    }
                 }
 
-                Spacer(Modifier.height(8.dp))
+                item(key = "bottom_spacer") {
+                    Spacer(Modifier.height(8.dp))
+                }
             }
         }
     }
+}
+
+/** 独立收集 newsState / isEnteringEncounter，避免监测刷新触发整页角色属性卡片重组。 */
+@Composable
+private fun NewsAndEncounterSection(
+    viewModel: CharacterStatsViewModel,
+    dawnHomeSessionId: String,
+) {
+    val newsState by viewModel.newsState.collectAsStateWithLifecycle()
+    val isEnteringEncounter by viewModel.isEnteringEncounter.collectAsStateWithLifecycle()
+    NewsAndEncounterCard(
+        newsState = newsState,
+        isEnteringEncounter = isEnteringEncounter,
+        dawnHomeSessionId = dawnHomeSessionId,
+        onDawnSeen = { viewModel.markDawnHomeSeen(it, dawnHomeSessionId) },
+        onDawnDismiss = { viewModel.markDawnHomeSeen(it, dawnHomeSessionId, dismiss = true) },
+        onCheck = { viewModel.checkNewsNow() },
+        onEnterEncounter = { viewModel.enterCachedEncounter() },
+    )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -372,10 +418,12 @@ private fun CurrencyBalancesCard(
                     modifier = Modifier.weight(1f),
                 )
                 CurrencyTile(
-                    label = stringResource(
-                        if (currencies.gpUnit == GpUnit.KGP) R.string.currency_kgp else R.string.currency_gp
-                    ),
-                    value = currencies.gp,
+                    label = stringResource(R.string.currency_gp),
+                    value = if (currencies.gpUnit == GpUnit.KGP && currencies.gp != "-" && currencies.gp != "—") {
+                        "${currencies.gp} k"
+                    } else {
+                        currencies.gp
+                    },
                     accent = "🪙",
                     modifier = Modifier.weight(1f),
                 )
@@ -525,6 +573,7 @@ private fun PrimaryAttributesCard(
     isekaiBonusText: String,
     hasPendingChanges: Boolean,
     isSubmitting: Boolean,
+    isPlaceholder: Boolean = false,
     onDecrement: (String) -> Unit,
     onIncrement: (String) -> Unit,
     onSetTarget: (String, Int) -> Unit,
@@ -532,6 +581,7 @@ private fun PrimaryAttributesCard(
     onReset: () -> Unit,
 ) {
     var editingAttr by remember { mutableStateOf<PrimaryAttributeItem?>(null) }
+    val repeatScope = rememberCoroutineScope()
 
     val pendingExpCost = remember(attrs, pendingDeltas) {
         attrs.sumOf { AttributeExpCalculator.deltaCost(it.base, pendingDeltas[it.key] ?: 0) }
@@ -634,20 +684,24 @@ private fun PrimaryAttributesCard(
 
             attrs.forEachIndexed { idx, attr ->
                 val pending = pendingDeltas[attr.key] ?: 0
-                val stepCost = AttributeExpCalculator.stepCost(attr.base + pending)
+                val stepCost = if (isPlaceholder) 0L else AttributeExpCalculator.stepCost(attr.base + pending)
                 val canIncByExp = remainingExp == null || remainingExp >= stepCost
                 AttributeAllocationRow(
                     attr = attr,
                     pending = pending,
-                    nextStepCostText = if (pending == 0 && attr.nextPointExpCost.isNotBlank()) {
+                    isPlaceholder = isPlaceholder,
+                    repeatScope = repeatScope,
+                    nextStepCostText = if (isPlaceholder) {
+                        "-"
+                    } else if (pending == 0 && attr.nextPointExpCost.isNotBlank()) {
                         attr.nextPointExpCost
                     } else {
                         AttributeExpCalculator.formatExp(stepCost)
                     },
-                    canIncrement = !isSubmitting && canIncByExp && (pending < 0 || attr.canIncrement || remainingExp != null),
-                    canDecrement = !isSubmitting && (attr.base + pending) > 1,
+                    canIncrement = !isPlaceholder && !isSubmitting && canIncByExp && (pending < 0 || attr.canIncrement || remainingExp != null),
+                    canDecrement = !isPlaceholder && !isSubmitting && (attr.base + pending) > 1,
                     nameLabel = localizedAttrName(attr.key, attr.name),
-                    onEditValue = { editingAttr = attr },
+                    onEditValue = { if (!isPlaceholder) editingAttr = attr },
                     onDecrement = { onDecrement(attr.key) },
                     onIncrement = { onIncrement(attr.key) },
                 )
@@ -705,6 +759,8 @@ private fun PrimaryAttributesCard(
 private fun AttributeAllocationRow(
     attr: PrimaryAttributeItem,
     pending: Int,
+    isPlaceholder: Boolean = false,
+    repeatScope: CoroutineScope,
     nextStepCostText: String,
     canIncrement: Boolean,
     canDecrement: Boolean,
@@ -713,7 +769,7 @@ private fun AttributeAllocationRow(
     onDecrement: () -> Unit,
     onIncrement: () -> Unit,
 ) {
-    val hasPending = pending != 0
+    val hasPending = !isPlaceholder && pending != 0
     val displayBase = (attr.base + pending).coerceAtLeast(1)
 
     Row(
@@ -741,10 +797,11 @@ private fun AttributeAllocationRow(
                 shape = RoundedCornerShape(6.dp),
                 color = if (hasPending) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
                 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                modifier = Modifier.clickable(onClick = onEditValue),
+                modifier = Modifier.clickable(enabled = !isPlaceholder, onClick = onEditValue),
             ) {
                 Text(
                     text = when {
+                        isPlaceholder -> "-"
                         pending > 0 -> "$displayBase (+$pending)"
                         pending < 0 -> "$displayBase ($pending)"
                         else -> "$displayBase"
@@ -752,6 +809,7 @@ private fun AttributeAllocationRow(
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
                     color = when {
+                        isPlaceholder -> MaterialTheme.colorScheme.onSurfaceVariant
                         pending > 0 -> MaterialTheme.colorScheme.tertiary
                         pending < 0 -> HvColors.HpBar
                         else -> MaterialTheme.colorScheme.onSurface
@@ -764,7 +822,7 @@ private fun AttributeAllocationRow(
         }
         // 红色 = 奖杯/神龛献祭加成
         Text(
-            text = "+${attr.redBonus}",
+            text = if (isPlaceholder) "-" else "+${attr.redBonus}",
             style = MaterialTheme.typography.bodySmall,
             color = Color(0xFFD32F2F),
             modifier = Modifier.weight(0.65f),
@@ -772,7 +830,7 @@ private fun AttributeAllocationRow(
         )
         // 蓝色 = 装备加成
         Text(
-            text = "+${attr.blueBonus}",
+            text = if (isPlaceholder) "-" else "+${attr.blueBonus}",
             style = MaterialTheme.typography.bodySmall,
             color = Color(0xFF1976D2),
             modifier = Modifier.weight(0.65f),
@@ -788,6 +846,7 @@ private fun AttributeAllocationRow(
                 enabled = canDecrement,
                 onClick = onDecrement,
                 tint = Color(0xFFD32F2F),
+                scope = repeatScope,
             )
             Spacer(Modifier.width(4.dp))
             SmallIconButton(
@@ -795,6 +854,7 @@ private fun AttributeAllocationRow(
                 enabled = canIncrement,
                 onClick = onIncrement,
                 tint = MaterialTheme.colorScheme.primary,
+                scope = repeatScope,
             )
         }
     }
@@ -805,9 +865,9 @@ private fun SmallIconButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit,
     tint: androidx.compose.ui.graphics.Color,
+    scope: CoroutineScope,
     enabled: Boolean = true,
 ) {
-    val scope = rememberCoroutineScope()
     val currentEnabled by rememberUpdatedState(enabled)
     val currentOnClick by rememberUpdatedState(onClick)
 
@@ -998,42 +1058,49 @@ private fun ProficiencyRow(label: String, value: String) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun CombatStatsCard(
-    groups: List<StatGroup>,
-    expandedGroups: Set<String>,
-    onToggleGroup: (String) -> Unit,
+private fun CombatStatGroupCard(
+    group: StatGroup,
+    isExpanded: Boolean,
+    onToggle: () -> Unit,
 ) {
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                stringResource(R.string.character_combat_stats),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
-
-            groups.forEach { group ->
-                val isExpanded = group.title in expandedGroups
-                CombatStatGroup(
-                    id = group.title,
-                    title = localizedGroupTitle(group.title),
-                    isExpanded = isExpanded,
-                    onToggle = { onToggleGroup(group.title) },
-                ) {
-                    group.entries.forEach { entry ->
-                        val color = when (entry.label.lowercase(Locale.ROOT)) {
-                            "base health" -> HvColors.HpBar
-                            "base mana" -> HvColors.MpBar
-                            "base spirit" -> HvColors.SpBar
-                            else -> MaterialTheme.colorScheme.onSurface
-                        }
-                        StatRow(localizedStatLabel(entry.label), entry.value, valueColor = color)
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggle)
+                    .padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = localizedGroupTitle(group.title),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+                Icon(
+                    imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            if (isExpanded) {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), thickness = 0.5.dp)
+                group.entries.forEach { entry ->
+                    val color = when (entry.label.lowercase(Locale.ROOT)) {
+                        "base health" -> HvColors.HpBar
+                        "base mana" -> HvColors.MpBar
+                        "base spirit" -> HvColors.SpBar
+                        else -> MaterialTheme.colorScheme.onSurface
                     }
+                    StatRow(localizedStatLabel(entry.label), entry.value, valueColor = color)
                 }
             }
         }
@@ -1052,60 +1119,103 @@ private fun localizedAttrName(key: String, fallback: String): String = when (key
 }
 
 @Composable
-private fun localizedGroupTitle(title: String): String = when (title.trim().lowercase(Locale.ROOT)) {
-    "mainhand attack" -> stringResource(R.string.combat_mainhand)
-    "magic attack" -> stringResource(R.string.combat_magic)
-    "vitals" -> stringResource(R.string.combat_vitals)
-    "avoidance" -> stringResource(R.string.combat_avoidance)
-    "compromise" -> stringResource(R.string.stat_interference)
-    "damage mitigation" -> stringResource(R.string.combat_mitigation)
-    else -> title
+private fun localizedGroupTitle(title: String): String {
+    val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
+    return when (title.trim().lowercase(Locale.ROOT)) {
+        "mainhand attack" -> stringResource(R.string.combat_mainhand)
+        "offhand attack" -> stringResource(R.string.combat_offhand)
+        "magic attack" -> stringResource(R.string.combat_magic)
+        "vitals" -> stringResource(R.string.combat_vitals)
+        "avoidance" -> stringResource(R.string.combat_avoidance)
+        "compromise" -> stringResource(R.string.combat_compromise)
+        "damage mitigation" -> stringResource(R.string.combat_mitigation)
+        "specific mitigation" -> stringResource(R.string.combat_specific_mitigation)
+        "physical mitigation" -> stringResource(R.string.combat_physical_mitigation)
+        "elemental mitigation" -> stringResource(R.string.combat_elemental_mitigation)
+        "spell damage", "spell damage bonus", "damage bonus" -> stringResource(R.string.combat_spell_damage)
+        "effective primary stats" -> stringResource(R.string.combat_effective_primary)
+        "effective proficiency" -> stringResource(R.string.combat_effective_proficiency)
+        "stats" -> stringResource(R.string.combat_other_stats)
+        else -> {
+            val viaEquip = HvDictionary.equipTerm(title, language)
+            if (viaEquip != title) viaEquip else HvDictionary.text(title, language)
+        }
+    }
 }
 
 @Composable
-private fun localizedStatLabel(label: String): String = when (label.trim().lowercase(Locale.ROOT)) {
-    "one-handed" -> stringResource(R.string.armory_type_onehanded)
-    "two-handed" -> stringResource(R.string.armory_type_twohanded)
-    "dual-wielding" -> stringResource(R.string.proficiency_dual_wield)
-    "cloth armor" -> stringResource(R.string.armory_type_cloth)
-    "light armor" -> stringResource(R.string.armory_type_light)
-    "heavy armor" -> stringResource(R.string.armory_type_heavy)
-    "staff" -> stringResource(R.string.proficiency_staff)
-    "elemental" -> stringResource(R.string.proficiency_elemental)
-    "divine", "holy" -> stringResource(R.string.stat_holy)
-    "forbidden" -> stringResource(R.string.proficiency_forbidden)
-    "deprecating" -> stringResource(R.string.proficiency_deprecating)
-    "supportive" -> stringResource(R.string.proficiency_supportive)
-    "crushing damage" -> stringResource(R.string.stat_crushing_damage)
-    "accuracy" -> stringResource(R.string.stat_accuracy)
-    "crit multiplier" -> stringResource(R.string.stat_crit_multiplier)
-    "attack speed bonus" -> stringResource(R.string.stat_attack_speed)
-    "coalesced mana on spell hit" -> stringResource(R.string.stat_coalesced_mana)
-    "damage bonus" -> stringResource(R.string.stat_damage_bonus)
-    "mana cost modifier" -> stringResource(R.string.stat_mana_cost)
-    "cast speed bonus" -> stringResource(R.string.stat_cast_speed)
-    "base health" -> stringResource(R.string.stat_base_hp)
-    "base mana" -> stringResource(R.string.stat_base_mp)
-    "base spirit" -> stringResource(R.string.stat_base_sp)
-    "mana regen" -> stringResource(R.string.stat_mana_regen)
-    "spirit regen" -> stringResource(R.string.stat_spirit_regen)
-    "evade" -> stringResource(R.string.stat_evade)
-    "block" -> stringResource(R.string.stat_block)
-    "parry" -> stringResource(R.string.stat_parry)
-    "resist" -> stringResource(R.string.stat_resist)
-    "interference" -> stringResource(R.string.stat_interference)
-    "burden" -> stringResource(R.string.stat_burden)
-    "physical" -> stringResource(R.string.stat_physical)
-    "magical" -> stringResource(R.string.stat_magical)
-    "fire" -> stringResource(R.string.stat_fire)
-    "cold" -> stringResource(R.string.stat_cold)
-    "elec" -> stringResource(R.string.stat_elec)
-    "wind" -> stringResource(R.string.stat_wind)
-    "dark" -> stringResource(R.string.stat_dark)
-    "crushing" -> stringResource(R.string.stat_crushing)
-    "slashing" -> stringResource(R.string.stat_slashing)
-    "piercing" -> stringResource(R.string.stat_piercing)
-    else -> label
+private fun localizedStatLabel(label: String): String {
+    val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
+    return when (label.trim().lowercase(Locale.ROOT)) {
+        "one-handed" -> stringResource(R.string.armory_type_onehanded)
+        "two-handed" -> stringResource(R.string.armory_type_twohanded)
+        "dual-wielding" -> stringResource(R.string.proficiency_dual_wield)
+        "cloth armor" -> stringResource(R.string.armory_type_cloth)
+        "light armor" -> stringResource(R.string.armory_type_light)
+        "heavy armor" -> stringResource(R.string.armory_type_heavy)
+        "staff" -> stringResource(R.string.proficiency_staff)
+        "elemental" -> stringResource(R.string.proficiency_elemental)
+        "divine", "holy" -> stringResource(R.string.stat_holy)
+        "forbidden" -> stringResource(R.string.proficiency_forbidden)
+        "deprecating" -> stringResource(R.string.proficiency_deprecating)
+        "supportive" -> stringResource(R.string.proficiency_supportive)
+        "crushing damage" -> stringResource(R.string.stat_crushing_damage)
+        "slashing damage" -> stringResource(R.string.stat_slashing_damage)
+        "piercing damage" -> stringResource(R.string.stat_piercing_damage)
+        "fire damage" -> stringResource(R.string.stat_fire_damage)
+        "cold damage" -> stringResource(R.string.stat_cold_damage)
+        "elec damage" -> stringResource(R.string.stat_elec_damage)
+        "wind damage" -> stringResource(R.string.stat_wind_damage)
+        "holy damage" -> stringResource(R.string.stat_holy_damage)
+        "dark damage" -> stringResource(R.string.stat_dark_damage)
+        "void damage" -> stringResource(R.string.stat_void_damage)
+        "accuracy" -> stringResource(R.string.stat_accuracy)
+        "crit chance" -> stringResource(R.string.stat_crit_chance)
+        "crit multiplier" -> stringResource(R.string.stat_crit_multiplier)
+        "attack speed bonus" -> stringResource(R.string.stat_attack_speed)
+        "coalesced mana on spell hit" -> stringResource(R.string.stat_coalesced_mana)
+        "domino strike on hit" -> stringResource(R.string.stat_domino_strike)
+        "overwhelming strikes on hit" -> stringResource(R.string.stat_overwhelming_strikes)
+        "counter-attack on block/parry" -> stringResource(R.string.stat_counter_attack)
+        "damage bonus" -> stringResource(R.string.stat_damage_bonus)
+        "spell damage bonus" -> stringResource(R.string.stat_spell_damage_bonus)
+        "mana cost modifier" -> stringResource(R.string.stat_mana_cost)
+        "cast speed bonus" -> stringResource(R.string.stat_cast_speed)
+        "base health" -> stringResource(R.string.stat_base_hp)
+        "base mana" -> stringResource(R.string.stat_base_mp)
+        "base spirit" -> stringResource(R.string.stat_base_sp)
+        "health regen" -> stringResource(R.string.stat_health_regen)
+        "mana regen" -> stringResource(R.string.stat_mana_regen)
+        "spirit regen" -> stringResource(R.string.stat_spirit_regen)
+        "evade" -> stringResource(R.string.stat_evade)
+        "block" -> stringResource(R.string.stat_block)
+        "parry" -> stringResource(R.string.stat_parry)
+        "resist" -> stringResource(R.string.stat_resist)
+        "interference" -> stringResource(R.string.stat_interference)
+        "burden" -> stringResource(R.string.stat_burden)
+        "physical" -> stringResource(R.string.stat_physical)
+        "magical" -> stringResource(R.string.stat_magical)
+        "fire" -> stringResource(R.string.stat_fire)
+        "cold" -> stringResource(R.string.stat_cold)
+        "elec" -> stringResource(R.string.stat_elec)
+        "wind" -> stringResource(R.string.stat_wind)
+        "dark" -> stringResource(R.string.stat_dark)
+        "void" -> stringResource(R.string.stat_void)
+        "soul" -> stringResource(R.string.stat_soul)
+        "spell" -> stringResource(R.string.stat_spell)
+        "crushing" -> stringResource(R.string.stat_crushing)
+        "slashing" -> stringResource(R.string.stat_slashing)
+        "piercing" -> stringResource(R.string.stat_piercing)
+        "magic score" -> stringResource(R.string.stat_magic_score)
+        "proficiency factor" -> stringResource(R.string.stat_proficiency_factor)
+        "mitigation reduction" -> stringResource(R.string.stat_mitigation_reduction)
+        "counter-resist" -> stringResource(R.string.stat_counter_resist)
+        "counter-parry" -> stringResource(R.string.stat_counter_parry)
+        else -> {
+            val viaEquip = HvDictionary.equipTerm(label, language)
+            if (viaEquip != label) viaEquip else HvDictionary.text(label, language)
+        }
+    }
 }
 
 @Composable

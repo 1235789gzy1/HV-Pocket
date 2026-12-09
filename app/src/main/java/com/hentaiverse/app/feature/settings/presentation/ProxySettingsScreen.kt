@@ -60,6 +60,7 @@ fun ProxySettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                expandedHeight = 44.dp,
                 title = { Text(stringResource(R.string.settings_proxy)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {

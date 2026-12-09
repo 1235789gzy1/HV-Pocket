@@ -1,6 +1,7 @@
 package com.hentaiverse.app.feature.character.data
 
 import com.hentaiverse.app.core.hv.ItemPriceRepository
+import com.hentaiverse.app.core.hv.i18n.AbilityDictZh
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -45,6 +46,20 @@ data class CharacterInventoryPage(
 
 // ─── Abilities Models (ss=ab) ─────────────────────────────────────────────────
 
+enum class AbilitySlotType {
+    MAJOR_RED,
+    SUPPORTIVE_GREEN,
+    SPECIAL_BLUE,
+    SPECIAL_PURPLE,
+}
+
+data class AbilityCategoryTab(
+    val slug: String = "",
+    val nameEn: String,
+    val url: String,
+    val isSelected: Boolean = false,
+)
+
 data class AbilitySlotEntry(
     val slotId: String,
     val group: String,
@@ -54,6 +69,9 @@ data class AbilitySlotEntry(
     val statusText: String,
     val isLocked: Boolean,
     val isEmpty: Boolean,
+    val slotType: AbilitySlotType = AbilitySlotType.MAJOR_RED,
+    val unlockCostMasteryPoints: Int? = null,
+    val equippedAbilityId: String = "",
 )
 
 data class AbilityEntry(
@@ -65,14 +83,27 @@ data class AbilityEntry(
     val group: String,
     val canUpgrade: Boolean,
     val isMaxed: Boolean,
+    val slotType: AbilitySlotType = AbilitySlotType.MAJOR_RED,
+    val currentTier: Int = 0,
+    val maxTier: Int = 0,
+    val nextApCost: Int? = null,
+    val nextLevelReq: Int? = null,
+    val isSlotted: Boolean = false,
+    val slottedInSlotId: String? = null,
+    val canReset: Boolean = false,
+    val resetCost: Int = 0,
 )
 
 data class CharacterAbilitiesPage(
     val isLoggedIn: Boolean = true,
     val abilityPoints: Int? = null,
     val masteryPoints: Int? = null,
+    val categories: List<AbilityCategoryTab> = emptyList(),
+    val activeCategoryEn: String = "General",
     val slots: List<AbilitySlotEntry> = emptyList(),
     val abilities: List<AbilityEntry> = emptyList(),
+    val canResetAll: Boolean = false,
+    val resetAllCost: Int = 0,
     val serverMessage: String? = null,
 )
 
@@ -256,7 +287,29 @@ class CharacterSubPagesParser @Inject constructor() {
 
     // ─── Abilities (?s=Character&ss=ab) ───────────────────────────────────────
 
-    fun parseAbilities(html: String): CharacterAbilitiesPage {
+    private val masteryCostRegex = Regex("""(\d+)\s*Mastery\s+Points?""", RegexOption.IGNORE_CASE)
+    private val levelReqRegex = Regex("""Requires\s+(?:<[^>]+>)*Level\s+(\d+)""", RegexOption.IGNORE_CASE)
+    private val apCostRegex = Regex("""(?:Cost|AP)[:\s]*(\d+)\s*(?:AP|Ability\s+Points?)?""", RegexOption.IGNORE_CASE)
+    private val locationUrlRegex = Regex("""(?:document\.location|window\.location|location\.href)\s*=\s*['"]([^'"]+)['"]""", RegexOption.IGNORE_CASE)
+    private val treeImgSlugRegex = Regex("""/t([ad])([a-z0-9]+)\.png""", RegexOption.IGNORE_CASE)
+    private val resetAbilityRegex = Regex("""do_reset_ability\(\s*(\d+)\s*,\s*(\d+)\s*\)""", RegexOption.IGNORE_CASE)
+    private val resetAllRegex = Regex("""do_reset_all\(\s*(\d+)\s*\)""", RegexOption.IGNORE_CASE)
+
+    private fun detectSlotType(styleOrSrc: String, slotNum: Int): AbilitySlotType {
+        val low = styleOrSrc.lowercase()
+        return when {
+            low.contains("/ru.png") || low.contains("/rl.png") -> AbilitySlotType.MAJOR_RED
+            low.contains("/gu.png") || low.contains("/gl.png") -> AbilitySlotType.SUPPORTIVE_GREEN
+            low.contains("/bu.png") || low.contains("/bl.png") -> AbilitySlotType.SPECIAL_BLUE
+            low.contains("/pu.png") || low.contains("/pl.png") -> AbilitySlotType.SPECIAL_PURPLE
+            slotNum in 110..119 || slotNum in 200..299 -> AbilitySlotType.SUPPORTIVE_GREEN
+            slotNum in 120..129 || slotNum in 300..399 -> AbilitySlotType.SPECIAL_BLUE
+            slotNum in 400..499 -> AbilitySlotType.SPECIAL_PURPLE
+            else -> AbilitySlotType.MAJOR_RED
+        }
+    }
+
+    fun parseAbilities(html: String, currentUrl: String = "https://hentaiverse.org/?s=Character&ss=ab"): CharacterAbilitiesPage {
         if (html.isBlank()) return CharacterAbilitiesPage()
         val doc = Jsoup.parse(html)
         if (isLoggedOut(doc)) return CharacterAbilitiesPage(isLoggedIn = false)
@@ -265,58 +318,181 @@ class CharacterSubPagesParser @Inject constructor() {
         val abilityPoints = firstIntMatch(pageText, abilityPointsRegexes)
         val masteryPoints = firstIntMatch(pageText, masteryPointsRegexes)
 
+        // Reset All button in #ability_top
+        val resetAllEl = doc.selectFirst("img[src*=resetall], [onclick*=do_reset_all]")
+        val resetAllMatch = resetAllEl?.attr("onclick")?.let { resetAllRegex.find(it) }
+        val canResetAll = resetAllEl != null && resetAllMatch != null
+        val resetAllCost = resetAllMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+
+        // 1. Parse sidebar category tabs (#ability_treelist > div > img)
+        val categories = mutableListOf<AbilityCategoryTab>()
+        val slugToName = AbilityDictZh.orderedCategorySlugs.toMap()
+        doc.select("#ability_treelist > div").forEachIndexed { idx, div ->
+            val img = div.selectFirst("img")
+            val src = img?.attr("src").orEmpty()
+            val imgMatch = treeImgSlugRegex.find(src)
+            val isActiveImg = imgMatch?.groupValues?.getOrNull(1)?.equals("a", ignoreCase = true) == true
+            val slug = imgMatch?.groupValues?.getOrNull(2)?.lowercase()
+                ?: AbilityDictZh.orderedCategorySlugs.getOrNull(idx)?.first.orEmpty()
+            if (slug.isBlank()) return@forEachIndexed
+            val nameEn = slugToName[slug] ?: slug
+            val onclick = img?.attr("onclick").orEmpty().ifBlank { div.attr("onclick") }
+            val rawUrl = locationUrlRegex.find(onclick)?.groupValues?.getOrNull(1)
+                ?: div.selectFirst("a[href]")?.attr("href")
+            val resolvedUrl = when {
+                rawUrl.isNullOrBlank() -> if (slug == "general") {
+                    "https://hentaiverse.org/?s=Character&ss=ab"
+                } else {
+                    "https://hentaiverse.org/?s=Character&ss=ab&tree=$slug"
+                }
+                rawUrl.startsWith("http", ignoreCase = true) -> rawUrl
+                rawUrl.startsWith("?") -> "https://hentaiverse.org/$rawUrl"
+                rawUrl.startsWith("/") -> "https://hentaiverse.org$rawUrl"
+                else -> "https://hentaiverse.org/$rawUrl"
+            }
+            categories += AbilityCategoryTab(
+                slug = slug,
+                nameEn = nameEn,
+                url = resolvedUrl,
+                isSelected = isActiveImg,
+            )
+        }
+
+        // 2. Parse top equipped ability slots (#ability_top .ability_slotbar)
         val slots = mutableListOf<AbilitySlotEntry>()
-        doc.select(".ability_slotbar [id^=slot_], .ability_slotbar [onclick*=slot]").forEach { el ->
+        val slotSelectors = "#ability_top .ability_slotbar [id^=slot_], .ability_slotbar [id^=slot_], .ability_slotbar [onclick*=slot]"
+        doc.select(slotSelectors).forEach { el ->
             val rawId = el.id().removePrefix("slot_").takeIf { it.isNotBlank() && it != el.id() }
                 ?: onclickNumRegex.find(el.attr("onclick"))?.groupValues?.getOrNull(1)
                 ?: ""
             if (rawId.isBlank() || slots.any { it.slotId == rawId }) return@forEach
+            val slotNum = rawId.toIntOrNull() ?: 0
+            val parentStyle = el.parent()?.attr("style").orEmpty()
+            val parentTitle = el.parent()?.attr("title").orEmpty()
             val onclick = el.attr("onclick")
-            val isLocked = onclick.contains("unlock_slot", ignoreCase = true)
-            val parsedArgs = parseOverabilityArgs(el.attr("onmouseover"))
-            val name = parsedArgs.getOrNull(1).orEmpty()
-            val desc = parsedArgs.getOrNull(2).orEmpty()
+            val onmouseover = el.attr("onmouseover")
+            val isLocked = onclick.contains("unlock_slot", ignoreCase = true) ||
+                parentStyle.contains("l.png", ignoreCase = true) ||
+                parentTitle.contains("Unlock Cost", ignoreCase = true)
+            val slotType = detectSlotType(parentStyle, slotNum)
+            val parsedArgs = parseOverabilityArgs(onmouseover)
+            val equippedAbilityId = parsedArgs.getOrNull(0)?.trim()?.takeIf { it.all(Char::isDigit) && it != "0" }.orEmpty()
+            val name = parsedArgs.getOrNull(1)?.trim().orEmpty()
+            val desc = parsedArgs.getOrNull(2)?.trim().orEmpty()
             val effect = parsedArgs.getOrNull(3)?.let { Jsoup.parse(it).text().trim() }.orEmpty()
-            val status = parsedArgs.getOrNull(4).orEmpty()
-            val group = slotGroupName(rawId.toIntOrNull() ?: 0)
+            val status = parsedArgs.getOrNull(4)?.trim().orEmpty()
+            val unlockCost = if (isLocked) {
+                masteryCostRegex.find("$parentTitle $onmouseover $status $desc")?.groupValues?.getOrNull(1)?.toIntOrNull()
+            } else null
+            val group = when (slotType) {
+                AbilitySlotType.MAJOR_RED -> "Major"
+                AbilitySlotType.SUPPORTIVE_GREEN -> "Supportive"
+                AbilitySlotType.SPECIAL_BLUE -> "Blue"
+                AbilitySlotType.SPECIAL_PURPLE -> "Purple"
+            }
             slots += AbilitySlotEntry(
                 slotId = rawId,
                 group = group,
-                name = name,
+                name = if (isLocked) "" else name,
                 description = desc,
                 effectText = effect,
                 statusText = status,
                 isLocked = isLocked,
                 isEmpty = name.isBlank() && !isLocked,
+                slotType = slotType,
+                unlockCostMasteryPoints = unlockCost,
+                equippedAbilityId = equippedAbilityId,
             )
         }
 
-        val abilitiesByKey = linkedMapOf<String, AbilityEntry>()
-        val nonSlotAbilityEls = doc.select("[onmouseover*=overability]")
-            .filter { el -> el.parents().none { it.hasClass("ability_slotbar") } }
+        val slottedByNameLower = slots
+            .filter { !it.isLocked && !it.isEmpty && it.name.isNotBlank() }
+            .associate { it.name.lowercase() to it.slotId }
 
-        val candidateEls = if (nonSlotAbilityEls.isNotEmpty()) nonSlotAbilityEls else doc.select("[onmouseover*=overability]")
-        candidateEls.forEach { el ->
-            val args = parseOverabilityArgs(el.attr("onmouseover"))
-            val name = args.getOrNull(1)?.trim().orEmpty()
+        // 3. Parse abilities in #ability_treepane > div (and fallback for synthetic tests)
+        val abilitiesByKey = linkedMapOf<String, AbilityEntry>()
+        val treePaneDivs = doc.select("#ability_treepane > div")
+        val nonSlotAbilityEls = if (treePaneDivs.isNotEmpty()) {
+            treePaneDivs
+        } else {
+            doc.select("[onmouseover*=overability]")
+                .filter { el -> el.parents().none { it.hasClass("ability_slotbar") || it.id() == "ability_top" } }
+                .ifEmpty { doc.select("[onmouseover*=overability]") }
+        }
+
+        nonSlotAbilityEls.forEach { el ->
+            val overEl = if (el.hasAttr("onmouseover") && el.attr("onmouseover").contains("overability")) {
+                el
+            } else {
+                el.selectFirst("[onmouseover*=overability]") ?: el
+            }
+            val args = parseOverabilityArgs(overEl.attr("onmouseover"))
+            val name = args.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }
+                ?: el.children().firstOrNull()?.text()?.trim().orEmpty()
             if (name.isBlank()) return@forEach
+
+            val meta = AbilityDictZh.findMeta(name)
             val desc = args.getOrNull(2)?.trim().orEmpty()
-            val effect = args.getOrNull(3)?.let { Jsoup.parse(it).text().trim() }.orEmpty()
-            val status = args.getOrNull(4)?.trim().orEmpty()
-            val onclick = el.attr("onclick")
-            val argId = args.getOrNull(0)?.trim()?.takeIf { it.isNotBlank() && it != "0" }
-            val clickId = onclickNumRegex.find(onclick)?.groupValues?.getOrNull(1)
-            val elemId = el.id().removePrefix("ab_").removePrefix("ability_").removePrefix("slot_")
-                .takeIf { it.all(Char::isDigit) && it.isNotBlank() }
-            val abilityId = clickId ?: argId ?: elemId.orEmpty()
-            val isMaxed = status.contains("Maximum", ignoreCase = true)
+            val effectRaw = args.getOrNull(3).orEmpty()
+            val effect = effectRaw.let { Jsoup.parse(it).text().trim() }
+            val statusRaw = args.getOrNull(4).orEmpty()
+            val status = statusRaw.let { Jsoup.parse(it).text().trim() }
+
+            val slotBoxDiv = el.selectFirst(".ability_slotbox > div")
+            val slotInnerEl = slotBoxDiv?.selectFirst("[id^=slot_]") ?: overEl
+            val upgradeEl = el.selectFirst("[onclick*=do_unlock_ability], [onclick*=unlock_ability]")
+            val resetImg = el.selectFirst("img[src*=reset_a], [onclick*=do_reset_ability]")
+            val resetMatch = resetImg?.attr("onclick")?.let { resetAbilityRegex.find(it) }
+
+            val slotInnerId = slotInnerEl.id().removePrefix("slot_").takeIf { it.all(Char::isDigit) && it.isNotBlank() }
+            val upgradeId = upgradeEl?.attr("onclick")?.let { onclickNumRegex.find(it)?.groupValues?.getOrNull(1) }
+            val resetId = resetMatch?.groupValues?.getOrNull(1)
+            val equipClickId = slotInnerEl.attr("onclick").let { onclickNumRegex.find(it)?.groupValues?.getOrNull(1) }
+            val argId = args.getOrNull(0)?.trim()?.takeIf { it.all(Char::isDigit) && it.isNotBlank() && it != "0" }
+            val abilityId = upgradeId ?: equipClickId ?: resetId ?: slotInnerId ?: argId.orEmpty()
+
+            val slotType = detectSlotType(slotBoxDiv?.attr("style").orEmpty(), abilityId.toIntOrNull() ?: 0)
+
+            // Tier bar counting: f.png = filled, u.png = upgradeable, x.png = level-locked
+            val filledBars = el.select("[style*=f.png]").size
+            val totalBars = el.select("[style*=f.png], [style*=u.png], [style*=x.png]").size
+            val isMaxed = status.contains("Maximum", ignoreCase = true) ||
+                el.text().contains("Maxed", ignoreCase = true) ||
+                (meta != null && filledBars > 0 && filledBars >= meta.unlockLevels.size)
+
+            val inferredTier = when {
+                filledBars > 0 -> filledBars
+                isMaxed && meta != null -> meta.unlockLevels.size
+                effect.contains("Not Acquired", ignoreCase = true) || status.contains("Not Acquired", ignoreCase = true) -> 0
+                meta != null -> {
+                    val reqLv = levelReqRegex.find("$effectRaw $statusRaw")?.groupValues?.getOrNull(1)?.toIntOrNull()
+                    if (reqLv != null) {
+                        val idx = meta.unlockLevels.indexOf(reqLv)
+                        if (idx >= 0) idx else 0
+                    } else if (slottedByNameLower.containsKey(name.lowercase())) 1 else 0
+                }
+                else -> 0
+            }
+            val maxTier = meta?.unlockLevels?.size ?: totalBars.coerceAtLeast(inferredTier)
+            val nextApCost = if (!isMaxed) {
+                meta?.apCosts?.getOrNull(inferredTier)
+                    ?: apCostRegex.find("${el.text()} $effect $status")?.groupValues?.getOrNull(1)?.toIntOrNull()
+            } else null
+            val nextLevelReq = if (!isMaxed) {
+                meta?.unlockLevels?.getOrNull(inferredTier)
+                    ?: levelReqRegex.find("$effectRaw $statusRaw")?.groupValues?.getOrNull(1)?.toIntOrNull()
+            } else null
+
             val canUpgrade = !isMaxed && abilityId.isNotBlank() && (
-                onclick.contains("unlock", ignoreCase = true) ||
-                    onclick.contains("upgrade", ignoreCase = true) ||
+                upgradeEl != null ||
+                    el.selectFirst("[style*=u.png]") != null ||
                     status.contains("/") ||
-                    status.contains("Unlock", ignoreCase = true)
+                    status.contains("Unlock", ignoreCase = true) ||
+                    status.contains("Requires", ignoreCase = true)
                 )
-            val group = inferAbilityGroup(el, abilityId.toIntOrNull() ?: 0)
+
+            val group = meta?.categoryEn ?: inferAbilityGroup(el, abilityId.toIntOrNull() ?: 0)
+            val slottedSlotId = slottedByNameLower[name.lowercase()]
             val key = name.lowercase()
             val existing = abilitiesByKey[key]
             if (existing == null || (!existing.canUpgrade && canUpgrade)) {
@@ -324,21 +500,38 @@ class CharacterSubPagesParser @Inject constructor() {
                     id = abilityId,
                     name = name,
                     description = desc,
-                    effectText = effect,
+                    effectText = if (effect.equals("Not Acquired", ignoreCase = true)) status else effect,
                     statusText = status,
                     group = group,
                     canUpgrade = canUpgrade,
                     isMaxed = isMaxed,
+                    slotType = slotType,
+                    currentTier = inferredTier,
+                    maxTier = maxTier,
+                    nextApCost = nextApCost,
+                    nextLevelReq = nextLevelReq,
+                    isSlotted = slottedSlotId != null,
+                    slottedInSlotId = slottedSlotId,
+                    canReset = resetImg != null && resetMatch != null,
+                    resetCost = resetMatch?.groupValues?.getOrNull(2)?.toIntOrNull() ?: 0,
                 )
             }
         }
+
+        val activeCat = categories.firstOrNull { it.isSelected }?.nameEn
+            ?: abilitiesByKey.values.firstOrNull()?.group
+            ?: "General"
 
         return CharacterAbilitiesPage(
             isLoggedIn = true,
             abilityPoints = abilityPoints,
             masteryPoints = masteryPoints,
+            categories = categories,
+            activeCategoryEn = activeCat,
             slots = slots,
             abilities = abilitiesByKey.values.toList(),
+            canResetAll = canResetAll,
+            resetAllCost = resetAllCost,
             serverMessage = extractServerMessage(doc),
         )
     }

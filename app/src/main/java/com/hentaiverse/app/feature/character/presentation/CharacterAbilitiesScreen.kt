@@ -1,38 +1,89 @@
 package com.hentaiverse.app.feature.character.presentation
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.hv.HvDictionary
+import com.hentaiverse.app.core.hv.i18n.AbilityDictZh
 import com.hentaiverse.app.core.ui.components.HvSubTabRow
+import com.hentaiverse.app.feature.character.data.AbilityCategoryTab
 import com.hentaiverse.app.feature.character.data.AbilityEntry
 import com.hentaiverse.app.feature.character.data.AbilitySlotEntry
+import com.hentaiverse.app.feature.character.data.AbilitySlotType
 
-/** CHARACTER → 技能 (ss=ab) — 实时技能点数、装备槽与升级提交 */
+private val SLOT_RED = Color(0xFFC62828)
+private val SLOT_GREEN = Color(0xFF2E7D32)
+private val SLOT_BLUE = Color(0xFF1565C0)
+private val SLOT_PURPLE = Color(0xFF6A1B9A)
+
+private fun slotAccentColor(type: AbilitySlotType): Color = when (type) {
+    AbilitySlotType.MAJOR_RED -> SLOT_RED
+    AbilitySlotType.SUPPORTIVE_GREEN -> SLOT_GREEN
+    AbilitySlotType.SPECIAL_BLUE -> SLOT_BLUE
+    AbilitySlotType.SPECIAL_PURPLE -> SLOT_PURPLE
+}
+
+/**
+ * CHARACTER → 技能 (ss=ab)
+ * 忠实还原原版 HV 技能页布局与交互：
+ *  1. 顶部三色技能装备槽位行（红槽主技能 / 绿槽辅助技能 / 蓝紫特殊槽）+ 技能点 / 精通点 + 重置全部
+ *  2. 16 个官方技能分类横向切换（含二天一流，点击通过真实 &tree=<slug> 切换）
+ *  3. 技能列表：同色槽位标记 + 原版风格分段等级进度条 + 升级(AP消耗/等级要求) + 同色装备/卸下 + 单技能重置
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CharacterAbilitiesScreen(navController: NavController) {
     val viewModel: CharacterAbilitiesViewModel = hiltViewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val language = LocalConfiguration.current.locales[0]?.language ?: "en"
+    val isZh = HvDictionary.isZh(language)
 
     var pendingUpgrade by remember { mutableStateOf<AbilityEntry?>(null) }
+    var pendingResetAbility by remember { mutableStateOf<AbilityEntry?>(null) }
+    var pendingResetAll by remember { mutableStateOf(false) }
     var pendingUnlockSlot by remember { mutableStateOf<AbilitySlotEntry?>(null) }
+    var pendingUnequipSlot by remember { mutableStateOf<AbilitySlotEntry?>(null) }
+    var pendingEquipAbility by remember { mutableStateOf<AbilityEntry?>(null) }
+
+    val page = state.page
+    val majorSlots = remember(page.slots) { page.slots.filter { it.slotType == AbilitySlotType.MAJOR_RED } }
+    val supportiveSlots = remember(page.slots) { page.slots.filter { it.slotType == AbilitySlotType.SUPPORTIVE_GREEN } }
+    val specialSlots = remember(page.slots) {
+        page.slots.filter { it.slotType == AbilitySlotType.SPECIAL_BLUE || it.slotType == AbilitySlotType.SPECIAL_PURPLE }
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
+                expandedHeight = 44.dp,
                 title = { Text(stringResource(R.string.nav_character)) },
                 actions = {
                     IconButton(onClick = { viewModel.refresh() }, enabled = !state.isLoading && !state.isSubmitting) {
@@ -49,7 +100,7 @@ fun CharacterAbilitiesScreen(navController: NavController) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
 
-            if (!state.page.isLoggedIn) {
+            if (!page.isLoggedIn) {
                 Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     Text(stringResource(R.string.sub_not_logged_in), color = MaterialTheme.colorScheme.error)
                 }
@@ -80,6 +131,7 @@ fun CharacterAbilitiesScreen(navController: NavController) {
             }
 
             state.statusMessage?.let { msg ->
+                val localizedMsg = AbilityDictZh.translateText(msg, language)
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
@@ -90,7 +142,7 @@ fun CharacterAbilitiesScreen(navController: NavController) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            msg,
+                            localizedMsg,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f),
@@ -105,157 +157,382 @@ fun CharacterAbilitiesScreen(navController: NavController) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                // Points Header Card
-                item(key = "points_header") {
+                // ── 1. 原版 #ability_top：红/绿/蓝紫技能装备槽位 + 点数 + 重置全部 ──
+                item(key = "ability_top_bar") {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
                     ) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                stringResource(
-                                    R.string.sub_ab_points_header,
-                                    state.page.abilityPoints?.toString() ?: "—",
-                                    state.page.masteryPoints?.toString() ?: "—",
-                                ),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                            Text(
-                                stringResource(R.string.abilities_bar_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                            )
-                        }
-                    }
-                }
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (majorSlots.isNotEmpty()) {
+                                val used = majorSlots.count { !it.isLocked && !it.isEmpty }
+                                val open = majorSlots.count { !it.isLocked }
+                                SlotBarRow(
+                                    title = stringResource(R.string.sub_ab_slot_row_major, used, open),
+                                    accent = SLOT_RED,
+                                    slots = majorSlots,
+                                    language = language,
+                                    enabled = !state.isSubmitting,
+                                    onSlotClick = { s ->
+                                        if (s.isLocked) pendingUnlockSlot = s else if (!s.isEmpty) pendingUnequipSlot = s
+                                    },
+                                )
+                            }
+                            if (supportiveSlots.isNotEmpty()) {
+                                val used = supportiveSlots.count { !it.isLocked && !it.isEmpty }
+                                val open = supportiveSlots.count { !it.isLocked }
+                                SlotBarRow(
+                                    title = stringResource(R.string.sub_ab_slot_row_supportive, used, open),
+                                    accent = SLOT_GREEN,
+                                    slots = supportiveSlots,
+                                    language = language,
+                                    enabled = !state.isSubmitting,
+                                    onSlotClick = { s ->
+                                        if (s.isLocked) pendingUnlockSlot = s else if (!s.isEmpty) pendingUnequipSlot = s
+                                    },
+                                )
+                            }
+                            if (specialSlots.isNotEmpty()) {
+                                SlotBarRow(
+                                    title = stringResource(R.string.sub_ab_slot_row_special),
+                                    accent = SLOT_BLUE,
+                                    slots = specialSlots,
+                                    language = language,
+                                    enabled = !state.isSubmitting,
+                                    onSlotClick = { s ->
+                                        if (s.isLocked) pendingUnlockSlot = s else if (!s.isEmpty) pendingUnequipSlot = s
+                                    },
+                                )
+                            }
 
-                // Equipped Ability Slots
-                if (state.page.slots.isNotEmpty()) {
-                    item(key = "slots_header") {
-                        Text(
-                            stringResource(R.string.sub_ab_equipped_slots, state.page.slots.size),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                    items(state.page.slots, key = { "slot_${it.slotId}" }) { slot ->
-                        Card(Modifier.fillMaxWidth()) {
+                            HorizontalDivider(thickness = 0.5.dp)
+
+                            // AP / MP 数值 + RESET ALL 按钮
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        "${slot.group} · ${stringResource(R.string.sub_ab_slot_prefix, slot.slotId)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                    Text(
-                                        when {
-                                            slot.isLocked -> stringResource(R.string.sub_ab_locked)
-                                            slot.isEmpty -> stringResource(R.string.sub_inv_slot_empty)
-                                            else -> slot.name
-                                        },
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                    if (slot.description.isNotBlank()) {
-                                        Text(
-                                            slot.description,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    if (slot.effectText.isNotBlank()) {
-                                        Text(
-                                            slot.effectText,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.secondary,
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                if (slot.isLocked) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.sub_ab_points_header,
+                                        page.abilityPoints?.toString() ?: "-",
+                                        page.masteryPoints?.toString() ?: "-",
+                                    ),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                if (page.canResetAll) {
                                     OutlinedButton(
-                                        onClick = { pendingUnlockSlot = slot },
+                                        onClick = { pendingResetAll = true },
                                         enabled = !state.isSubmitting,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
                                     ) {
-                                        Text(stringResource(R.string.sub_ab_unlock_slot))
+                                        Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(stringResource(R.string.sub_ab_reset_all_btn), style = MaterialTheme.typography.labelSmall)
                                     }
-                                } else if (slot.statusText.isNotBlank()) {
-                                    Text(
-                                        slot.statusText,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.tertiary,
-                                    )
                                 }
                             }
                         }
                     }
                 }
 
-                // All Abilities grouped
-                if (state.page.abilities.isNotEmpty()) {
-                    item(key = "abilities_header") {
-                        Text(
-                            stringResource(R.string.sub_ab_all_abilities, state.page.abilities.size),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 6.dp),
+                // ── 2. 原版 16 个技能分类（#ability_treelist） ──────────────────
+                val categoryTabs = page.categories.ifEmpty {
+                    AbilityDictZh.orderedCategorySlugs.map { (slug, nameEn) ->
+                        AbilityCategoryTab(
+                            slug = slug,
+                            nameEn = nameEn,
+                            url = if (slug == "general") {
+                                CharacterAbilitiesViewModel.ABILITIES_URL
+                            } else {
+                                "${CharacterAbilitiesViewModel.ABILITIES_URL}&tree=$slug"
+                            },
+                            isSelected = nameEn.equals(page.activeCategoryEn, ignoreCase = true),
                         )
                     }
-                    items(state.page.abilities, key = { "ab_${it.id}_${it.name}" }) { ab ->
-                        Card(Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(ab.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                                    if (ab.description.isNotBlank()) {
-                                        Text(
-                                            ab.description,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    if (ab.effectText.isNotBlank()) {
-                                        Text(
-                                            ab.effectText,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.secondary,
-                                        )
-                                    }
-                                    if (ab.statusText.isNotBlank()) {
-                                        Text(
-                                            ab.statusText,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (ab.isMaxed) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
+                }
+                item(key = "category_bar") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        categoryTabs.forEach { tab ->
+                            val selected = tab.isSelected
+                            FilterChip(
+                                selected = selected,
+                                onClick = { viewModel.selectCategory(tab) },
+                                label = { Text(AbilityDictZh.displayCategory(tab.nameEn, language)) },
+                            )
+                        }
+                    }
+                }
+
+                // ── 3. 当前分类技能列表（#ability_treepane） ────────────────────
+                if (page.abilities.isEmpty() && !state.isLoading) {
+                    item(key = "empty_abilities") {
+                        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = stringResource(R.string.sub_empty_list),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    items(page.abilities, key = { "ab_${it.id}_${it.name}" }) { ab ->
+                        val matchingEmptySlots = page.slots.filter {
+                            !it.isLocked && it.isEmpty && it.slotType == ab.slotType
+                        }
+                        AbilityItemCard(
+                            ab = ab,
+                            language = language,
+                            isZh = isZh,
+                            hasFreeMatchingSlot = matchingEmptySlots.isNotEmpty(),
+                            availableAp = page.abilityPoints,
+                            isSubmitting = state.isSubmitting,
+                            onUpgradeClick = { pendingUpgrade = ab },
+                            onEquipClick = {
+                                if (matchingEmptySlots.size == 1) {
+                                    viewModel.equipAbility(ab.id, matchingEmptySlots.first().slotId)
+                                } else if (matchingEmptySlots.isNotEmpty()) {
+                                    pendingEquipAbility = ab
                                 }
-                                Spacer(Modifier.width(8.dp))
-                                if (ab.canUpgrade) {
-                                    Button(
-                                        onClick = { pendingUpgrade = ab },
-                                        enabled = !state.isSubmitting,
-                                    ) {
-                                        Text(stringResource(R.string.sub_ab_upgrade))
-                                    }
-                                } else if (ab.isMaxed) {
-                                    Text(
-                                        stringResource(R.string.sub_ab_maxed),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.tertiary,
-                                    )
-                                }
+                            },
+                            onUnequipClick = {
+                                val slot = page.slots.firstOrNull { it.slotId == ab.slottedInSlotId }
+                                if (slot != null) pendingUnequipSlot = slot
+                                else if (!ab.slottedInSlotId.isNullOrBlank()) viewModel.unequipSlot(ab.slottedInSlotId)
+                            },
+                            onResetClick = { pendingResetAbility = ab },
+                        )
+                    }
+                }
+
+                item(key = "bottom_space") {
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
+        }
+    }
+
+    // 确认升级弹窗
+    pendingUpgrade?.let { ab ->
+        val displayName = AbilityDictZh.displayName(ab.name, language)
+        val details = buildString {
+            append(stringResource(R.string.sub_ab_confirm_upgrade, displayName))
+            ab.nextApCost?.let { append("\n• ${stringResource(R.string.sub_ab_next_cost_ap, it)}") }
+            ab.nextLevelReq?.takeIf { it > 0 }?.let { append("\n• ${stringResource(R.string.sub_ab_next_req_level, it)}") }
+        }
+        AlertDialog(
+            onDismissRequest = { pendingUpgrade = null },
+            title = { Text(stringResource(R.string.sub_ab_upgrade)) },
+            text = { Text(details) },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.upgradeAbility(ab.id)
+                    pendingUpgrade = null
+                }) { Text(stringResource(R.string.sub_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingUpgrade = null }) { Text(stringResource(R.string.sub_cancel)) }
+            },
+        )
+    }
+
+    // 确认重置单个技能弹窗
+    pendingResetAbility?.let { ab ->
+        val displayName = AbilityDictZh.displayName(ab.name, language)
+        val body = if (ab.resetCost <= 0) {
+            stringResource(R.string.sub_ab_confirm_reset_free, displayName)
+        } else {
+            stringResource(R.string.sub_ab_confirm_reset_cost, displayName, ab.resetCost)
+        }
+        AlertDialog(
+            onDismissRequest = { pendingResetAbility = null },
+            title = { Text(stringResource(R.string.sub_ab_reset_btn)) },
+            text = { Text(body) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.resetAbility(ab.id)
+                        pendingResetAbility = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) { Text(stringResource(R.string.sub_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingResetAbility = null }) { Text(stringResource(R.string.sub_cancel)) }
+            },
+        )
+    }
+
+    // 确认重置全部技能弹窗
+    if (pendingResetAll) {
+        val body = if (page.resetAllCost <= 0) {
+            stringResource(R.string.sub_ab_confirm_reset_all_free)
+        } else {
+            stringResource(R.string.sub_ab_confirm_reset_all_cost, page.resetAllCost)
+        }
+        AlertDialog(
+            onDismissRequest = { pendingResetAll = false },
+            title = { Text(stringResource(R.string.sub_ab_reset_all_btn)) },
+            text = { Text(body) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.resetAllAbilities()
+                        pendingResetAll = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) { Text(stringResource(R.string.sub_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingResetAll = false }) { Text(stringResource(R.string.sub_cancel)) }
+            },
+        )
+    }
+
+    // 确认解锁槽位弹窗
+    pendingUnlockSlot?.let { slot ->
+        val costNote = slot.unlockCostMasteryPoints?.let { "\n（消耗 $it 精通点）" }.orEmpty()
+        AlertDialog(
+            onDismissRequest = { pendingUnlockSlot = null },
+            title = { Text(stringResource(R.string.sub_ab_unlock_slot)) },
+            text = { Text(stringResource(R.string.sub_ab_confirm_unlock_slot, slot.slotId) + costNote) },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.unlockSlot(slot.slotId)
+                    pendingUnlockSlot = null
+                }) { Text(stringResource(R.string.sub_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingUnlockSlot = null }) { Text(stringResource(R.string.sub_cancel)) }
+            },
+        )
+    }
+
+    // 确认卸下技能弹窗
+    pendingUnequipSlot?.let { slot ->
+        val displayName = AbilityDictZh.displayName(slot.name, language)
+        AlertDialog(
+            onDismissRequest = { pendingUnequipSlot = null },
+            title = { Text(stringResource(R.string.sub_ab_unequip_btn)) },
+            text = { Text(stringResource(R.string.sub_ab_confirm_unequip, displayName, slot.slotId)) },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.unequipSlot(slot.slotId)
+                    pendingUnequipSlot = null
+                }) { Text(stringResource(R.string.sub_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingUnequipSlot = null }) { Text(stringResource(R.string.sub_cancel)) }
+            },
+        )
+    }
+
+    // 同色空槽选择弹窗
+    pendingEquipAbility?.let { ab ->
+        val displayName = AbilityDictZh.displayName(ab.name, language)
+        val sameColorFree = page.slots.filter { !it.isLocked && it.isEmpty && it.slotType == ab.slotType }
+        AlertDialog(
+            onDismissRequest = { pendingEquipAbility = null },
+            title = { Text(stringResource(R.string.sub_ab_choose_slot_title, displayName)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    sameColorFree.forEach { slot ->
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.equipAbility(ab.id, slot.slotId)
+                                pendingEquipAbility = null
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("${AbilityDictZh.displayCategory(slot.group, language)} · #${slot.slotId}")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { pendingEquipAbility = null }) { Text(stringResource(R.string.sub_cancel)) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SlotBarRow(
+    title: String,
+    accent: Color,
+    slots: List<AbilitySlotEntry>,
+    language: String,
+    enabled: Boolean,
+    onSlotClick: (AbilitySlotEntry) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = accent,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            slots.forEach { slot ->
+                val chipAccent = slotAccentColor(slot.slotType)
+                val bg = when {
+                    slot.isLocked -> MaterialTheme.colorScheme.surface.copy(alpha = 0.5f)
+                    slot.isEmpty -> chipAccent.copy(alpha = 0.06f)
+                    else -> chipAccent.copy(alpha = 0.16f)
+                }
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = bg,
+                    border = BorderStroke(1.dp, chipAccent.copy(alpha = if (slot.isLocked) 0.35f else 0.75f)),
+                    modifier = Modifier.clickable(enabled = enabled && (slot.isLocked || !slot.isEmpty)) {
+                        onSlotClick(slot)
+                    },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        when {
+                            slot.isLocked -> {
+                                Icon(Icons.Default.Lock, null, modifier = Modifier.size(12.dp), tint = chipAccent)
+                                val costTxt = slot.unlockCostMasteryPoints?.let { "${it}MP" } ?: ""
+                                Text(costTxt, style = MaterialTheme.typography.labelSmall, color = chipAccent)
+                            }
+                            slot.isEmpty -> {
+                                Text(
+                                    stringResource(R.string.sub_inv_slot_empty),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = chipAccent.copy(alpha = 0.7f),
+                                )
+                            }
+                            else -> {
+                                Text(
+                                    text = AbilityDictZh.displayName(slot.name, language),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Icon(Icons.Default.Close, null, modifier = Modifier.size(12.dp), tint = chipAccent)
                             }
                         }
                     }
@@ -263,50 +540,228 @@ fun CharacterAbilitiesScreen(navController: NavController) {
             }
         }
     }
+}
 
-    pendingUpgrade?.let { ab ->
-        AlertDialog(
-            onDismissRequest = { pendingUpgrade = null },
-            title = { Text(stringResource(R.string.sub_ab_upgrade_confirm_title)) },
-            text = { Text(stringResource(R.string.sub_ab_upgrade_confirm_msg, ab.name)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingUpgrade = null
-                        viewModel.upgradeAbility(ab.id)
-                    },
-                ) {
-                    Text(stringResource(R.string.sub_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingUpgrade = null }) {
-                    Text(stringResource(R.string.sub_cancel))
-                }
-            },
-        )
-    }
+@Composable
+private fun AbilityItemCard(
+    ab: AbilityEntry,
+    language: String,
+    isZh: Boolean,
+    hasFreeMatchingSlot: Boolean,
+    availableAp: Int?,
+    isSubmitting: Boolean,
+    onUpgradeClick: () -> Unit,
+    onEquipClick: () -> Unit,
+    onUnequipClick: () -> Unit,
+    onResetClick: () -> Unit,
+) {
+    val accent = slotAccentColor(ab.slotType)
+    val displayName = AbilityDictZh.displayName(ab.name, language)
+    val localizedDesc = AbilityDictZh.translateText(ab.description, language)
+    val localizedEffect = AbilityDictZh.translateText(ab.effectText, language)
+    val hasEnoughAp = availableAp == null || ab.nextApCost == null || availableAp >= ab.nextApCost
 
-    pendingUnlockSlot?.let { slot ->
-        AlertDialog(
-            onDismissRequest = { pendingUnlockSlot = null },
-            title = { Text(stringResource(R.string.sub_ab_unlock_slot)) },
-            text = { Text(stringResource(R.string.sub_ab_unlock_slot_confirm, slot.slotId)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingUnlockSlot = null
-                        viewModel.unlockSlot(slot.slotId)
-                    },
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        border = BorderStroke(0.75.dp, accent.copy(alpha = 0.4f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(11.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(stringResource(R.string.sub_confirm))
+                    Box(
+                        modifier = Modifier
+                            .size(width = 4.dp, height = 28.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(accent),
+                    )
+                    Column {
+                        Text(
+                            text = displayName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (isZh && displayName != ab.name) {
+                            Text(
+                                text = ab.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingUnlockSlot = null }) {
-                    Text(stringResource(R.string.sub_cancel))
+
+                val (badgeText, badgeBg, badgeFg) = when {
+                    ab.isSlotted -> Triple(
+                        stringResource(R.string.sub_ab_slotted_badge),
+                        accent.copy(alpha = 0.16f),
+                        accent,
+                    )
+                    ab.currentTier > 0 -> Triple(
+                        stringResource(R.string.sub_ab_unslotted_warn),
+                        MaterialTheme.colorScheme.tertiaryContainer,
+                        MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
+                    else -> Triple(
+                        stringResource(R.string.sub_ab_not_acquired),
+                        MaterialTheme.colorScheme.surfaceVariant,
+                        MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-            },
-        )
+                Surface(shape = RoundedCornerShape(6.dp), color = badgeBg) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = badgeFg,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+            }
+
+            // 原版风格分段等级条（例如 10 格红条 / 7 格绿条）
+            if (ab.maxTier > 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    repeat(ab.maxTier) { idx ->
+                        val filled = idx < ab.currentTier
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(
+                                    if (filled) accent else accent.copy(alpha = 0.16f),
+                                ),
+                        )
+                    }
+                }
+            }
+
+            // 等级进度 + AP 消耗 + 角色等级要求
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val tierText = if (ab.isMaxed) {
+                    stringResource(R.string.sub_ab_maxed)
+                } else if (ab.maxTier > 0) {
+                    stringResource(R.string.sub_ab_tier_progress, ab.currentTier, ab.maxTier)
+                } else {
+                    AbilityDictZh.translateText(ab.statusText, language)
+                }
+                if (tierText.isNotBlank()) {
+                    Text(
+                        text = tierText,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accent,
+                    )
+                }
+                if (!ab.isMaxed) {
+                    ab.nextApCost?.let { ap ->
+                        Text(
+                            text = stringResource(R.string.sub_ab_next_cost_ap, ap),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (hasEnoughAp) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    ab.nextLevelReq?.takeIf { it > 0 }?.let { lv ->
+                        Text(
+                            text = stringResource(R.string.sub_ab_next_req_level, lv),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            if (localizedDesc.isNotBlank()) {
+                Text(
+                    text = localizedDesc,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (localizedEffect.isNotBlank()) {
+                Text(
+                    text = localizedEffect,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+            }
+
+            // 操作按钮：升级 + 装备/卸下 + 重置
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (ab.canUpgrade) {
+                    Button(
+                        onClick = onUpgradeClick,
+                        enabled = !isSubmitting && hasEnoughAp,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = accent),
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(3.dp))
+                        val label = ab.nextApCost?.let { "${stringResource(R.string.sub_ab_upgrade)} ($it AP)" }
+                            ?: stringResource(R.string.sub_ab_upgrade)
+                        Text(label, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                if (ab.isSlotted) {
+                    OutlinedButton(
+                        onClick = onUnequipClick,
+                        enabled = !isSubmitting,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                    ) {
+                        Text(stringResource(R.string.sub_ab_unequip_btn), style = MaterialTheme.typography.labelMedium)
+                    }
+                } else if (ab.currentTier > 0 && ab.id.isNotBlank()) {
+                    FilledTonalButton(
+                        onClick = onEquipClick,
+                        enabled = !isSubmitting && hasFreeMatchingSlot,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            text = if (hasFreeMatchingSlot) stringResource(R.string.sub_ab_equip_btn) else stringResource(R.string.sub_ab_no_free_slot),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                if (ab.canReset) {
+                    TextButton(
+                        onClick = onResetClick,
+                        enabled = !isSubmitting,
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(2.dp))
+                        Text(stringResource(R.string.sub_ab_reset_btn), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
     }
 }

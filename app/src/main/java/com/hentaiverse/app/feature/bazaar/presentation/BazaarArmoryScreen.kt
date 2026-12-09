@@ -62,7 +62,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
 import com.hentaiverse.app.core.hv.HvDictionary
+import com.hentaiverse.app.core.ui.components.EquipmentStyledName
 import com.hentaiverse.app.core.ui.components.HvSubTabRow
+import com.hentaiverse.app.navigation.Screen
 import com.hentaiverse.app.core.ui.theme.HvColors
 import com.hentaiverse.app.feature.bazaar.data.ArmoryEquipRow
 import com.hentaiverse.app.feature.bazaar.data.ArmoryFilter
@@ -133,6 +135,7 @@ fun BazaarArmoryScreen(navController: NavController) {
     Scaffold(
         topBar = {
             TopAppBar(
+                expandedHeight = 44.dp,
                 title = { Text(stringResource(R.string.nav_bazaar)) },
                 actions = {
                     IconButton(
@@ -407,7 +410,10 @@ fun BazaarArmoryScreen(navController: NavController) {
                                     viewModel.toggleSelect(row.equipId)
                                 }
                             },
-                            onInfoClick = { viewModel.openEquipmentDetail(row) },
+                            onInfoClick = {
+                                viewModel.cacheInlineDetail(row.inlineDetail)
+                                navController.navigate(Screen.EquipmentDetail.createRoute(row.equipId, row.equipKey))
+                            },
                         )
                     }
                 }
@@ -605,23 +611,22 @@ private fun ArmoryEquipRowCard(
             }
 
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (badges.isNotEmpty()) "$badges $translated" else translated,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (row.quality.isHighValue) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (row.quality != EquipmentQuality.UNKNOWN) row.quality.color else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (isZh && translated != row.name) {
+                if (badges.isNotEmpty()) {
                     Text(
-                        text = row.name,
+                        text = badges,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+                EquipmentStyledName(
+                    rawName = row.name,
+                    quality = row.quality,
+                    language = language,
+                    levelOrTier = row.inlineDetail?.levelOrTier,
+                    tradeStatus = row.inlineDetail?.tradeStatus,
+                    nameStyle = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    showEnglishSubtitle = isZh,
+                )
 
                 // Value / Price / Tier comparison row
                 Row(

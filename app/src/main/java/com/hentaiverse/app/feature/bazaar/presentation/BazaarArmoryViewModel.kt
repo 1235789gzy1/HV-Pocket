@@ -14,6 +14,7 @@ import com.hentaiverse.app.feature.bazaar.data.ArmoryParser
 import com.hentaiverse.app.feature.bazaar.data.ArmoryScreenTab
 import com.hentaiverse.app.feature.character.data.DynEquipData
 import com.hentaiverse.app.feature.character.data.EquipmentDetail
+import com.hentaiverse.app.feature.character.data.EquipmentDetailCache
 import com.hentaiverse.app.feature.character.data.EquipmentParser
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -61,7 +62,12 @@ class BazaarArmoryViewModel @Inject constructor(
     private val armoryParser: ArmoryParser,
     private val equipmentParser: EquipmentParser,
     private val itemPriceRepository: ItemPriceRepository,
+    private val detailCache: EquipmentDetailCache,
 ) : ViewModel() {
+
+    fun cacheInlineDetail(detail: EquipmentDetail?) {
+        if (detail != null) detailCache.put(detail)
+    }
 
     private val _uiState = MutableStateFlow(ArmoryUiState())
     val uiState: StateFlow<ArmoryUiState> = _uiState.asStateFlow()

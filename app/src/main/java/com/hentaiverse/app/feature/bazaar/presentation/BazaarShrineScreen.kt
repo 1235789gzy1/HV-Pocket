@@ -70,6 +70,7 @@ fun BazaarShrineScreen(navController: NavController) {
     Scaffold(
         topBar = {
             TopAppBar(
+                expandedHeight = 44.dp,
                 title = { Text(stringResource(R.string.nav_bazaar)) },
                 actions = {
                     TextButton(onClick = { showStatsSheet = true }) {

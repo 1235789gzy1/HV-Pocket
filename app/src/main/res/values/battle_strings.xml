@@ -57,4 +57,17 @@
     <string name="battle_spark_use_item">Use %1$s</string>
     <string name="battle_spark_cast_heal">Cast %1$s</string>
     <string name="battle_spark_dismiss">Understood (Continue)</string>
+    <string name="battle_riddle_title">Riddlemaster Verification</string>
+    <string name="battle_riddle_subtitle">Inspect the image (3 ponies, may repeat) and check all ponies shown</string>
+    <string name="battle_riddle_gesture_hint">Drag to pan · Pinch to zoom</string>
+    <string name="battle_riddle_reset_view">Reset view</string>
+    <string name="battle_riddle_fullscreen">Fullscreen image</string>
+    <string name="battle_riddle_exit_fullscreen">Exit fullscreen</string>
+    <string name="battle_riddle_rotate">Rotate</string>
+    <string name="battle_riddle_zoom">Zoom</string>
+    <string name="battle_riddle_contrast">Contrast</string>
+    <string name="battle_riddle_submit">Submit Answer</string>
+    <string name="battle_riddle_submit_count">Submit Answer (%1$d selected)</string>
+    <string name="battle_riddle_no_image">Verification image unavailable</string>
+    <string name="battle_riddle_no_options">No options parsed yet — tap Refresh to reload.</string>
 </resources>

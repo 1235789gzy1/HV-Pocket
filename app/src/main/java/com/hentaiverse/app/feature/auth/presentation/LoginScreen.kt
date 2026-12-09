@@ -1,4 +1,5 @@
 package com.hentaiverse.app.feature.auth.presentation
+import androidx.compose.ui.unit.dp
 
 import android.annotation.SuppressLint
 import android.webkit.CookieManager
@@ -73,6 +74,7 @@ fun LoginScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                expandedHeight = 44.dp,
                 title = {
                     Column {
                         Text(stringResource(R.string.login_title))

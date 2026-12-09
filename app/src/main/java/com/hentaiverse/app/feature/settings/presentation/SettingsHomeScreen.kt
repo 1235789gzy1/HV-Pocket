@@ -1,4 +1,4 @@
-﻿package com.hentaiverse.app.feature.settings.presentation
+package com.hentaiverse.app.feature.settings.presentation
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.BrightnessHigh
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.ColorLens
+import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Notifications
@@ -65,6 +66,7 @@ fun SettingsHomeScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                expandedHeight = 44.dp,
                 title = { Text(stringResource(R.string.nav_settings)) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
@@ -144,6 +146,26 @@ fun SettingsHomeScreen(
                     onSelect = { viewModel.setBattleBuffDisplay(it) },
                 )
             }
+
+            // Fullscreen immersive toggle (hide Android status & navigation bars)
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.settings_fullscreen)) },
+                supportingContent = {
+                    Text(
+                        stringResource(R.string.settings_fullscreen_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                },
+                leadingContent = {
+                    Icon(Icons.Outlined.Fullscreen, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                },
+                trailingContent = {
+                    Switch(
+                        checked = prefs.fullscreenMode,
+                        onCheckedChange = { viewModel.setFullscreenMode(it) },
+                    )
+                },
+            )
 
             // Dynamic color toggle (Material You, Android 12+)
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {

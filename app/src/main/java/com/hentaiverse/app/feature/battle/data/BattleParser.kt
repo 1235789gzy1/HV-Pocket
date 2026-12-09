@@ -21,8 +21,9 @@ class BattleParser @Inject constructor() {
 
     fun parse(html: String, baseUri: String = "https://hentaiverse.org/"): BattlePage {
         val doc = Jsoup.parse(html, baseUri)
+        val riddle = parseRiddle(doc, baseUri)
         val isInBattle = doc.selectFirst("#textlog") != null || doc.selectFirst("#pane_vitals") != null
-        if (!isInBattle) return BattlePage(isInBattle = false)
+        if (!isInBattle) return BattlePage(isInBattle = false, riddle = riddle)
 
         val quickSkills = parseQuickSkills(doc, BattleCooldowns.fromLog(doc))
         val playerEffects = parseEffectsFromImgs(doc.select("#pane_effects img"))
@@ -40,6 +41,7 @@ class BattleParser @Inject constructor() {
             enemies = parseEnemies(doc),
             spells = parseSpells(doc, quickSkills),
             log = logEntries,
+            riddle = riddle,
         )
     }
 
@@ -345,5 +347,97 @@ class BattleParser @Inject constructor() {
             if (raw.isBlank()) return@mapNotNull null
             BattleLogEntry(raw = raw)
         }
+    }
+
+    /**
+     * 解析小马验证（Riddlemaster）表单与多选选项：
+     * - 验证图：`#riddleimage > img`
+     * - 表单：`#riddleform`（提取 action、所有 hidden input 与 `#riddlesubmit` 提交字段）
+     * - 选项：`#riddler1` 下的 checkbox（兼容 radio / for 属性 / 嵌套 label / 相邻 label）
+     */
+    private fun parseRiddle(doc: Document, baseUri: String): BattleRiddleData? {
+        val form = doc.selectFirst("#riddleform") ?: doc.selectFirst("#riddlemaster form")
+        val hasRiddle = form != null || doc.selectFirst("#riddlemaster, #riddleimage") != null
+        if (!hasRiddle) return null
+
+        val imgEl = doc.selectFirst("#riddleimage img")
+        val rawSrc = imgEl?.attr("src").orEmpty().trim()
+        val imageUrl = imgEl?.absUrl("src")?.takeIf { it.isNotBlank() }
+            ?: rawSrc.takeIf { it.isNotBlank() }?.let(::fullIconUrl).orEmpty()
+
+        val formAction = form?.absUrl("action")?.takeIf { it.isNotBlank() } ?: baseUri
+        val hiddenInputs = linkedMapOf<String, String>()
+        form?.select("input[type=hidden]")?.forEach { inp ->
+            val name = inp.attr("name").trim()
+            if (name.isNotBlank()) hiddenInputs[name] = inp.attr("value")
+        }
+
+        val submitBtn = doc.selectFirst("#riddlesubmit")
+            ?: form?.selectFirst("button[type=submit], input[type=submit]")
+        val submitName = submitBtn?.attr("name")?.trim()?.takeIf { it.isNotBlank() }
+        val submitValue = submitBtn?.attr("value")
+
+        val choiceSelector = "input[type=checkbox], input[type=radio]"
+        val inputs = doc.select("#riddler1 $choiceSelector")
+            .ifEmpty { form?.select(choiceSelector) ?: org.jsoup.select.Elements() }
+            .ifEmpty { doc.select("#riddlemaster $choiceSelector") }
+
+        val answerFieldName = inputs.firstOrNull()?.attr("name")?.trim()
+            ?.takeIf { it.isNotBlank() } ?: "riddleanswer[]"
+
+        val options = if (inputs.isNotEmpty()) {
+            inputs.mapNotNull { inp ->
+                val value = inp.attr("value").trim().ifBlank { "1" }
+                val fieldName = inp.attr("name").trim().ifBlank { answerFieldName }
+                val id = inp.id().trim()
+                val labelText = (if (id.isNotBlank()) doc.selectFirst("label[for=$id]")?.text()?.trim() else null)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: inp.closest("label")?.text()?.trim()?.takeIf { it.isNotBlank() }
+                    ?: inp.nextElementSibling()?.takeIf { it.tagName().equals("label", ignoreCase = true) }
+                        ?.text()?.trim()?.takeIf { it.isNotBlank() }
+                    ?: inp.parent()?.selectFirst("label")?.text()?.trim()?.takeIf { it.isNotBlank() }
+                    ?: value
+                BattleRiddleOption(
+                    value = value,
+                    label = labelText,
+                    ponyNameEn = resolvePonyNameEn(labelText),
+                    fieldName = fieldName,
+                )
+            }
+        } else {
+            doc.select("#riddler1 label").mapIndexedNotNull { idx, labelEl ->
+                val text = labelEl.text().trim()
+                if (text.isBlank()) return@mapIndexedNotNull null
+                val value = ('A' + idx).toString()
+                BattleRiddleOption(
+                    value = value,
+                    label = text,
+                    ponyNameEn = resolvePonyNameEn(text),
+                    fieldName = answerFieldName,
+                )
+            }
+        }
+
+        return BattleRiddleData(
+            imageUrl = imageUrl,
+            formAction = formAction,
+            answerFieldName = answerFieldName,
+            hiddenInputs = hiddenInputs,
+            submitName = submitName,
+            submitValue = submitValue,
+            options = options,
+        )
+    }
+
+    private fun resolvePonyNameEn(label: String): String {
+        val known = listOf(
+            "Twilight Sparkle",
+            "Rarity",
+            "Fluttershy",
+            "Rainbow Dash",
+            "Pinkie Pie",
+            "Applejack",
+        )
+        return known.firstOrNull { label.contains(it, ignoreCase = true) } ?: label.trim()
     }
 }

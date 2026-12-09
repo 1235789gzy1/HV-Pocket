@@ -313,6 +313,7 @@ fun BazaarMonsterLabScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                expandedHeight = 44.dp,
                 title = { Text(stringResource(R.string.nav_bazaar)) },
                 actions = {
                     if (firstEmptySlot != null) {
@@ -1661,8 +1662,18 @@ internal fun BazaarSubTabRow(
                 6 -> Screen.BazaarWeaponLottery.route
                 else -> Screen.BazaarMonsterLab.route
             }
-            navController.navigate(route) {
-                launchSingleTop = true
+            if (idx == 0) {
+                if (!navController.popBackStack(Screen.BazaarMonsterLab.route, inclusive = false)) {
+                    navController.navigate(route) {
+                        popUpTo(Screen.BazaarMonsterLab.route) { inclusive = false }
+                        launchSingleTop = true
+                    }
+                }
+            } else {
+                navController.navigate(route) {
+                    popUpTo(Screen.BazaarMonsterLab.route) { inclusive = false }
+                    launchSingleTop = true
+                }
             }
         },
         scrollable = true,

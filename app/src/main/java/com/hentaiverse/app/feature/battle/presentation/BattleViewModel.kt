@@ -13,6 +13,7 @@ import com.hentaiverse.app.feature.battle.data.BattleLogEntry
 import com.hentaiverse.app.feature.battle.data.BattleLogLedger
 import com.hentaiverse.app.feature.battle.data.BattleOutcome
 import com.hentaiverse.app.feature.battle.data.BattlePage
+import com.hentaiverse.app.feature.battle.data.BattleRiddleData
 import com.hentaiverse.app.feature.battle.data.BattleSettlement
 import com.hentaiverse.app.feature.battle.data.BattleSettlementStats
 import com.hentaiverse.app.feature.battle.data.BattleSnapshot
@@ -43,6 +44,9 @@ internal data class BattleUiState(
     val settlement: BattleSettlement? = null,
     val canAdvanceRound: Boolean = false,
     val isRiddle: Boolean = false,
+    val riddle: BattleRiddleData? = null,
+    val riddleImageBytes: ByteArray? = null,
+    val isRiddleSubmitting: Boolean = false,
     val isFinished: Boolean = false,
     val showSparkAlert: Boolean = false,
 )
@@ -255,8 +259,51 @@ class BattleViewModel @Inject constructor(
 
     fun refreshAfterRiddle() {
         val state = _uiState.value
-        if (!state.isRiddle || state.isLoading || state.isSubmitting || state.settlement != null) return
+        if (!state.isRiddle || state.isLoading || state.isSubmitting || state.isRiddleSubmitting || state.settlement != null) return
         viewModelScope.launch { doFetchBattle() }
+    }
+
+    /**
+     * 提交用户手动勾选的小马验证答案（支持多选 checkbox，绝不自动答题，仅在用户点击提交按钮后调用）。
+     */
+    fun submitRiddleAnswer(selectedValues: Set<String>) {
+        val state = _uiState.value
+        val riddle = state.riddle ?: return
+        if (!state.isRiddle || state.isRiddleSubmitting || state.isLoading || selectedValues.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isRiddleSubmitting = true, message = null)
+            try {
+                val formEntries = mutableListOf<Pair<String, String>>()
+                riddle.hiddenInputs.forEach { (k, v) -> formEntries += k to v }
+                riddle.options
+                    .filter { it.value in selectedValues }
+                    .forEach { opt ->
+                        val field = opt.fieldName.ifBlank { riddle.answerFieldName }
+                        formEntries += field to opt.value
+                    }
+                if (!riddle.submitName.isNullOrBlank()) {
+                    formEntries += riddle.submitName to riddle.submitValue.orEmpty()
+                }
+                val res = httpClient.postFormEntries(riddle.formAction.ifBlank { lastBattleUrl }, formEntries)
+                if (!res.isSuccess) {
+                    _uiState.value = _uiState.value.copy(
+                        isRiddleSubmitting = false,
+                        message = BattleMessage.requestFailure(res.statusCode),
+                    )
+                    return@launch
+                }
+                _uiState.value = _uiState.value.copy(isRiddleSubmitting = false)
+                handleFetchedBattleHtml(res, actionSnapshot = null, autoAdvanceAttempt = 0)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Riddle submit failed")
+                _uiState.value = _uiState.value.copy(
+                    isRiddleSubmitting = false,
+                    message = BattleMessage.LoadFailure,
+                )
+            }
+        }
     }
 
     private suspend fun doFetchBattle(
@@ -285,74 +332,97 @@ class BattleViewModel @Inject constructor(
                 )
                 return
             }
-            val snapshot = BattleSnapshot.fromHtml(res.body)
-            val page = parser.parse(res.body)
-            if (actionSnapshot != null) ledger.mergeAction(actionSnapshot, snapshot) else ledger.merge(snapshot)
-            val active = page.isInBattle || snapshot.isRiddle || snapshot.nextRound
-            if (active || snapshot.isFinal) {
-                battleSeen = true
-                if (startedAtMillis == null) startedAtMillis = android.os.SystemClock.elapsedRealtime()
-                lastBattleUrl = res.finalUrl
-                battleStateManager.markInBattle()
-            }
-            if (snapshot.isFinal || !active && battleSeen) {
-                showSettlement(snapshot.outcome ?: actionSnapshot?.outcome)
-            } else if (!active) {
-                battleStateManager.markEnded()
-                _uiState.value = _uiState.value.copy(isLoading = false, isFinished = true)
-            } else if (snapshot.nextRound && !snapshot.isRiddle && autoAdvanceAttempt < 2) {
-                // 若当前页面仍停留在轮次过渡页，自动再拉一次进入下一轮（最多 2 次防死循环）。
-                doFetchBattle(actionSnapshot = null, autoAdvanceAttempt = autoAdvanceAttempt + 1)
-                return
-            } else {
-                val ledgerCooldowns = BattleCooldowns.fromTurns(ledger.turns)
-                val enrichedPage = page.copy(
-                    quickSkills = page.quickSkills.map { skill ->
-                        val key = skill.name.trim().lowercase(java.util.Locale.ROOT)
-                        if (skill.isAvailable) {
-                            skillLastUsedTurn.remove(key)
-                            skill.copy(cooldownTurns = null)
-                        } else if (skill.maxCooldownTurns != null) {
-                            val tracked = skillLastUsedTurn[key]
-                            val cd = if (tracked != null) {
-                                // 与 Monsterbation ShowCooldowns 公式一致：cooldown = info[2] - timelog.turn + used
-                                (skill.maxCooldownTurns - (actionTurnCounter - tracked)).takeIf { it > 0 }
-                            } else {
-                                skill.cooldownTurns ?: ledgerCooldowns.remaining(skill.name, skill.maxCooldownTurns)
-                            }
-                            skill.copy(cooldownTurns = cd)
-                        } else skill
-                    },
-                    items = page.items.map { item ->
-                        val key = item.name.trim().lowercase(java.util.Locale.ROOT)
-                        if (item.isAvailable) {
-                            itemLastUsedAction.remove(key)
-                            item.copy(cooldownTurns = null)
-                        } else {
-                            // 对齐 Monsterbation：物品冷却 = 41 - timelog.action + used
-                            val lastUsed = itemLastUsedAction[key]
-                            val cd = lastUsed?.let { (ITEM_COOLDOWN_ACTIONS - (totalActionCounter - it)).takeIf { rem -> rem > 0 } }
-                            item.copy(cooldownTurns = cd)
-                        }
-                    },
-                )
-                val newlySparked = enrichedPage.sparkTriggered && !wasSparkTriggered
-                wasSparkTriggered = enrichedPage.sparkTriggered
-                _uiState.value = _uiState.value.copy(
-                    page = enrichedPage,
-                    isLoading = false,
-                    log = visibleLog(),
-                    actionsPerSecond = currentRate(),
-                    canAdvanceRound = snapshot.nextRound,
-                    isRiddle = snapshot.isRiddle,
-                    showSparkAlert = if (newlySparked) true else _uiState.value.showSparkAlert,
-                )
-            }
+            handleFetchedBattleHtml(res, actionSnapshot, autoAdvanceAttempt)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Timber.e(e, "Battle load failed")
             _uiState.value = _uiState.value.copy(isLoading = false, message = BattleMessage.LoadFailure)
+        }
+    }
+
+    private suspend fun handleFetchedBattleHtml(
+        res: com.hentaiverse.app.core.network.HttpFetchResult,
+        actionSnapshot: BattleSnapshot?,
+        autoAdvanceAttempt: Int,
+    ) {
+        val snapshot = BattleSnapshot.fromHtml(res.body)
+        val page = parser.parse(res.body, res.finalUrl)
+        if (actionSnapshot != null) ledger.mergeAction(actionSnapshot, snapshot) else ledger.merge(snapshot)
+        val isRiddlePage = snapshot.isRiddle || page.riddle != null
+        val active = page.isInBattle || isRiddlePage || snapshot.nextRound
+        if (active || snapshot.isFinal) {
+            battleSeen = true
+            if (startedAtMillis == null) startedAtMillis = android.os.SystemClock.elapsedRealtime()
+            lastBattleUrl = res.finalUrl
+            battleStateManager.markInBattle()
+        }
+        if (snapshot.isFinal || !active && battleSeen) {
+            showSettlement(snapshot.outcome ?: actionSnapshot?.outcome)
+        } else if (!active) {
+            battleStateManager.markEnded()
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                isRiddle = false,
+                riddle = null,
+                riddleImageBytes = null,
+                isFinished = true,
+            )
+        } else if (snapshot.nextRound && !isRiddlePage && autoAdvanceAttempt < 2) {
+            // 若当前页面仍停留在轮次过渡页，自动再拉一次进入下一轮（最多 2 次防死循环）。
+            doFetchBattle(actionSnapshot = null, autoAdvanceAttempt = autoAdvanceAttempt + 1)
+        } else {
+            val riddleData = if (isRiddlePage) {
+                page.riddle ?: BattleRiddleData(formAction = res.finalUrl)
+            } else null
+            val riddleBytes = if (riddleData != null && riddleData.imageUrl.isNotBlank()) {
+                httpClient.getBytes(riddleData.imageUrl)
+            } else null
+
+            val ledgerCooldowns = BattleCooldowns.fromTurns(ledger.turns)
+            val enrichedPage = page.copy(
+                quickSkills = page.quickSkills.map { skill ->
+                    val key = skill.name.trim().lowercase(java.util.Locale.ROOT)
+                    if (skill.isAvailable) {
+                        skillLastUsedTurn.remove(key)
+                        skill.copy(cooldownTurns = null)
+                    } else if (skill.maxCooldownTurns != null) {
+                        val tracked = skillLastUsedTurn[key]
+                        val cd = if (tracked != null) {
+                            // 与 Monsterbation ShowCooldowns 公式一致：cooldown = info[2] - timelog.turn + used
+                            (skill.maxCooldownTurns - (actionTurnCounter - tracked)).takeIf { it > 0 }
+                        } else {
+                            skill.cooldownTurns ?: ledgerCooldowns.remaining(skill.name, skill.maxCooldownTurns)
+                        }
+                        skill.copy(cooldownTurns = cd)
+                    } else skill
+                },
+                items = page.items.map { item ->
+                    val key = item.name.trim().lowercase(java.util.Locale.ROOT)
+                    if (item.isAvailable) {
+                        itemLastUsedAction.remove(key)
+                        item.copy(cooldownTurns = null)
+                    } else {
+                        // 对齐 Monsterbation：物品冷却 = 41 - timelog.action + used
+                        val lastUsed = itemLastUsedAction[key]
+                        val cd = lastUsed?.let { (ITEM_COOLDOWN_ACTIONS - (totalActionCounter - it)).takeIf { rem -> rem > 0 } }
+                        item.copy(cooldownTurns = cd)
+                    }
+                },
+            )
+            val newlySparked = enrichedPage.sparkTriggered && !wasSparkTriggered
+            wasSparkTriggered = enrichedPage.sparkTriggered
+            _uiState.value = _uiState.value.copy(
+                page = if (enrichedPage.isInBattle) enrichedPage else (_uiState.value.page ?: enrichedPage),
+                isLoading = false,
+                log = visibleLog(),
+                actionsPerSecond = currentRate(),
+                canAdvanceRound = snapshot.nextRound,
+                isRiddle = isRiddlePage,
+                riddle = riddleData,
+                riddleImageBytes = riddleBytes,
+                showSparkAlert = if (newlySparked) true else _uiState.value.showSparkAlert,
+            )
         }
     }
 

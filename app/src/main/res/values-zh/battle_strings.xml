@@ -56,4 +56,17 @@
     <string name="battle_spark_use_item">立即使用 %1$s</string>
     <string name="battle_spark_cast_heal">立即施放 %1$s</string>
     <string name="battle_spark_dismiss">我知道了（继续操作）</string>
+    <string name="battle_riddle_title">彩虹小马验证（Riddlemaster）</string>
+    <string name="battle_riddle_subtitle">每张验证图含 3 只小马（可能重复），请勾选图中出现的所有小马</string>
+    <string name="battle_riddle_gesture_hint">拖动可平移 · 双指可缩放</string>
+    <string name="battle_riddle_reset_view">重置视图</string>
+    <string name="battle_riddle_fullscreen">全屏查看图片</string>
+    <string name="battle_riddle_exit_fullscreen">退出全屏</string>
+    <string name="battle_riddle_rotate">旋转</string>
+    <string name="battle_riddle_zoom">缩放</string>
+    <string name="battle_riddle_contrast">对比度</string>
+    <string name="battle_riddle_submit">提交验证</string>
+    <string name="battle_riddle_submit_count">提交验证（已选 %1$d 项）</string>
+    <string name="battle_riddle_no_image">验证图暂未加载</string>
+    <string name="battle_riddle_no_options">暂未解析到验证选项，请点击右上角刷新重试。</string>
 </resources>

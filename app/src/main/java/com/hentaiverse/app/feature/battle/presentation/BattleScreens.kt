@@ -1,4 +1,4 @@
-﻿package com.hentaiverse.app.feature.battle.presentation
+package com.hentaiverse.app.feature.battle.presentation
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -135,6 +135,7 @@ fun BattleRingOfBloodScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                expandedHeight = 44.dp,
                 title = { Text(stringResource(R.string.nav_battle)) },
                 actions = {
                     IconButton(
@@ -229,6 +230,7 @@ fun BattleGrindFestScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                expandedHeight = 44.dp,
                 title = { Text(stringResource(R.string.nav_battle)) },
                 actions = {
                     IconButton(
@@ -329,6 +331,7 @@ fun BattleItemWorldScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                expandedHeight = 44.dp,
                 title = { Text(stringResource(R.string.nav_battle)) },
                 actions = {
                     IconButton(

@@ -33,6 +33,7 @@ class SettingsViewModel @Inject constructor(
     fun setLanguage(lang: String) = viewModelScope.launch { repo.setLanguage(lang) }
     fun setThemeMode(mode: String) = viewModelScope.launch { repo.setThemeMode(mode) }
     fun setDynamicColor(enabled: Boolean) = viewModelScope.launch { repo.setDynamicColor(enabled) }
+    fun setFullscreenMode(enabled: Boolean) = viewModelScope.launch { repo.setFullscreenMode(enabled) }
     fun setBattleBuffDisplay(mode: String) = viewModelScope.launch { repo.setBattleBuffDisplay(mode) }
 
     fun setEncounterAutoCheckEnabled(enabled: Boolean) = viewModelScope.launch {

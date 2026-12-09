@@ -1,6 +1,7 @@
 package com.hentaiverse.app.feature.character.data
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import com.hentaiverse.app.R
 import com.hentaiverse.app.core.network.HvHttpClient
 import com.hentaiverse.app.feature.battle.domain.BattleStateManager
@@ -15,10 +16,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
 
+@Immutable
 data class CharacterOverviewUiState(
     val page: CharacterOverviewPage? = null,
     val currencies: CurrencyBalances = CurrencyBalances(),
@@ -99,7 +102,11 @@ class CharacterOverviewRepository @Inject constructor(
                 }
                 return
             }
-            val parsed = characterParser.parse(res.body, res.finalUrl)
+            val (parsed, partialNetworth) = withContext(Dispatchers.Default) {
+                val p = characterParser.parse(res.body, res.finalUrl)
+                val nw = if (p.isLoggedIn && !p.isInBattle) currencyParser.parseExchangePage(res.body) else null
+                p to nw
+            }
             if (parsed.isInBattle) {
                 needsRefresh = true
                 battleStateManager.markInBattle()
@@ -117,12 +124,11 @@ class CharacterOverviewRepository @Inject constructor(
                 }
                 return
             }
-            val partialNetworth = currencyParser.parseExchangePage(res.body)
             _state.update { cur ->
                 cur.copy(
                     page = parsed,
-                    currencies = if (!partialNetworth.credits.isNullOrBlank()) {
-                        cur.currencies.copy(credits = partialNetworth.credits)
+                    currencies = if (!partialNetworth?.credits.isNullOrBlank()) {
+                        cur.currencies.copy(credits = partialNetworth!!.credits!!)
                     } else {
                         cur.currencies
                     },
@@ -140,8 +146,8 @@ class CharacterOverviewRepository @Inject constructor(
         }
     }
 
-    private suspend fun fetchCurrenciesInternal() {
-        if (_state.value.isLoadingCurrencies) return
+    private suspend fun fetchCurrenciesInternal() = withContext(Dispatchers.Default) {
+        if (_state.value.isLoadingCurrencies) return@withContext
         _state.update { it.copy(isLoadingCurrencies = true) }
         try {
             var credits: String? = null

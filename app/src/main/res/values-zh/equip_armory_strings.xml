@@ -77,4 +77,7 @@
     <string name="eqa_modify_confirm_upgrade">确认强化</string>
     <string name="eqa_modify_confirm_upgrade_body">确定要强化 %1$s 吗？将消耗所需材料与 Credits。</string>
     <string name="eqa_modify_actions">改造操作</string>
+    <string name="eqa_excellence_title">优秀度评分</string>
+    <string name="eqa_excellence_stats_count">基于 %1$d 项基础 Roll 综合计算</string>
+    <string name="eqa_origin_owner_title">来源与归属</string>
 </resources>

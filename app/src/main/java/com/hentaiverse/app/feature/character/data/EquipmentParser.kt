@@ -295,9 +295,13 @@ class EquipmentParser @Inject constructor() {
             )
         }
 
-        val footerText = showEquip.children().lastOrNull()
+        val footerEl = showEquip.children().lastOrNull()
             ?.takeIf { it.selectFirst(".eq") == null && it != showEquip.children().firstOrNull() }
-            ?.text()?.trim()?.takeIf { it.isNotBlank() }
+        val footerText = footerEl?.let { el ->
+            val paragraphs = el.select("p").map { it.text().trim() }.filter { it.isNotBlank() }
+            if (paragraphs.size > 1) paragraphs.joinToString("\n")
+            else el.text().trim().takeIf { it.isNotBlank() }
+        }
 
         return parsed.copy(
             ownerOrDropInfo = footerText,

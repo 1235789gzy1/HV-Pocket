@@ -7,6 +7,7 @@ import com.hentaiverse.app.feature.character.data.CharacterEquipmentPage
 import com.hentaiverse.app.feature.character.data.DynEquipData
 import com.hentaiverse.app.feature.character.data.EquipSlotSelectionPage
 import com.hentaiverse.app.feature.character.data.EquipmentDetail
+import com.hentaiverse.app.feature.character.data.EquipmentDetailCache
 import com.hentaiverse.app.feature.character.data.EquipmentParser
 import com.hentaiverse.app.feature.character.data.EquipmentSlotItem
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -40,7 +41,12 @@ data class CharacterEquipmentUiState(
 class CharacterEquipmentViewModel @Inject constructor(
     private val httpClient: HvHttpClient,
     private val parser: EquipmentParser,
+    private val detailCache: EquipmentDetailCache,
 ) : ViewModel() {
+
+    fun cacheInlineDetail(detail: EquipmentDetail?) {
+        if (detail != null) detailCache.put(detail)
+    }
 
     private val _uiState = MutableStateFlow(CharacterEquipmentUiState())
     val uiState: StateFlow<CharacterEquipmentUiState> = _uiState.asStateFlow()

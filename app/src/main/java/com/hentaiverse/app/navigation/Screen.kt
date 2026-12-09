@@ -61,6 +61,11 @@ sealed class Screen(val route: String) {
     data object CharacterInventory  : Screen("character/inventory")
     /** ss=se — Game settings (challenge level, font, vital bar style…) */
     data object CharacterSettings   : Screen("character/settings")
+    /** Standalone Equipment Detail page (supports external deep links /equip/{eid}/{key}) */
+    data object EquipmentDetail     : Screen("equip_detail/{eid}/{key}") {
+        fun createRoute(eid: Long, key: String?): String =
+            "equip_detail/$eid/${key?.takeIf { it.isNotBlank() } ?: "_"}"
+    }
 
     // ══════════════════════════════════════════════════════════════════════════
     // TAB 2 — BAZAAR  (s=Bazaar)
@@ -108,6 +113,7 @@ sealed class Screen(val route: String) {
     data object SettingsAbout        : Screen("settings/about")
     data object SettingsDebugMenu    : Screen("settings/debug")
     data object DebugBattleTest      : Screen("battle/debug_test")
+    data object DebugRiddleTest      : Screen("battle/debug_riddle_test")
 }
 
 // ─── Bottom Navigation Items ──────────────────────────────────────────────────

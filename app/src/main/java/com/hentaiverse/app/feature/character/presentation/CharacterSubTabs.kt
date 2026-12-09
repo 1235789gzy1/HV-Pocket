@@ -24,12 +24,27 @@ internal fun characterSubTabs(): List<String> = listOf(
 )
 
 internal fun navToCharacter(navController: NavController, index: Int) {
-    when (index) {
-        0 -> navController.navigate(Screen.CharacterStats.route)
-        1 -> navController.navigate(Screen.CharacterEquipment.route)
-        2 -> navController.navigate(Screen.CharacterAbilities.route)
-        3 -> navController.navigate(Screen.CharacterTraining.route)
-        4 -> navController.navigate(Screen.CharacterInventory.route)
-        5 -> navController.navigate(Screen.CharacterSettings.route)
+    val route = when (index) {
+        0 -> Screen.CharacterStats.route
+        1 -> Screen.CharacterEquipment.route
+        2 -> Screen.CharacterAbilities.route
+        3 -> Screen.CharacterTraining.route
+        4 -> Screen.CharacterInventory.route
+        5 -> Screen.CharacterSettings.route
+        else -> return
+    }
+    if (navController.currentDestination?.route == route) return
+    if (index == 0) {
+        if (!navController.popBackStack(Screen.CharacterStats.route, inclusive = false)) {
+            navController.navigate(Screen.CharacterStats.route) {
+                popUpTo(Screen.CharacterStats.route) { inclusive = false }
+                launchSingleTop = true
+            }
+        }
+    } else {
+        navController.navigate(route) {
+            popUpTo(Screen.CharacterStats.route) { inclusive = false }
+            launchSingleTop = true
+        }
     }
 }

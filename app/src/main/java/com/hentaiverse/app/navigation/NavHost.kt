@@ -1,9 +1,13 @@
 package com.hentaiverse.app.navigation
 
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -14,24 +18,33 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import androidx.navigation.navDeepLink
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hentaiverse.app.R
+import kotlinx.coroutines.delay
 import com.hentaiverse.app.feature.auth.presentation.LoginScreen
 import com.hentaiverse.app.feature.battle.presentation.BattleArenaScreen
 import com.hentaiverse.app.feature.battle.presentation.BattleScreen
 import com.hentaiverse.app.feature.battle.presentation.BattleGrindFestScreen
 import com.hentaiverse.app.feature.battle.presentation.BattleItemWorldScreen
 import com.hentaiverse.app.feature.battle.presentation.BattleRingOfBloodScreen
+import com.hentaiverse.app.feature.battle.presentation.DebugRiddleTestScreen
 import com.hentaiverse.app.feature.bazaar.presentation.BazaarArmorLotteryScreen
 import com.hentaiverse.app.feature.bazaar.presentation.BazaarArmoryScreen
 import com.hentaiverse.app.feature.bazaar.presentation.BazaarItemShopScreen
@@ -46,6 +59,7 @@ import com.hentaiverse.app.feature.character.presentation.CharacterInventoryScre
 import com.hentaiverse.app.feature.character.presentation.CharacterSettingsScreen
 import com.hentaiverse.app.feature.character.presentation.CharacterStatsScreen
 import com.hentaiverse.app.feature.character.presentation.CharacterTrainingScreen
+import com.hentaiverse.app.feature.character.presentation.EquipmentDetailScreen
 import com.hentaiverse.app.feature.onboarding.presentation.OnboardingScreen
 import com.hentaiverse.app.feature.onboarding.presentation.StartRouteScreen
 import com.hentaiverse.app.feature.onboarding.presentation.StartTarget
@@ -65,10 +79,15 @@ private val HIDE_BOTTOM_BAR_ROUTES = setOf(
     Screen.LoginProxy.route,
     Screen.Battle.route,
     Screen.DebugBattleTest.route,
+    Screen.DebugRiddleTest.route,
+    Screen.EquipmentDetail.route,
 )
 
 @Composable
-fun HentaiverseNavHost() {
+fun HentaiverseNavHost(
+    pendingEquipDeepLink: Pair<Long, String>? = null,
+    onConsumeEquipDeepLink: () -> Unit = {},
+) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
@@ -91,11 +110,23 @@ fun HentaiverseNavHost() {
         }
     }
 
+    // 外部装备分享链接唤醒：等待路由离开 Start 后直接跳转独立装备详情页
+    LaunchedEffect(pendingEquipDeepLink, currentDestination?.route, inBattle) {
+        val link = pendingEquipDeepLink ?: return@LaunchedEffect
+        val curRoute = currentDestination?.route ?: return@LaunchedEffect
+        if (curRoute == Screen.Start.route || inBattle) return@LaunchedEffect
+        navController.navigate(Screen.EquipmentDetail.createRoute(link.first, link.second)) {
+            launchSingleTop = true
+        }
+        onConsumeEquipDeepLink()
+    }
+
     val showBottomBar = !inBattle && (currentDestination?.hierarchy?.none { dest ->
         dest.route in HIDE_BOTTOM_BAR_ROUTES
     } ?: false)
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (showBottomBar) {
                 HentaiverseBottomBar(
@@ -103,7 +134,9 @@ fun HentaiverseNavHost() {
                     currentDestination = currentDestination,
                     onItemClick = { item ->
                         navController.navigate(item.screen.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
+                            // 始终以角色主页为根栈底：切大类目时不会堆叠历史，返回键逐级回到主页
+                            popUpTo(Screen.CharacterGraph.route) {
+                                inclusive = false
                                 saveState = true
                             }
                             launchSingleTop = true
@@ -141,6 +174,7 @@ fun HentaiverseNavHost() {
             },
             popExitTransition = {
                 fadeOut(animationSpec = tween(NAV_ANIM_DURATION)) +
+                    scaleOut(targetScale = 0.92f, animationSpec = tween(NAV_ANIM_DURATION)) +
                     slideOutOfContainer(
                         towards = AnimatedContentTransitionScope.SlideDirection.End,
                         animationSpec = tween(NAV_ANIM_DURATION),
@@ -161,6 +195,23 @@ fun HentaiverseNavHost() {
                         }
                     }
                 )
+            }
+
+            // ── Standalone Equipment Detail (支持内外部 Deep Link) ─────────────
+            composable(
+                route = Screen.EquipmentDetail.route,
+                arguments = listOf(
+                    navArgument("eid") { type = NavType.StringType },
+                    navArgument("key") { type = NavType.StringType },
+                ),
+                deepLinks = listOf(
+                    navDeepLink { uriPattern = "https://hentaiverse.org/equip/{eid}/{key}" },
+                    navDeepLink { uriPattern = "https://alt.hentaiverse.org/equip/{eid}/{key}" },
+                    navDeepLink { uriPattern = "https://hentaiverse.org/isekai/equip/{eid}/{key}" },
+                    navDeepLink { uriPattern = "https://alt.hentaiverse.org/isekai/equip/{eid}/{key}" },
+                ),
+            ) {
+                EquipmentDetailScreen(navController)
             }
 
             // ── Battle (强制锁定) ──────────────────────────────────────────────
@@ -203,7 +254,23 @@ fun HentaiverseNavHost() {
 
                 // ── Tab 1: CHARACTER ─────────────────────────────────────────
                 navigation(startDestination = Screen.CharacterStats.route, route = Screen.CharacterGraph.route) {
-                    composable(Screen.CharacterStats.route)      { CharacterStatsScreen(navController) }
+                    composable(Screen.CharacterStats.route) {
+                        // 主页防误触：第一次返回弹提示，2 秒内再次返回交由系统执行预测性返回退出动画
+                        val context = LocalContext.current
+                        val exitPrompt = stringResource(R.string.common_press_back_again_exit)
+                        var readyToExit by remember { mutableStateOf(false) }
+                        LaunchedEffect(readyToExit) {
+                            if (readyToExit) {
+                                delay(2_000L)
+                                readyToExit = false
+                            }
+                        }
+                        BackHandler(enabled = !readyToExit) {
+                            readyToExit = true
+                            Toast.makeText(context, exitPrompt, Toast.LENGTH_SHORT).show()
+                        }
+                        CharacterStatsScreen(navController)
+                    }
                     composable(Screen.CharacterEquipment.route)  { CharacterEquipmentScreen(navController) }
                     composable(Screen.CharacterAbilities.route)  { CharacterAbilitiesScreen(navController) }
                     composable(Screen.CharacterTraining.route)   { CharacterTrainingScreen(navController) }
@@ -241,6 +308,7 @@ fun HentaiverseNavHost() {
                     composable(Screen.SettingsAbout.route)      { AboutSettingsScreen(navController) }
                     composable(Screen.SettingsDebugMenu.route)  { DebugMenuScreen(navController) }
                     composable(Screen.DebugBattleTest.route)    { BattleScreen(navController, isDebugTest = true) }
+                    composable(Screen.DebugRiddleTest.route)    { DebugRiddleTestScreen(navController) }
                 }
             }
         }

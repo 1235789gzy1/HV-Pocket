@@ -62,9 +62,32 @@ class HvHttpClient @Inject constructor(
         fallbackUrl = url,
     )
 
+    /** 以当前会话 Cookie 与代理设置拉取二进制资源（例如小马验证图）。 */
+    suspend fun getBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {
+        try {
+            val client = getClient()
+            val request = Request.Builder().url(url).get().build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@withContext null
+                response.body?.bytes()
+            }
+        } catch (e: Exception) {
+            Timber.e(e, "HTTP binary fetch failed for $url")
+            null
+        }
+    }
+
     suspend fun postForm(url: String, formParams: Map<String, String> = emptyMap()): HttpFetchResult {
         val bodyBuilder = FormBody.Builder()
         formParams.forEach { (k, v) -> bodyBuilder.add(k, v) }
+        val request = Request.Builder().url(url).post(bodyBuilder.build()).build()
+        return executeRequest(request, fallbackUrl = url)
+    }
+
+    /** 提交允许同名多值的表单（如多选 checkbox：`riddleanswer[]`）。 */
+    suspend fun postFormEntries(url: String, formEntries: List<Pair<String, String>>): HttpFetchResult {
+        val bodyBuilder = FormBody.Builder()
+        formEntries.forEach { (k, v) -> bodyBuilder.add(k, v) }
         val request = Request.Builder().url(url).post(bodyBuilder.build()).build()
         return executeRequest(request, fallbackUrl = url)
     }

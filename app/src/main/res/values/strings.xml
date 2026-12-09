@@ -321,4 +321,28 @@
     <string name="debug_tap_remaining">%1$d more taps to open Debug Menu</string>
     <string name="debug_enter_test_battle">Enter Test Battle Scene</string>
     <string name="debug_enter_test_battle_desc">Opens a sandboxed battle UI with 16 quickbar skills, Skillbook icons, Overcharge dots, Spirit Stance toggle, and Elite enemies.</string>
+    <string name="debug_enter_test_equip_detail">Equipment Detail Screen Test</string>
+    <string name="debug_enter_test_equip_detail_desc">Opens the standalone Equipment Detail screen with a sample Peerless weapon to inspect Lv.500 scaling, percentage/potency toggles, excellence rating, and localized effects/origin.</string>
+    <string name="debug_enter_test_riddle">Pony Riddlemaster Quiz Test</string>
+    <string name="debug_enter_test_riddle_desc">Opens an offline Riddlemaster preview with 3 random ponies (may repeat), 5 multi-select options with reference thumbnails, and fullscreen pan/zoom/rotate/contrast viewer.</string>
+    <string name="debug_riddle_correct">Correct! Selected: %1$s</string>
+    <string name="debug_riddle_wrong">Incorrect (selected %1$s). Answer: %2$s</string>
+    <string name="common_press_back_again_exit">Press back again to exit</string>
+    <string name="settings_fullscreen">Fullscreen Display</string>
+    <string name="settings_fullscreen_subtitle">Hide Android status and navigation bars (swipe from edge to peek)</string>
+
+    <!-- About: GitHub & Update Checker -->
+    <string name="about_github_title">GitHub Repository</string>
+    <string name="about_github_open">Open</string>
+    <string name="about_github_copy">Copy Link</string>
+    <string name="about_github_copied">Repository URL copied</string>
+    <string name="about_check_update_title">Software Update</string>
+    <string name="about_check_update_hint">Current version: v%1$s (checks GitHub Releases, including Beta)</string>
+    <string name="about_check_update_button">Check for Updates</string>
+    <string name="about_checking_update">Checking…</string>
+    <string name="about_update_up_to_date">You are already on the latest version (%1$s).</string>
+    <string name="about_update_available">New version available: %1$s%2$s</string>
+    <string name="about_update_view_release">View Release</string>
+    <string name="about_update_download_apk">Download APK</string>
+    <string name="about_update_error">Update check failed: %1$s</string>
 </resources>

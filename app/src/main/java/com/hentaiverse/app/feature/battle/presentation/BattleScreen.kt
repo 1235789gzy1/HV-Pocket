@@ -715,15 +715,13 @@ fun BattleScreen(
                     },
                 )
             }
-            uiState.isRiddle -> AlertDialog(
-                onDismissRequest = {},
-                title = { Text(stringResource(R.string.settlement_riddle)) },
-                text = { Text(stringResource(R.string.settlement_riddle_prompt)) },
-                confirmButton = {
-                    TextButton(onClick = viewModel::refreshAfterRiddle, enabled = !uiState.isLoading) {
-                        Text(stringResource(R.string.common_refresh))
-                    }
-                },
+            uiState.isRiddle -> RiddlemasterDialog(
+                riddle = uiState.riddle,
+                imageBytes = uiState.riddleImageBytes,
+                isLoading = uiState.isLoading,
+                isSubmitting = uiState.isRiddleSubmitting,
+                onSubmit = viewModel::submitRiddleAnswer,
+                onRefresh = viewModel::refreshAfterRiddle,
             )
         }
     }

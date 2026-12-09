@@ -118,6 +118,32 @@
     <string name="sub_mm_next_page">下一页</string>
     <string name="sub_mm_no_mail">当前文件夹没有邮件。</string>
     <string name="sub_mm_unread">未读</string>
+    <!-- 技能界面补充 -->
+    <string name="sub_ab_slotted_badge">已装备</string>
+    <string name="sub_ab_unslotted_warn">未装备（不生效）</string>
+    <string name="sub_ab_not_acquired">未获得</string>
+    <string name="sub_ab_tier_progress">等级 %1$d / %2$d</string>
+    <string name="sub_ab_next_cost_ap">升级消耗：%1$d 技能点</string>
+    <string name="sub_ab_next_req_level">需角色 Lv.%1$d</string>
+    <string name="sub_ab_equip_btn">装备</string>
+    <string name="sub_ab_unequip_btn">卸下</string>
+    <string name="sub_ab_no_free_slot">无空槽（需卸下或解锁槽位）</string>
+    <string name="sub_ab_unlock_slot_cost">解锁槽位（%1$d 精通点）</string>
+    <string name="sub_ab_confirm_unequip">确定将「%1$s」从槽位 #%2$s 卸下吗？卸下后该技能将不再生效。</string>
+    <string name="sub_ab_confirm_upgrade">确定升级技能「%1$s」吗？</string>
+    <string name="sub_ab_confirm_unlock_slot">确定解锁技能槽位 #%1$s 吗？</string>
+    <string name="sub_ab_choose_slot_title">选择要装备的槽位（%1$s）</string>
+    <string name="sub_ab_slot_summary">已装备 %1$d / 可用 %2$d 槽位 · 未解锁 %3$d</string>
+    <string name="sub_ab_category_hint">技能分类</string>
+    <string name="sub_ab_reset_btn">重置</string>
+    <string name="sub_ab_reset_all_btn">重置全部</string>
+    <string name="sub_ab_confirm_reset_free">确定重置技能「%1$s」吗？本次重置免费。</string>
+    <string name="sub_ab_confirm_reset_cost">确定重置技能「%1$s」吗？将消耗 %2$d 个灵魂碎片。</string>
+    <string name="sub_ab_confirm_reset_all_free">确定重置所有技能点与精通点分配吗？本次重置免费。</string>
+    <string name="sub_ab_confirm_reset_all_cost">确定重置所有技能点与精通点分配吗？将消耗 %1$d 个灵魂碎片。</string>
+    <string name="sub_ab_slot_row_major">红槽·主技能 (%1$d/%2$d)</string>
+    <string name="sub_ab_slot_row_supportive">绿槽·辅助技能 (%1$d/%2$d)</string>
+    <string name="sub_ab_slot_row_special">蓝/紫槽·特殊技能</string>
     <string name="sub_mm_read">已读</string>
 
     <!-- 彩票抽奖 -->

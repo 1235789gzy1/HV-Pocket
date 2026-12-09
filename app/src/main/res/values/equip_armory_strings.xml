@@ -77,4 +77,7 @@
     <string name="eqa_modify_confirm_upgrade">Confirm Upgrade</string>
     <string name="eqa_modify_confirm_upgrade_body">Upgrade %1$s? Required materials and credits will be consumed.</string>
     <string name="eqa_modify_actions">Actions</string>
+    <string name="eqa_excellence_title">Excellence Rating</string>
+    <string name="eqa_excellence_stats_count">Based on %1$d base stat rolls</string>
+    <string name="eqa_origin_owner_title">Origin &amp; Ownership</string>
 </resources>

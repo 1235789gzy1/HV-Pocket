@@ -33,6 +33,8 @@ object PrefKeys {
     val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
     /** "material" — reserved for future styles */
     val THEME_STYLE = stringPreferencesKey("theme_style")
+    /** true = hide Android system status & navigation bars (immersive fullscreen) */
+    val FULLSCREEN_MODE = booleanPreferencesKey("fullscreen_mode")
 
     // ── Battle ────────────────────────────────────────────────────────────────
     /** "icon" | "text" | "both" — 敌人 buff 显示方式（默认 icon） */
@@ -55,6 +57,7 @@ data class AppPreferences(
     val themeMode: String   = "system",
     val dynamicColor: Boolean = true,
     val themeStyle: String  = "material",
+    val fullscreenMode: Boolean = false,
     val battleBuffDisplay: String = "icon",
     val proxyEnabled: Boolean = false,
     val proxyType: String   = "http",
@@ -75,6 +78,7 @@ class AppPreferencesRepository @Inject constructor(
             themeMode    = p[PrefKeys.THEME_MODE]    ?: "system",
             dynamicColor = p[PrefKeys.DYNAMIC_COLOR] ?: true,
             themeStyle   = p[PrefKeys.THEME_STYLE]   ?: "material",
+            fullscreenMode = p[PrefKeys.FULLSCREEN_MODE] ?: false,
             battleBuffDisplay = p[PrefKeys.BATTLE_BUFF_DISPLAY] ?: "icon",
             proxyEnabled = p[PrefKeys.PROXY_ENABLED] ?: false,
             proxyType    = p[PrefKeys.PROXY_TYPE]    ?: "http",
@@ -92,6 +96,7 @@ class AppPreferencesRepository @Inject constructor(
     suspend fun setThemeMode(mode: String) = context.dataStore.edit { it[PrefKeys.THEME_MODE] = mode }
     suspend fun setDynamicColor(enabled: Boolean) = context.dataStore.edit { it[PrefKeys.DYNAMIC_COLOR] = enabled }
     suspend fun setThemeStyle(style: String) = context.dataStore.edit { it[PrefKeys.THEME_STYLE] = style }
+    suspend fun setFullscreenMode(enabled: Boolean) = context.dataStore.edit { it[PrefKeys.FULLSCREEN_MODE] = enabled }
     suspend fun setBattleBuffDisplay(mode: String) = context.dataStore.edit { it[PrefKeys.BATTLE_BUFF_DISPLAY] = mode }
 
     suspend fun saveProxy(

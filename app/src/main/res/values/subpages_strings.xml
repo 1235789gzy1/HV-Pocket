@@ -118,6 +118,32 @@
     <string name="sub_mm_next_page">Next</string>
     <string name="sub_mm_no_mail">No messages in this folder.</string>
     <string name="sub_mm_unread">Unread</string>
+    <!-- Abilities extras -->
+    <string name="sub_ab_slotted_badge">Equipped</string>
+    <string name="sub_ab_unslotted_warn">Unequipped (Inactive)</string>
+    <string name="sub_ab_not_acquired">Not Acquired</string>
+    <string name="sub_ab_tier_progress">Tier %1$d / %2$d</string>
+    <string name="sub_ab_next_cost_ap">Next: %1$d AP</string>
+    <string name="sub_ab_next_req_level">Req. Lv.%1$d</string>
+    <string name="sub_ab_equip_btn">Equip</string>
+    <string name="sub_ab_unequip_btn">Unequip</string>
+    <string name="sub_ab_no_free_slot">No free slot</string>
+    <string name="sub_ab_unlock_slot_cost">Unlock (%1$d MP)</string>
+    <string name="sub_ab_confirm_unequip">Unequip \"%1$s\" from Slot #%2$s? It will become inactive.</string>
+    <string name="sub_ab_confirm_upgrade">Upgrade ability \"%1$s\"?</string>
+    <string name="sub_ab_confirm_unlock_slot">Unlock ability slot #%1$s?</string>
+    <string name="sub_ab_choose_slot_title">Choose Slot for %1$s</string>
+    <string name="sub_ab_slot_summary">Equipped %1$d / %2$d open · %3$d locked</string>
+    <string name="sub_ab_category_hint">Categories</string>
+    <string name="sub_ab_reset_btn">Reset</string>
+    <string name="sub_ab_reset_all_btn">Reset All</string>
+    <string name="sub_ab_confirm_reset_free">Reset ability \"%1$s\"? This reset is free.</string>
+    <string name="sub_ab_confirm_reset_cost">Reset ability \"%1$s\"? Costs %2$d Soul Fragments.</string>
+    <string name="sub_ab_confirm_reset_all_free">Reset ALL ability and mastery point assignments? This reset is free.</string>
+    <string name="sub_ab_confirm_reset_all_cost">Reset ALL ability and mastery point assignments? Costs %1$d Soul Fragments.</string>
+    <string name="sub_ab_slot_row_major">Major Slots (%1$d/%2$d)</string>
+    <string name="sub_ab_slot_row_supportive">Supportive Slots (%1$d/%2$d)</string>
+    <string name="sub_ab_slot_row_special">Special Slots</string>
     <string name="sub_mm_read">Read</string>
 
     <!-- Bazaar Lottery -->

@@ -51,6 +51,14 @@ data class ScaledHighlightDisplay(
     val tone: StatHighlightTone = StatHighlightTone.NEUTRAL,
 )
 
+/** 装备优秀度综合评分（基于全部 Base Roll 百分比均值与等级划分）。 */
+data class EquipExcellenceRating(
+    val scorePercent: Double,
+    val grade: String,
+    val evaluatedStats: Int,
+    val tone: StatHighlightTone,
+)
+
 /**
  * Pure calculation engine for:
  * - Quality Base Roll Percentage (`PERCENTAGE`) & Average Roll %
@@ -230,6 +238,50 @@ object EquipmentStatScaler {
 
         if (count == 0) return null
         return roundTo(total / count, 1)
+    }
+
+    /**
+     * Compute overall Excellence Rating (`SSS / SS / S / A / B / C / D`) from Base Roll percentiles.
+     */
+    fun computeExcellenceRating(detail: EquipmentDetail): EquipExcellenceRating? {
+        val config = qualityConfig(detail) ?: return null
+        var total = 0.0
+        var count = 0
+
+        detail.highlights.forEach { line ->
+            val base = parseBaseRoll(line) ?: return@forEach
+            total += computeStatPercent(base, config)
+            count++
+        }
+        detail.combatStats.forEach { entry ->
+            val base = parseBaseRoll(entry.baseRoll) ?: return@forEach
+            total += computeStatPercent(base, config)
+            count++
+        }
+        detail.statGroups.forEach { group ->
+            group.entries.forEach { entry ->
+                val base = parseBaseRoll(entry.baseRoll) ?: return@forEach
+                total += computeStatPercent(base, config)
+                count++
+            }
+        }
+        if (count == 0) return null
+        val avg = roundTo(total / count, 1)
+        val grade = when {
+            avg >= 90.0 -> "SSS"
+            avg >= 80.0 -> "SS"
+            avg >= 70.0 -> "S"
+            avg >= 55.0 -> "A"
+            avg >= 40.0 -> "B"
+            avg >= 25.0 -> "C"
+            else -> "D"
+        }
+        return EquipExcellenceRating(
+            scorePercent = avg,
+            grade = grade,
+            evaluatedStats = count,
+            tone = averageRollTone(avg),
+        )
     }
 
     /**

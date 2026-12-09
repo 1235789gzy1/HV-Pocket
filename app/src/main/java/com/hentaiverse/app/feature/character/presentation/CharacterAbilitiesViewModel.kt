@@ -3,19 +3,23 @@ package com.hentaiverse.app.feature.character.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hentaiverse.app.core.network.HvHttpClient
+import com.hentaiverse.app.feature.character.data.AbilityCategoryTab
 import com.hentaiverse.app.feature.character.data.CharacterAbilitiesPage
 import com.hentaiverse.app.feature.character.data.CharacterSubPagesParser
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class CharacterAbilitiesUiState(
     val isLoading: Boolean = false,
     val isSubmitting: Boolean = false,
+    val currentUrl: String = CharacterAbilitiesViewModel.ABILITIES_URL,
     val page: CharacterAbilitiesPage = CharacterAbilitiesPage(),
     val errorMessage: String? = null,
     val statusMessage: String? = null,
@@ -34,17 +38,17 @@ class CharacterAbilitiesViewModel @Inject constructor(
         refresh()
     }
 
-    fun refresh() {
+    fun refresh(url: String = _uiState.value.currentUrl) {
         if (_uiState.value.isSubmitting) return
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            val res = httpClient.get(ABILITIES_URL)
+            _uiState.update { it.copy(isLoading = true, currentUrl = url, errorMessage = null) }
+            val res = httpClient.get(url)
             if (!res.isSuccess) {
                 _uiState.update {
                     it.copy(isLoading = false, errorMessage = res.errorMessage ?: "HTTP ${res.statusCode}")
                 }
             } else {
-                val parsed = parser.parseAbilities(res.body)
+                val parsed = withContext(Dispatchers.Default) { parser.parseAbilities(res.body, url) }
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -56,39 +60,68 @@ class CharacterAbilitiesViewModel @Inject constructor(
         }
     }
 
-    fun upgradeAbility(abilityId: String) {
-        if (_uiState.value.isSubmitting || abilityId.isBlank()) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isSubmitting = true, errorMessage = null, statusMessage = null) }
-            val res = httpClient.postForm(ABILITIES_URL, mapOf("unlock_ability" to abilityId))
-            if (!res.isSuccess) {
-                _uiState.update {
-                    it.copy(isSubmitting = false, errorMessage = res.errorMessage ?: "HTTP ${res.statusCode}")
-                }
-            } else {
-                val parsed = parser.parseAbilities(res.body)
-                _uiState.update {
-                    it.copy(
-                        isSubmitting = false,
-                        page = parsed,
-                        statusMessage = parsed.serverMessage,
-                    )
-                }
-            }
-        }
+    fun selectCategory(tab: AbilityCategoryTab) {
+        if (tab.url == _uiState.value.currentUrl && !_uiState.value.isLoading) return
+        refresh(tab.url)
     }
 
+    /** 升级技能（#form_unlockability -> unlock_ability） */
+    fun upgradeAbility(abilityId: String) {
+        if (_uiState.value.isSubmitting || abilityId.isBlank()) return
+        submitPost(mapOf("unlock_ability" to abilityId))
+    }
+
+    /** 重置单个技能（#form_resetability -> reset_ability） */
+    fun resetAbility(abilityId: String) {
+        if (_uiState.value.isSubmitting || abilityId.isBlank()) return
+        submitPost(mapOf("reset_ability" to abilityId))
+    }
+
+    /** 重置全部技能与精通点（#form_resetall -> reset_all=1） */
+    fun resetAllAbilities() {
+        if (_uiState.value.isSubmitting) return
+        submitPost(mapOf("reset_all" to "1"))
+    }
+
+    /** 消耗精通点解锁技能槽位（#form_unlockslot -> unlock_slot） */
     fun unlockSlot(slotId: String) {
         if (_uiState.value.isSubmitting || slotId.isBlank()) return
+        submitPost(mapOf("unlock_slot" to slotId))
+    }
+
+    /** 装备技能到指定同色槽位（#form_equipslot -> equip_slot + equip_ability） */
+    fun equipAbility(abilityId: String, slotId: String) {
+        if (_uiState.value.isSubmitting || abilityId.isBlank() || slotId.isBlank()) return
+        submitPost(
+            mapOf(
+                "equip_slot" to slotId,
+                "equip_ability" to abilityId,
+            ),
+        )
+    }
+
+    /** 从指定槽位卸下技能（#form_equipslot -> equip_slot + equip_ability=0） */
+    fun unequipSlot(slotId: String) {
+        if (_uiState.value.isSubmitting || slotId.isBlank()) return
+        submitPost(
+            mapOf(
+                "equip_slot" to slotId,
+                "equip_ability" to "0",
+            ),
+        )
+    }
+
+    private fun submitPost(params: Map<String, String>) {
+        val url = _uiState.value.currentUrl
         viewModelScope.launch {
             _uiState.update { it.copy(isSubmitting = true, errorMessage = null, statusMessage = null) }
-            val res = httpClient.postForm(ABILITIES_URL, mapOf("unlock_slot" to slotId))
+            val res = httpClient.postForm(url, params)
             if (!res.isSuccess) {
                 _uiState.update {
                     it.copy(isSubmitting = false, errorMessage = res.errorMessage ?: "HTTP ${res.statusCode}")
                 }
             } else {
-                val parsed = parser.parseAbilities(res.body)
+                val parsed = withContext(Dispatchers.Default) { parser.parseAbilities(res.body, url) }
                 _uiState.update {
                     it.copy(
                         isSubmitting = false,
