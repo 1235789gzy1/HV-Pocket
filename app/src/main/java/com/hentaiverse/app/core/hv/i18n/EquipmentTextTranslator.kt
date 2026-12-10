@@ -198,6 +198,7 @@ object EquipmentTextTranslator {
         rawName: String,
         qualityHint: EquipmentQuality,
         language: String,
+        affixDisplayMode: EquipAffixDisplayMode = EquipAffixDisplayMode.NAME_AND_EFFECT,
     ): StyledEquipNameParts {
         val isZh = HvDictionary.isZh(language)
         val trimmed = rawName.trim()
@@ -227,10 +228,10 @@ object EquipmentTextTranslator {
         val ofMatch = ofRegex.find(trimmed)
         if (ofMatch != null) {
             val candidateKey = ofMatch.groupValues[1].trim().lowercase(Locale.ROOT)
-            val mapped = EquipmentDictZh.suffixes[candidateKey]
+            val mapped = EquipmentDictZh.formatSuffix(candidateKey, affixDisplayMode)
             if (mapped != null) {
                 suffixKey = candidateKey
-                suffixText = if (isZh) "($mapped)" else ofMatch.value.trim()
+                suffixText = if (isZh) mapped else ofMatch.value.trim()
                 corePart = trimmed.substring(0, ofMatch.range.first).trim()
             }
         }
@@ -282,7 +283,9 @@ object EquipmentTextTranslator {
                 }
                 EquipmentDictZh.prefixes.containsKey(lower) -> {
                     prefixRawKeys += lower
-                    prefixRendered += if (isZh) EquipmentDictZh.prefixes.getValue(lower) else rawTok
+                    prefixRendered += if (isZh) {
+                        EquipmentDictZh.formatPrefix(lower, affixDisplayMode) ?: EquipmentDictZh.prefixes.getValue(lower)
+                    } else rawTok
                 }
                 EquipmentDictZh.legacyModifiers.containsKey(lower) -> {
                     prefixRendered += if (isZh) EquipmentDictZh.legacyModifiers.getValue(lower) else rawTok

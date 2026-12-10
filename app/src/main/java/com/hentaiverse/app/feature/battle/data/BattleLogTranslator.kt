@@ -37,6 +37,15 @@ object BattleLogTranslator {
         Regex("""^The equipment's potential has increased by (\d+) points?!?$""") to "装备潜能经验提升了 $1 点！",
         Regex("""^Unlocked innate potential\.?$""", RegexOption.IGNORE_CASE) to "已解锁装备内在潜能",
 
+        // ── 谜语大师（Riddlemaster） ─────────────────────────────────────────
+        Regex("""^The Riddlemaster listens to your answer, tries to keep a pensive face, then breaks into a wide grin\.?$""", RegexOption.IGNORE_CASE) to "御谜士听了你的回答，努力保持沉思的表情，然后咧嘴大笑。",
+        Regex("""^The Riddlemaster listens to your answer and winks at you\.?$""", RegexOption.IGNORE_CASE) to "御谜士听了你的回答，向你眨眼。",
+        Regex("""^The Riddlemaster listens to your answer and cackles hysterically\.?$""", RegexOption.IGNORE_CASE) to "御谜士听了你的回答，歇斯底里地笑了起来。",
+        Regex("""^The Riddlemaster listens to your answer and grins mischievously\.?$""", RegexOption.IGNORE_CASE) to "御谜士听了你的回答，顽皮地笑了起来。",
+        Regex("""^The Riddlemaster listens to your answer and shows no reaction whatsoever\.?$""", RegexOption.IGNORE_CASE) to "御谜士听了你的回答，没有任何反应。",
+        Regex("""^The Riddlemaster listens to your answer and snorts ambiguously\.?$""", RegexOption.IGNORE_CASE) to "御谜士听了你的回答，含糊地哼了一声。",
+        Regex("""^The Riddlemaster listens to your answer and starts humming a jaunty tune\.?$""", RegexOption.IGNORE_CASE) to "御谜士听了你的回答，开始哼起欢快的曲调。",
+
         // ── 灵动架势 / 冷却 / 资源不足 ──────────────────────────────────────
         Regex("""^Spirit Stance Engaged\.?$""", RegexOption.IGNORE_CASE) to "灵动架势已开启",
         Regex("""^Spirit Stance Exhausted\.?$""", RegexOption.IGNORE_CASE) to "灵动架势无法维持",

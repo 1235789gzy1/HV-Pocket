@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoMode
+import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.Brightness4
 import androidx.compose.material.icons.outlined.BrightnessHigh
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Router
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -39,17 +41,26 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.service.KeepAliveController
 import com.hentaiverse.app.feature.news.presentation.DawnRewardCard
 import com.hentaiverse.app.feature.news.presentation.EncounterCheckControls
 import com.hentaiverse.app.navigation.Screen
@@ -62,6 +73,20 @@ fun SettingsHomeScreen(
 ) {
     val prefs by viewModel.prefs.collectAsStateWithLifecycle()
     val newsState by viewModel.newsState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var batteryWhitelisted by remember {
+        mutableStateOf(KeepAliveController.isIgnoringBatteryOptimizations(context))
+    }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                batteryWhitelisted = KeepAliveController.isIgnoringBatteryOptimizations(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Scaffold(
         topBar = {
@@ -119,6 +144,81 @@ fun SettingsHomeScreen(
                 newsState.latestDawnReward?.let { DawnRewardCard(it) }
             }
 
+            // 后台保活前景服务开关（训练完成/半小时遭遇战持续监测）
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.settings_keep_alive_title)) },
+                supportingContent = {
+                    Text(
+                        stringResource(R.string.settings_keep_alive_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                },
+                leadingContent = {
+                    Icon(Icons.Outlined.NotificationsActive, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                },
+                trailingContent = {
+                    Switch(
+                        checked = prefs.keepAliveEnabled,
+                        onCheckedChange = { viewModel.setKeepAliveEnabled(it) },
+                    )
+                },
+            )
+
+            // 忽略电池优化（防国产系统杀后台）
+            ListItem(
+                modifier = Modifier.clickable {
+                    runCatching {
+                        context.startActivity(KeepAliveController.createBatteryOptimizationIntent(context))
+                    }.onFailure {
+                        runCatching {
+                            context.startActivity(KeepAliveController.createBatterySettingsFallbackIntent())
+                        }
+                    }
+                },
+                headlineContent = { Text(stringResource(R.string.settings_battery_whitelist_title)) },
+                supportingContent = {
+                    Text(
+                        stringResource(
+                            if (batteryWhitelisted) R.string.settings_battery_whitelist_on
+                            else R.string.settings_battery_whitelist_off,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (batteryWhitelisted) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                },
+                leadingContent = {
+                    Icon(Icons.Outlined.BatteryChargingFull, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                },
+                trailingContent = {
+                    Text(
+                        text = stringResource(
+                            if (batteryWhitelisted) R.string.settings_battery_badge_on
+                            else R.string.settings_battery_badge_off,
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (batteryWhitelisted) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        },
+                    )
+                },
+            )
+
+            if (prefs.keepAliveEnabled) {
+                Text(
+                    text = stringResource(R.string.settings_keep_alive_oem_tip),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+
             // ══ 外观 ══════════════════════════════════════════════════════════
             HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
             SettingsGroupHeader(stringResource(R.string.settings_group_appearance))
@@ -144,6 +244,13 @@ fun SettingsHomeScreen(
                 BuffDisplaySelector(
                     current = prefs.battleBuffDisplay,
                     onSelect = { viewModel.setBattleBuffDisplay(it) },
+                )
+            }
+
+            SettingsInlineSection(title = stringResource(R.string.settings_affix_display), icon = Icons.Outlined.AutoAwesome) {
+                EquipAffixDisplaySelector(
+                    current = prefs.equipAffixDisplay,
+                    onSelect = { viewModel.setEquipAffixDisplay(it) },
                 )
             }
 
@@ -318,6 +425,42 @@ private fun BuffDisplaySelector(current: String, onSelect: (String) -> Unit) {
         "icon" to stringResource(R.string.settings_buff_icon),
         "text" to stringResource(R.string.settings_buff_text),
         "both" to stringResource(R.string.settings_buff_both),
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (mode, label) ->
+            val selected = current == mode
+            Card(
+                modifier = Modifier.weight(1f).clickable { onSelect(mode) },
+                colors = CardDefaults.cardColors(
+                    containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
+                                     else MaterialTheme.colorScheme.surfaceVariant,
+                ),
+                elevation = CardDefaults.cardElevation(if (selected) 2.dp else 0.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EquipAffixDisplaySelector(current: String, onSelect: (String) -> Unit) {
+    val options = listOf(
+        "name" to stringResource(R.string.settings_affix_name),
+        "effect" to stringResource(R.string.settings_affix_effect),
+        "both" to stringResource(R.string.settings_affix_both),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { (mode, label) ->

@@ -78,5 +78,7 @@
     <string name="battle_rob_tokens_balance">鲜血令牌: %1$s</string>
     <string name="battle_itemworld_seeds">可用世界之种: %1$s</string>
     <string name="battle_itemworld_empty">当前分类下暂无可用的灵魂绑定装备。</string>
+    <string name="battle_itemworld_intro_title">道具界说明</string>
+    <string name="battle_itemworld_intro_body">通关道具界是释放装备全部潜力的唯一途径。选择一个已灵魂绑定（且未处于装备中）的装备，即可进入其中包含的世界。\n\n成功通关装备的道具界后，装备的全属性与护符点数上限都会提升，同时提高装备的最大强化上限。\n\n道具界的战斗回合数取决于装备品质；越强大的装备内部怪物越强，且越深入怪物越强。游戏难度设置不会影响道具界的难度。\n\n开启道具界需要消耗一定数量的世界之种（World Seeds），具体数量取决于装备品质以及该装备已通关道具界的次数。</string>
     <string name="battle_cooldown_unavailable">冷却中或不可用</string>
 </resources>

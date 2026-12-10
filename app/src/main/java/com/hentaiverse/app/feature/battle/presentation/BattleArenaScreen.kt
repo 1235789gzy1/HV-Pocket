@@ -74,11 +74,17 @@ fun BattleArenaScreen(
             onQuickRepair = { viewModel.quickRepairEquipped() },
             onNavigateToRepair = {
                 pendingChallenge = null
-                navController.navigate(Screen.BazaarArmory.route)
+                navController.navigate(Screen.BazaarArmory.route) {
+                    popUpTo(Screen.CharacterStats.route) { inclusive = false }
+                    launchSingleTop = true
+                }
             },
             onNavigateToInventory = {
                 pendingChallenge = null
-                navController.navigate(Screen.CharacterInventory.route)
+                navController.navigate(Screen.CharacterInventory.route) {
+                    popUpTo(Screen.CharacterStats.route) { inclusive = false }
+                    launchSingleTop = true
+                }
             },
             onDismiss = { pendingChallenge = null },
             onConfirm = {

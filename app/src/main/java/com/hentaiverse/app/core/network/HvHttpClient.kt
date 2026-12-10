@@ -57,47 +57,90 @@ class HvHttpClient @Inject constructor(
         }
     }
 
-    suspend fun get(url: String): HttpFetchResult = executeRequest(
-        Request.Builder().url(url).get().build(),
-        fallbackUrl = url,
-    )
+    suspend fun get(url: String): HttpFetchResult {
+        val target = resolveWorldUrl(url)
+        return executeRequest(
+            Request.Builder().url(target).get().build(),
+            fallbackUrl = target,
+        )
+    }
 
     /** 以当前会话 Cookie 与代理设置拉取二进制资源（例如小马验证图）。 */
     suspend fun getBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {
+        val target = resolveWorldUrl(url)
         try {
             val client = getClient()
-            val request = Request.Builder().url(url).get().build()
+            val request = Request.Builder().url(target).get().build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@withContext null
                 response.body?.bytes()
             }
         } catch (e: Exception) {
-            Timber.e(e, "HTTP binary fetch failed for $url")
+            Timber.e(e, "HTTP binary fetch failed for $target")
             null
         }
     }
 
     suspend fun postForm(url: String, formParams: Map<String, String> = emptyMap()): HttpFetchResult {
+        val target = resolveWorldUrl(url)
         val bodyBuilder = FormBody.Builder()
         formParams.forEach { (k, v) -> bodyBuilder.add(k, v) }
-        val request = Request.Builder().url(url).post(bodyBuilder.build()).build()
-        return executeRequest(request, fallbackUrl = url)
+        val request = Request.Builder().url(target).post(bodyBuilder.build()).build()
+        return executeRequest(request, fallbackUrl = target)
     }
 
     /** 提交允许同名多值的表单（如多选 checkbox：`riddleanswer[]`）。 */
     suspend fun postFormEntries(url: String, formEntries: List<Pair<String, String>>): HttpFetchResult {
+        val target = resolveWorldUrl(url)
         val bodyBuilder = FormBody.Builder()
         formEntries.forEach { (k, v) -> bodyBuilder.add(k, v) }
-        val request = Request.Builder().url(url).post(bodyBuilder.build()).build()
-        return executeRequest(request, fallbackUrl = url)
+        val request = Request.Builder().url(target).post(bodyBuilder.build()).build()
+        return executeRequest(request, fallbackUrl = target)
     }
 
     /** 发送 JSON 请求（战斗动作 /json 接口）。 */
     suspend fun postJson(url: String, jsonBody: String): HttpFetchResult {
-        val request = Request.Builder().url(url)
+        val target = resolveWorldUrl(url)
+        val request = Request.Builder().url(target)
             .post(jsonBody.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
-        return executeRequest(request, fallbackUrl = url)
+        return executeRequest(request, fallbackUrl = target)
+    }
+
+    private suspend fun resolveWorldUrl(url: String): String {
+        val isIsekai = preferencesRepository.prefs.first().isekaiMode
+        return rewriteUrlForWorld(url, isIsekai)
+    }
+
+    companion object {
+        private val HV_HOST_REGEX = Regex("""^(https?://(?:alt\.)?hentaiverse\.org)(/.*)?$""", RegexOption.IGNORE_CASE)
+
+        /**
+         * Rewrite HentaiVerse URLs between Persistent (`/`) and Isekai (`/isekai/`),
+         * leaving static `/y/` assets and external hosts (e.g. `e-hentai.org`) untouched.
+         */
+        fun rewriteUrlForWorld(url: String, isekaiMode: Boolean): String {
+            val match = HV_HOST_REGEX.matchEntire(url.trim()) ?: return url
+            val origin = match.groupValues[1]
+            val pathAndQuery = match.groupValues[2].ifEmpty { "/" }
+            if (pathAndQuery.startsWith("/y/", ignoreCase = true)) return url
+            return if (isekaiMode) {
+                if (pathAndQuery.startsWith("/isekai/", ignoreCase = true) || pathAndQuery.equals("/isekai", ignoreCase = true)) {
+                    url
+                } else {
+                    val normalizedPath = if (pathAndQuery.startsWith("/")) pathAndQuery else "/$pathAndQuery"
+                    "$origin/isekai$normalizedPath"
+                }
+            } else {
+                if (pathAndQuery.startsWith("/isekai/", ignoreCase = true)) {
+                    "$origin/${pathAndQuery.removePrefix("/isekai/")}"
+                } else if (pathAndQuery.equals("/isekai", ignoreCase = true)) {
+                    "$origin/"
+                } else {
+                    url
+                }
+            }
+        }
     }
 
     private suspend fun executeRequest(request: Request, fallbackUrl: String): HttpFetchResult =

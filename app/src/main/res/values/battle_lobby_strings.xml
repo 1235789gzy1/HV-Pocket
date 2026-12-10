@@ -78,5 +78,7 @@
     <string name="battle_rob_tokens_balance">Blood Tokens: %1$s</string>
     <string name="battle_itemworld_seeds">Available World Seeds: %1$s</string>
     <string name="battle_itemworld_empty">No eligible soulbound equipment in this category.</string>
+    <string name="battle_itemworld_intro_title">About the Item World</string>
+    <string name="battle_itemworld_intro_body">Clearing item worlds is the only way to unlock the full potential of your equipment. Select a soulbound (and unequipped) equipment piece to enter the world contained within.\n\nIf you manage to fight your way through, you will boost the latent potency of your equipment, increasing the total strength of charms it can handle and allowing you to upgrade it further.\n\nThe number of rounds depends on the quality of your item. More powerful items contain stronger monsters, and monsters get stronger the deeper you go. Your Challenge Level setting does not affect Item World difficulty.\n\nSpawning an item world requires World Seeds, depending on item quality and how many item worlds have already been cleared for that equipment.</string>
     <string name="battle_cooldown_unavailable">Unavailable / Cooldown</string>
 </resources>

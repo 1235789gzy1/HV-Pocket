@@ -205,6 +205,10 @@
     <string name="settings_buff_icon">图标</string>
     <string name="settings_buff_text">文字</string>
     <string name="settings_buff_both">图标+文字</string>
+    <string name="settings_affix_display">装备词缀展示方式</string>
+    <string name="settings_affix_name">名称</string>
+    <string name="settings_affix_effect">效果</string>
+    <string name="settings_affix_both">名称(效果)</string>
 
     <!-- Theme modes -->
     <string name="theme_system">跟随系统</string>
@@ -232,16 +236,48 @@
     <string name="proxy_note">注意：代理已同时应用于游戏 API（OkHttp）与登录页面（WebView ProxyController）。</string>
 
     <!-- World / Isekai -->
-    <string name="world_persistent">永续世界</string>
+    <string name="world_persistent">主世界</string>
     <string name="world_isekai">异世界</string>
     <string name="world_switch">切换世界</string>
+    <string name="world_switch_to_isekai_title">切换到异世界？</string>
+    <string name="world_switch_to_main_title">切换回主世界？</string>
+    <string name="world_switch_to_isekai_desc">即将切换至异世界（/isekai/）。异世界将强制启用专属「星空配色」，以便与主世界清晰区分。</string>
+    <string name="world_switch_to_main_desc">即将返回主世界（Persistent），并恢复你原本的主题配色设置。</string>
 
     <!-- Status bar -->
     <string name="status_stamina">体力</string>
     <string name="status_level">等级</string>
+    <string name="home_stamina_title">快捷恢复体力</string>
+    <string name="home_stamina_current">当前体力：%1$s / 99</string>
+    <string name="home_stamina_energy_drink">能量饮料（恢复 +10 体力）</string>
+    <string name="home_stamina_candy">咖啡因糖果（恢复 +5 体力）</string>
+    <string name="home_stamina_stock">库存：%1$s</string>
+    <string name="home_stamina_rule_hint">调用 HV 官方体力恢复接口：优先消耗 1 个能量饮料（+10 体力），若库存为 0 则消耗 1 个咖啡因糖果（+5 体力），最高恢复至 99。</string>
+    <string name="home_stamina_use_btn">使用体力恢复道具</string>
+    <string name="home_stamina_full">当前体力已满（99），无需恢复。</string>
+    <string name="home_stamina_no_items">库存中暂无能量饮料或咖啡因糖果。</string>
+    <string name="home_stamina_restored">体力已恢复！</string>
+    <string name="home_difficulty_title">切换挑战难度</string>
+    <string name="home_difficulty_empty">未获取到可用的挑战难度。</string>
+    <string name="home_level_title">等级与升级经验</string>
+    <string name="home_level_max">已达到满级（Lv.500）</string>
+    <string name="home_level_current_progress">当前等级进度：%1$s%%</string>
+    <string name="home_level_exp_remaining">距离下一级还需：%1$s EXP</string>
+    <string name="home_level_exp_level">本级经验：%1$s / %2$s</string>
+    <string name="home_level_exp_total">累计经验：%1$s / %2$s</string>
+    <string name="home_level_unavailable">暂未获取到经验详情，请先刷新主页。</string>
 
     <!-- Notifications & News Monitor -->
     <string name="notif_channel_dawn_name">每日奖励提醒</string>
+    <string name="notif_channel_training_name">训练与训练计划提醒</string>
+    <string name="notif_channel_training_desc">单次训练完成、自动续跑及训练计划全部完成时的通知</string>
+    <string name="notif_training_done_title">训练已完成</string>
+    <string name="notif_training_done_body">「%1$s」本次训练已完成！</string>
+    <string name="notif_training_done_next_body">「%1$s」训练完成，已按计划自动开始下一项：「%2$s」。</string>
+    <string name="notif_training_plan_done_title">训练计划已全部完成！</string>
+    <string name="notif_training_plan_done_body">以下训练计划均已达到目标等级：%1$s</string>
+    <string name="notif_training_plan_paused_title">训练计划已暂停</string>
+    <string name="notif_training_plan_paused_body">无法自动开始「%1$s」（可能信用点不足或当前不可训练），已暂停自动续跑。</string>
     <string name="notif_channel_dawn_desc">UTC 0 点后首次访问 e-hentai.org/news.php 获取的新的一天奖励</string>
     <string name="notif_channel_encounter_name">遭遇战提醒</string>
     <string name="notif_channel_encounter_desc">发现新的随机遭遇战链接时推送高优先级通知</string>
@@ -399,4 +435,21 @@
     <string name="about_update_view_release">查看发行页</string>
     <string name="about_update_download_apk">下载 APK</string>
     <string name="about_update_error">检查更新失败：%1$s</string>
+
+    <!-- 后台保活 -->
+    <string name="notif_channel_keep_alive_name">后台保活服务</string>
+    <string name="notif_channel_keep_alive_desc">静默常驻通知，用于持续监测训练进度与每半小时遭遇战提醒</string>
+    <string name="notif_keep_alive_title">HentaiVerse 后台监测运行中</string>
+    <string name="notif_keep_alive_starting">正在启动后台监测…</string>
+    <string name="notif_keep_alive_status_idle">监测遭遇战与训练中 · 上次检测 %1$s</string>
+    <string name="notif_keep_alive_status_training">正在训练 %1$s · 上次检测 %2$s</string>
+    <string name="notif_keep_alive_stop">停止保活</string>
+    <string name="settings_keep_alive_title">后台保活服务</string>
+    <string name="settings_keep_alive_subtitle">开启静默前台通知以保持后台存活，确保训练完成与每半小时遭遇战准时推送</string>
+    <string name="settings_battery_whitelist_title">忽略电池优化（防杀后台）</string>
+    <string name="settings_battery_whitelist_on">已加入电池白名单，系统不会限制后台检测</string>
+    <string name="settings_battery_whitelist_off">未加入白名单，点击前往系统授权允许无限制后台运行</string>
+    <string name="settings_battery_badge_on">已开启</string>
+    <string name="settings_battery_badge_off">未开启</string>
+    <string name="settings_keep_alive_oem_tip">提示：在 ColorOS / 小米 / vivo 等系统上，建议同时在系统「应用信息 → 耗电管理」开启「允许完全后台行为」并在多任务界面锁定本应用。</string>
 </resources>

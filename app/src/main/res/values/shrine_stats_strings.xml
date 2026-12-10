@@ -29,4 +29,20 @@
     <string name="shr_batch_all">All (%1$d)</string>
     <string name="shr_batch_progress">Offering %1$s: %2$d / %3$d</string>
     <string name="shr_batch_cancel">Cancel</string>
+
+    <string name="shr_tab_offer">Offer</string>
+    <string name="shr_tab_summary">Summary</string>
+    <string name="shr_tab_sessions">Sessions</string>
+    <string name="shr_summary_total_offered">Total Offerings</string>
+    <string name="shr_summary_peerless_total">Peerless (P)</string>
+    <string name="shr_summary_legendary_total">Legendary (L)</string>
+    <string name="shr_summary_item_subtitle">Offered %1$d times · %2$d sessions</string>
+    <string name="shr_summary_col_reward">Reward / Quality</string>
+    <string name="shr_summary_col_count">Count</string>
+    <string name="shr_summary_col_rate">Rate</string>
+    <string name="shr_summary_notable_equips">High-Tier Equipment Drops</string>
+    <string name="shr_latest_batch_title">Latest Batch Summary</string>
+    <string name="shr_handed_in_progress">Trophies Handed In: %1$s C (10M C = 1 Peerless Voucher)</string>
+    <string name="shr_artifact_stat_cap">Artifact Stat Cap: +%1$s per primary stat (+1 every 10 levels)</string>
+    <string name="shr_collectible_hint">Collectibles (Figurines) exchange for 1 random Binding + 1–3 high-grade materials (no equipment).</string>
 </resources>

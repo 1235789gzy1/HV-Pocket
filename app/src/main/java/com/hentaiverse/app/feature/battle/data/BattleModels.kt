@@ -119,6 +119,7 @@ data class BattleRiddleData(
     val hiddenInputs: Map<String, String> = emptyMap(),
     val submitName: String? = null,
     val submitValue: String? = null,
+    val remainingSeconds: Int? = null,
     val options: List<BattleRiddleOption> = emptyList(),
     val isDebugDemo: Boolean = false,
 )

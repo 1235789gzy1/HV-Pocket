@@ -40,6 +40,8 @@ data class BazaarShrinePage(
     val isLoggedIn: Boolean = true,
     val offerings: List<ShrineOfferingEntry> = emptyList(),
     val welcomeText: String = "",
+    val handedInCredits: String = "",
+    val maxPrimaryStatBonus: String = "",
     val rewardMessage: String? = null,
     val rewardEquipmentName: String? = null,
 )
@@ -66,16 +68,50 @@ data class MoogleMailListPage(
     val serverMessage: String? = null,
 )
 
+enum class MailAttachmentType {
+    EQUIPMENT,
+    ITEM,
+    CREDITS,
+    HATH,
+}
+
+data class MailAttachment(
+    val type: MailAttachmentType,
+    val name: String,
+    val count: Long = 1L,
+    val equipId: String? = null,
+    val equipKey: String? = null,
+    val removeIndex: Int? = null,
+    val isRemovedHistory: Boolean = false,
+)
+
+data class MailAttachableItem(
+    val itemId: String,
+    val name: String,
+    val quantity: Long,
+)
+
+data class MailAttachableEquip(
+    val equipId: String,
+    val name: String,
+    val isProtected: Boolean = false,
+)
+
 data class MoogleMailDetailPage(
     val isLoggedIn: Boolean = true,
     val mmToken: String = "",
+    val to: String = "",
     val from: String = "",
     val subject: String = "",
     val sentTime: String = "",
     val body: String = "",
-    val attachments: List<String> = emptyList(),
+    val attachments: List<MailAttachment> = emptyList(),
+    val codAmount: Long = 0L,
     val canTakeAttachments: Boolean = false,
-    val takeActionName: String = "take_attachments",
+    val canRecall: Boolean = false,
+    val canReturn: Boolean = false,
+    val replyUrl: String? = null,
+    val takeActionName: String = "attach_remove",
     val serverMessage: String? = null,
 )
 
@@ -85,6 +121,12 @@ data class MoogleMailComposePage(
     val toName: String = "",
     val subject: String = "",
     val body: String = "",
+    val currentAttachments: List<MailAttachment> = emptyList(),
+    val currentCod: Long = 0L,
+    val availableCredits: Long = 0L,
+    val availableHath: Long = 0L,
+    val attachableItems: List<MailAttachableItem> = emptyList(),
+    val attachableEquips: List<MailAttachableEquip> = emptyList(),
     val serverMessage: String? = null,
 )
 
@@ -98,12 +140,16 @@ data class LotteryStatGroup(
 data class BazaarLotteryPage(
     val isLoggedIn: Boolean = true,
     val isWeapon: Boolean = true,
+    val lotteryId: Int? = null,
     val postToken: String = "",
     val headerTitle: String = "",
     val grandPrizeName: String = "",
     val grandPrizeMeta: List<String> = emptyList(),
     val grandPrizeStats: List<LotteryStatGroup> = emptyList(),
     val secondaryPrizes: List<Pair<String, String>> = emptyList(),
+    val equipWinner: String? = null,
+    val coreWinner: String? = null,
+    val secondaryWinners: Map<String, String> = emptyMap(),
     val gpBalance: String = "",
     val ticketCost: Long = 1000L,
     val ticketCostFormatted: String = "1,000",
@@ -111,12 +157,19 @@ data class BazaarLotteryPage(
     val totalTicketsSold: Long = 0L,
     val totalTicketsSoldFormatted: String = "0",
     val goldenTicketStock: Int = 0,
+    val canBuyTickets: Boolean = false,
+    val canUseGoldenTicket: Boolean = false,
+    val goldenTicketUsed: Boolean = false,
     val drawTimerText: String = "",
     val prevLotteryUrl: String? = null,
     val nextLotteryUrl: String? = null,
     val todayLotteryUrl: String? = null,
     val serverMessage: String? = null,
-)
+) {
+    /** True when this lottery period has already been drawn (has winners or is closed historical). */
+    val isDrawn: Boolean
+        get() = !equipWinner.isNullOrBlank() || !coreWinner.isNullOrBlank() || secondaryWinners.isNotEmpty()
+}
 
 // ─── Parser ───────────────────────────────────────────────────────────────────
 
@@ -237,10 +290,19 @@ class BazaarSubPagesParser @Inject constructor() {
             ?.text()?.trim()?.takeIf { it.isNotBlank() }
             ?: rewardMessage?.let { extractRewardEquipmentName(it) }
 
+        val shrineTrophyText = doc.selectFirst("#shrine_trophy")?.text().orEmpty()
+        val handedInCredits = Regex("""handed in\s+([\d,]+)\s+credits""", RegexOption.IGNORE_CASE)
+            .find(shrineTrophyText)?.groupValues?.getOrNull(1).orEmpty()
+        val shrineArtifactText = doc.selectFirst("#shrine_artifact")?.text().orEmpty()
+        val maxPrimaryStatBonus = Regex("""more than\s+\+?(\d+)\s+to any primary stat""", RegexOption.IGNORE_CASE)
+            .find(shrineArtifactText)?.groupValues?.getOrNull(1).orEmpty()
+
         return BazaarShrinePage(
             isLoggedIn = true,
             offerings = offerings,
             welcomeText = shrineInfoText,
+            handedInCredits = handedInCredits,
+            maxPrimaryStatBonus = maxPrimaryStatBonus,
             rewardMessage = rewardMessage,
             rewardEquipmentName = rewardEqName,
         )
@@ -327,6 +389,7 @@ class BazaarSubPagesParser @Inject constructor() {
         if (isLoggedOut(doc)) return MoogleMailDetailPage(isLoggedIn = false)
 
         val mmToken = doc.selectFirst("#mailform input[name=mmtoken]")?.attr("value").orEmpty()
+        var to = ""
         var from = ""
         var subject = ""
         var sentTime = ""
@@ -334,39 +397,57 @@ class BazaarSubPagesParser @Inject constructor() {
             val tds = tr.select("td")
             if (tds.size >= 2) {
                 val label = tds[0].text().trim().lowercase()
-                val value = tds[1].text().trim()
+                val inputVal = tds[1].selectFirst("input")?.attr("value")?.trim().orEmpty()
+                val value = inputVal.ifBlank { tds[1].text().trim() }
                 when {
-                    label.startsWith("from") || label.startsWith("to") -> from = value
+                    label.startsWith("to") -> to = value
+                    label.startsWith("from") -> from = value
                     label.startsWith("subject") -> subject = value
                     label.startsWith("sent") || label.startsWith("date") -> sentTime = value
                 }
             }
         }
 
-        val body = doc.selectFirst("#mmail_readbody, #mmail_left textarea, .mmail_body")
+        val body = doc.selectFirst("#mmail_left textarea, #mmail_readbody, .mmail_body")
             ?.text()?.trim()
             ?: doc.select("#mmail_left > div").lastOrNull()?.text()?.trim().orEmpty()
 
-        val attachments = doc.select("#mmail_attachlist tr, #mmail_right .mmail_att, #mmail_attachinfo li, #mmail_attachinfo table tr")
-            .map { it.text().trim() }
-            .filter { it.isNotBlank() }
+        val eqKeysById = extractDynjsEqKeys(html)
+        var attachments = parseAttachListDivs(doc, eqKeysById)
+        var codAmount = parseCodAmount(doc, html)
 
-        val takeEl = doc.selectFirst("[onclick*=take_attach], [onclick*=mmail_take], img[src*=take_attach], img[src*=remove_attach]")
-        val canTake = takeEl != null
-        val takeAction = takeEl?.attr("onclick")?.let { oc ->
-            Regex("""action['"]?\s*[:=]\s*['"]([a-zA-Z0-9_]+)['"]""").find(oc)?.groupValues?.getOrNull(1)
-        } ?: "take_attachments"
+        // When attachments were already claimed/removed, HV appends "Removed attachment: ..." lines to the body
+        if (attachments.isEmpty() && body.isNotBlank()) {
+            val (historyAttachments, historyCod) = parseRemovedAttachmentsFromBody(body)
+            attachments = historyAttachments
+            if (codAmount == 0L && historyCod > 0L) codAmount = historyCod
+        }
+
+        val canTake = doc.selectFirst(
+            "#mmail_attachremove img[src*=attach_takeall], [onclick*=take_attach], [onclick*=mmail_take], img[src*=take_attach]",
+        ) != null
+        val canRecall = doc.selectFirst("#mmail_showbuttons img[src*=recallmail]") != null
+        val canReturn = doc.selectFirst("#mmail_showbuttons img[src*=returnmail]") != null
+        val replyUrl = doc.selectFirst("#mmail_showbuttons img[src*=reply.png]")
+            ?.attr("onclick")
+            ?.let { locationHrefRegex.find(it)?.groupValues?.getOrNull(1) }
+            ?.let { normalizeHvUrl(it) }
 
         return MoogleMailDetailPage(
             isLoggedIn = true,
             mmToken = mmToken,
+            to = to,
             from = from,
             subject = subject,
             sentTime = sentTime,
             body = body,
             attachments = attachments,
+            codAmount = codAmount,
             canTakeAttachments = canTake,
-            takeActionName = takeAction,
+            canRecall = canRecall,
+            canReturn = canReturn,
+            replyUrl = replyUrl,
+            takeActionName = "attach_remove",
             serverMessage = extractServerMessage(doc),
         )
     }
@@ -376,14 +457,214 @@ class BazaarSubPagesParser @Inject constructor() {
         val doc = Jsoup.parse(html)
         if (isLoggedOut(doc)) return MoogleMailComposePage(isLoggedIn = false)
 
+        val eqKeysById = extractDynjsEqKeys(html)
+        val currentAttachments = parseAttachListDivs(doc, eqKeysById)
+        val currentCod = parseCodAmount(doc, html)
+
+        val availableCredits = Regex("""Current Funds:\s*([\d,]+)\s*Credits""", RegexOption.IGNORE_CASE)
+            .find(doc.selectFirst("#mmail_attachcredits")?.text().orEmpty())
+            ?.groupValues?.getOrNull(1)?.replace(",", "")?.toLongOrNull() ?: 0L
+        val availableHath = Regex("""Current Funds:\s*([\d,]+)\s*Hath""", RegexOption.IGNORE_CASE)
+            .find(doc.selectFirst("#mmail_attachhath")?.text().orEmpty())
+            ?.groupValues?.getOrNull(1)?.replace(",", "")?.toLongOrNull() ?: 0L
+
+        val attachableItems = mutableListOf<MailAttachableItem>()
+        doc.select("#mmail_attachitem table.itemlist tbody tr").forEach { tr ->
+            val tds = tr.select("td")
+            if (tds.size < 2) return@forEach
+            val itemDiv = tds[0].selectFirst("div[id^=item_]") ?: tds[0]
+            val name = itemDiv.text().trim()
+            val itemId = itemDiv.id().removePrefix("item_").takeIf { it.isNotBlank() && it != itemDiv.id() }
+                ?: Regex("""set_mooglemail_item\((\d+)""").find(itemDiv.attr("onclick"))?.groupValues?.getOrNull(1)
+                ?: ""
+            val qty = tds[1].text().replace(",", "").trim().toLongOrNull() ?: 0L
+            if (name.isNotBlank() && itemId.isNotBlank() && qty > 0L) {
+                attachableItems += MailAttachableItem(itemId = itemId, name = name, quantity = qty)
+            }
+        }
+
+        val attachableEquips = mutableListOf<MailAttachableEquip>()
+        doc.select("#mmail_attachequip .equiplist .eqp > div").forEach { div ->
+            val onclick = div.attr("onclick")
+            val equipId = Regex("""set_mooglemail_item\((\d+)""").find(onclick)?.groupValues?.getOrNull(1)
+                ?: Regex("""equips\.set\((\d+)""").find(div.attr("onmouseover"))?.groupValues?.getOrNull(1)
+                ?: ""
+            val rawText = div.text().trim()
+            val isProtected = rawText.contains("🛡️") || onclick.contains("protected equipment", ignoreCase = true)
+            val cleanName = rawText.removePrefix("🛡️").trim()
+            if (cleanName.isNotBlank() && equipId.isNotBlank()) {
+                attachableEquips += MailAttachableEquip(
+                    equipId = equipId,
+                    name = cleanName,
+                    isProtected = isProtected,
+                )
+            }
+        }
+
         return MoogleMailComposePage(
             isLoggedIn = true,
             mmToken = doc.selectFirst("#mailform input[name=mmtoken]")?.attr("value").orEmpty(),
             toName = doc.selectFirst("input[name=message_to_name]")?.attr("value").orEmpty(),
             subject = doc.selectFirst("input[name=message_subject]")?.attr("value").orEmpty(),
             body = doc.selectFirst("textarea[name=message_body]")?.text().orEmpty(),
+            currentAttachments = currentAttachments,
+            currentCod = currentCod,
+            availableCredits = availableCredits,
+            availableHath = availableHath,
+            attachableItems = attachableItems,
+            attachableEquips = attachableEquips,
             serverMessage = extractServerMessage(doc),
         )
+    }
+
+    private fun parseAttachListDivs(doc: Document, eqKeysById: Map<String, String>): List<MailAttachment> {
+        val list = mutableListOf<MailAttachment>()
+        doc.select("#mmail_attachlist > div").forEach { row ->
+            val removeIdx = row.selectFirst("img[onclick*=remove_attachment]")
+                ?.attr("onclick")
+                ?.let { Regex("""remove_attachment\((\d+)\)""").find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
+            val equipDiv = row.selectFirst("[onmouseover*=equips.set]")
+            val text = row.selectFirst("div")?.text()?.trim().orEmpty().ifBlank { row.text().trim() }
+            if (text.isBlank()) return@forEach
+
+            if (equipDiv != null) {
+                val eid = Regex("""equips\.set\((\d+)""").find(equipDiv.attr("onmouseover"))
+                    ?.groupValues?.getOrNull(1)
+                list += MailAttachment(
+                    type = MailAttachmentType.EQUIPMENT,
+                    name = equipDiv.text().trim().ifBlank { text },
+                    count = 1L,
+                    equipId = eid,
+                    equipKey = eid?.let { eqKeysById[it] },
+                    removeIndex = removeIdx,
+                )
+            } else {
+                val m = Regex("""^([\d,]+)x?\s+(.+)$""").matchEntire(text)
+                if (m != null) {
+                    val count = m.groupValues[1].replace(",", "").toLongOrNull() ?: 1L
+                    val name = m.groupValues[2].trim()
+                    val type = when {
+                        name.equals("Credits", ignoreCase = true) -> MailAttachmentType.CREDITS
+                        name.equals("Hath", ignoreCase = true) -> MailAttachmentType.HATH
+                        else -> MailAttachmentType.ITEM
+                    }
+                    list += MailAttachment(
+                        type = type,
+                        name = name,
+                        count = count,
+                        removeIndex = removeIdx,
+                    )
+                } else {
+                    list += MailAttachment(
+                        type = MailAttachmentType.ITEM,
+                        name = text,
+                        count = 1L,
+                        removeIndex = removeIdx,
+                    )
+                }
+            }
+        }
+        return list
+    }
+
+    private fun parseCodAmount(doc: Document, html: String): Long {
+        val codText = doc.selectFirst("#mmail_currentcod")?.text().orEmpty()
+        Regex("""Requested Payment on Delivery:\s*([\d,]+)\s*credits""", RegexOption.IGNORE_CASE)
+            .find(codText)?.groupValues?.getOrNull(1)?.replace(",", "")?.toLongOrNull()
+            ?.let { return it }
+        Regex("""var\s+attach_cod\s*=\s*(\d+)""")
+            .find(html)?.groupValues?.getOrNull(1)?.toLongOrNull()
+            ?.let { return it }
+        return 0L
+    }
+
+    /** Parse already-taken attachments from body lines ("Removed attachment: ..." & "CoD Paid: ..."). */
+    private fun parseRemovedAttachmentsFromBody(body: String): Pair<List<MailAttachment>, Long> {
+        val blocks = body.trim().split(Regex("""\r?\n\r?\n""")).asReversed()
+        if (blocks.isEmpty()) return emptyList<MailAttachment>() to 0L
+
+        val result = mutableListOf<MailAttachment>()
+        var cod = 0L
+
+        val lastLines = blocks[0].lines().map { it.trim() }.filter { it.isNotBlank() }
+        val removedRx = Regex("""^Removed attachment:\s*(?:([\d,]+)x?\s+(.+)|(.+))$""")
+        val allRemoved = lastLines.isNotEmpty() && lastLines.all { removedRx.matches(it) }
+        if (allRemoved) {
+            lastLines.forEach { line ->
+                val m = removedRx.matchEntire(line) ?: return@forEach
+                val eqOnly = m.groupValues[3].trim()
+                if (eqOnly.isNotEmpty()) {
+                    result += MailAttachment(
+                        type = MailAttachmentType.EQUIPMENT,
+                        name = eqOnly,
+                        count = 1L,
+                        isRemovedHistory = true,
+                    )
+                } else {
+                    val count = m.groupValues[1].replace(",", "").toLongOrNull() ?: 1L
+                    val name = m.groupValues[2].trim()
+                    val type = when {
+                        name.equals("Credits", ignoreCase = true) -> MailAttachmentType.CREDITS
+                        name.equals("Hath", ignoreCase = true) -> MailAttachmentType.HATH
+                        else -> MailAttachmentType.ITEM
+                    }
+                    result += MailAttachment(
+                        type = type,
+                        name = name,
+                        count = count,
+                        isRemovedHistory = true,
+                    )
+                }
+            }
+            if (blocks.size >= 2) {
+                Regex("""CoD Paid:\s*([\d,]+)\s*Credits""", RegexOption.IGNORE_CASE)
+                    .find(blocks[1])?.groupValues?.getOrNull(1)?.replace(",", "")?.toLongOrNull()
+                    ?.let { cod = it }
+            }
+            return result to cod
+        }
+
+        // Pre-0.85 fallback: "Attached item removed: ... (type=X id=Y, CoD was ZC)"
+        val legacyRx = Regex("""^Attached item removed:\s*(?:([\d,]+)x?\s+(.+)|(.+))\s*\(type=([chie])\s+id=(\d+),\s*CoD was (\d+)C\)$""")
+        lastLines.forEach { line ->
+            val m = legacyRx.matchEntire(line) ?: return@forEach
+            val t = m.groupValues[4]
+            cod = m.groupValues[6].toLongOrNull() ?: cod
+            if (t == "e") {
+                result += MailAttachment(
+                    type = MailAttachmentType.EQUIPMENT,
+                    name = m.groupValues[3].trim(),
+                    count = 1L,
+                    equipId = m.groupValues[5],
+                    isRemovedHistory = true,
+                )
+            } else {
+                val count = m.groupValues[1].replace(",", "").toLongOrNull() ?: 1L
+                val name = m.groupValues[2].trim()
+                val type = when (t) {
+                    "c" -> MailAttachmentType.CREDITS
+                    "h" -> MailAttachmentType.HATH
+                    else -> MailAttachmentType.ITEM
+                }
+                result += MailAttachment(
+                    type = type,
+                    name = name,
+                    count = count,
+                    isRemovedHistory = true,
+                )
+            }
+        }
+        return result to cod
+    }
+
+    private fun extractDynjsEqKeys(html: String): Map<String, String> {
+        val map = mutableMapOf<String, String>()
+        Regex(""""(\d+)"\s*:\s*\{[^{}]*"k"\s*:\s*"([a-f0-9]+)"""", RegexOption.IGNORE_CASE)
+            .findAll(html)
+            .forEach { m ->
+                map[m.groupValues[1]] = m.groupValues[2]
+            }
+        return map
     }
 
     // ─── Lottery (?s=Bazaar&ss=lt / ss=la) ────────────────────────────────────
@@ -404,11 +685,13 @@ class BazaarSubPagesParser @Inject constructor() {
         val grandPrizeName = doc.selectFirst("#lottery_eqname")?.text()?.trim().orEmpty()
 
         val eqBox = doc.selectFirst("#lottery_eqstat .eq")
-        val grandPrizeMeta = listOfNotNull(
-            eqBox?.selectFirst(".eqt")?.text()?.replace('\u00A0', ' ')?.replace(Regex("\\s+"), " ")?.trim(),
-            eqBox?.selectFirst(".eqr")?.text()?.replace('\u00A0', ' ')?.replace(Regex("\\s+"), " ")?.trim(),
-            eqBox?.selectFirst(".eqc")?.text()?.replace('\u00A0', ' ')?.replace(Regex("\\s+"), " ")?.trim(),
-        ).filter { it.isNotBlank() }
+        val grandPrizeMeta = buildList {
+            eqBox?.children()?.forEach { child ->
+                if (child.hasClass("ex") || child.hasClass("ep")) return@forEach
+                val text = child.text().replace('\u00A0', ' ').replace(Regex("\\s+"), " ").trim()
+                if (text.isNotBlank()) add(text)
+            }
+        }
 
         val statGroups = mutableListOf<LotteryStatGroup>()
         val primaryStats = eqBox?.select(".ex > div")?.mapNotNull { row ->
@@ -438,12 +721,38 @@ class BazaarSubPagesParser @Inject constructor() {
         }
 
         val secondaryPrizes = mutableListOf<Pair<String, String>>()
+        val secondaryWinners = linkedMapOf<String, String>()
+        var equipWinner: String? = null
+        var coreWinner: String? = null
         val prizeRegex = Regex("""^(\d+(?:st|nd|rd|th)\s+Prize)\s*:\s*(.+)$""", RegexOption.IGNORE_CASE)
+        val equipWinnerRegex = Regex("""^Equip\s+Winner\s*:\s*(.+)$""", RegexOption.IGNORE_CASE)
+        val coreWinnerRegex = Regex("""^Core\s+Winner\s*:\s*(.+)$""", RegexOption.IGNORE_CASE)
+        val plainWinnerRegex = Regex("""^Winner\s*:\s*(.+)$""", RegexOption.IGNORE_CASE)
+        var lastPrizeRank: String? = null
         leftPane?.select("div")?.forEach { div ->
             val own = div.ownText().trim()
-            val m = prizeRegex.find(own)
-            if (m != null) {
-                secondaryPrizes += m.groupValues[1].trim() to m.groupValues[2].trim()
+            if (own.isBlank()) return@forEach
+            equipWinnerRegex.find(own)?.let { m ->
+                equipWinner = m.groupValues[1].trim()
+                lastPrizeRank = null
+                return@forEach
+            }
+            coreWinnerRegex.find(own)?.let { m ->
+                coreWinner = m.groupValues[1].trim()
+                lastPrizeRank = null
+                return@forEach
+            }
+            prizeRegex.find(own)?.let { m ->
+                val rank = m.groupValues[1].trim()
+                secondaryPrizes += rank to m.groupValues[2].trim()
+                lastPrizeRank = rank
+                return@forEach
+            }
+            plainWinnerRegex.find(own)?.let { m ->
+                val rank = lastPrizeRank
+                if (rank != null) {
+                    secondaryWinners[rank] = m.groupValues[1].trim()
+                }
             }
         }
 
@@ -462,9 +771,17 @@ class BazaarSubPagesParser @Inject constructor() {
 
         val goldenStock = Regex("""Stock\s*:\s*(\d+)""", RegexOption.IGNORE_CASE)
             .find(rightText)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+        val canBuyTickets = doc.selectFirst("img[onclick*=submit_buy]") != null
+        val canUseGoldenTicket = doc.selectFirst("img[onclick*=submit_glt]") != null
+        val goldenTicketUsed = rightText.contains("already spent a Golden Lottery Ticket", ignoreCase = true)
 
         val drawTimerText = rightPane?.select("p")
-            ?.firstOrNull { it.text().contains("drawing", ignoreCase = true) && it.text().contains("in ", ignoreCase = true) }
+            ?.firstOrNull { p ->
+                val t = p.text()
+                t.contains("Today's drawing", ignoreCase = true) ||
+                    t.contains("ticket sale is closed", ignoreCase = true) ||
+                    t.contains("lottery is closed", ignoreCase = true)
+            }
             ?.text()?.trim()
             ?: Regex("""Today's drawing is in[^.]+(?:\.[^.]+)?""").find(rightText)?.value?.trim()
             ?: ""
@@ -483,15 +800,24 @@ class BazaarSubPagesParser @Inject constructor() {
             }
         }
 
+        val lotteryIdRegex = Regex("""[?&]lottery=(\d+)""")
+        val formAction = doc.selectFirst("#lotteryform")?.attr("action").orEmpty()
+        val lotteryId = lotteryIdRegex.find(formAction)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            ?: prevUrl?.let { lotteryIdRegex.find(it)?.groupValues?.getOrNull(1)?.toIntOrNull()?.plus(1) }
+
         return BazaarLotteryPage(
             isLoggedIn = true,
             isWeapon = isWeapon,
+            lotteryId = lotteryId,
             postToken = postToken,
             headerTitle = headerTitle,
             grandPrizeName = grandPrizeName,
             grandPrizeMeta = grandPrizeMeta,
             grandPrizeStats = statGroups,
             secondaryPrizes = secondaryPrizes,
+            equipWinner = equipWinner,
+            coreWinner = coreWinner,
+            secondaryWinners = secondaryWinners,
             gpBalance = gpBalance,
             ticketCost = ticketCost,
             ticketCostFormatted = ticketCostStr,
@@ -499,6 +825,9 @@ class BazaarSubPagesParser @Inject constructor() {
             totalTicketsSold = totalSold,
             totalTicketsSoldFormatted = totalSoldStr,
             goldenTicketStock = goldenStock,
+            canBuyTickets = canBuyTickets,
+            canUseGoldenTicket = canUseGoldenTicket,
+            goldenTicketUsed = goldenTicketUsed,
             drawTimerText = drawTimerText,
             prevLotteryUrl = prevUrl,
             nextLotteryUrl = nextUrl,
@@ -516,7 +845,13 @@ class BazaarSubPagesParser @Inject constructor() {
     }
 
     private fun extractServerMessage(doc: Document): String? {
-        return doc.selectFirst("#messagebox, .messagebox")?.text()?.trim()?.takeIf { it.isNotBlank() }
+        // 对齐 HV Utils get_message(doc)：优先逐段读取 #messagebox_inner > p 并以换行拼接，保留装备名与每条奖励行。
+        val paragraphs = doc.select("#messagebox_inner > p")
+            .map { it.text().trim() }
+            .filter { it.isNotBlank() }
+        if (paragraphs.isNotEmpty()) return paragraphs.joinToString("\n")
+        return doc.selectFirst("#messagebox_inner, #messagebox, .messagebox")
+            ?.text()?.trim()?.takeIf { it.isNotBlank() }
     }
 
     private fun normalizeHvUrl(raw: String): String {

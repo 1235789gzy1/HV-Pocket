@@ -2,6 +2,7 @@ package com.hentaiverse.app.feature.battle.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
 import com.hentaiverse.app.core.hv.ItemPriceRepository
 import com.hentaiverse.app.core.hv.ItemPriceSnapshot
 import com.hentaiverse.app.core.network.HvHttpClient
@@ -22,11 +23,15 @@ import com.hentaiverse.app.feature.battle.data.BattleVitals
 import com.hentaiverse.app.feature.battle.data.QuickSkill
 import com.hentaiverse.app.feature.battle.data.Spell
 import com.hentaiverse.app.feature.battle.domain.BattleStateManager
+import com.hentaiverse.app.feature.news.domain.NewsMonitorManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -66,12 +71,24 @@ class BattleViewModel @Inject constructor(
     private val parser: BattleParser,
     private val battleStateManager: BattleStateManager,
     private val itemPriceRepository: ItemPriceRepository,
+    private val appPreferencesRepository: AppPreferencesRepository,
+    private val newsMonitorManager: NewsMonitorManager,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BattleUiState())
     internal val uiState: StateFlow<BattleUiState> = _uiState.asStateFlow()
 
     val itemPriceSnapshot: StateFlow<ItemPriceSnapshot> = itemPriceRepository.snapshot
+
+    val battleLogHeightFraction: StateFlow<Float> = appPreferencesRepository.prefs
+        .map { it.battleLogHeightFraction }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, BATTLE_LOG_DEFAULT_FRACTION)
+
+    fun setBattleLogHeightFraction(fraction: Float) {
+        viewModelScope.launch {
+            appPreferencesRepository.setBattleLogHeightFraction(fraction.coerceIn(0f, 1f))
+        }
+    }
 
     private val ledger = BattleLogLedger()
     private val actionTimestamps = mutableListOf<Long>()
@@ -361,6 +378,7 @@ class BattleViewModel @Inject constructor(
             showSettlement(snapshot.outcome ?: actionSnapshot?.outcome)
         } else if (!active) {
             battleStateManager.markEnded()
+            newsMonitorManager.onBattleFinished()
             _uiState.value = _uiState.value.copy(
                 isLoading = false,
                 isRiddle = false,
@@ -432,12 +450,15 @@ class BattleViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(
             isLoading = false, settlement = stats, canAdvanceRound = false, log = visibleLog(),
         )
+        // 遭遇战结算完成，立即拉取下一场遭遇战 key（若冷却已好可直接连打两场）
+        newsMonitorManager.onBattleFinished()
     }
 
     fun confirmSettlement() {
         val state = _uiState.value
         if (state.settlement == null || state.isFinished) return
         battleStateManager.markEnded()
+        newsMonitorManager.onBattleFinished()
         _uiState.value = state.copy(isFinished = true)
     }
 

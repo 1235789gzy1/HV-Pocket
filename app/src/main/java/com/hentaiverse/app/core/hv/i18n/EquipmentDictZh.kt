@@ -1,5 +1,21 @@
 package com.hentaiverse.app.core.hv.i18n
 
+/** 装备前/后缀中文展示方式：仅名称 / 仅效果 / 名称(效果)。 */
+enum class EquipAffixDisplayMode(val prefValue: String) {
+    NAME("name"),
+    EFFECT("effect"),
+    NAME_AND_EFFECT("both"),
+    ;
+
+    companion object {
+        fun fromPref(value: String?): EquipAffixDisplayMode = when (value?.lowercase()) {
+            "name" -> NAME
+            "effect" -> EFFECT
+            else -> NAME_AND_EFFECT
+        }
+    }
+}
+
 /**
  * 装备中文词库（品质、前缀、材质、武器/防具种类、后缀 + 装备属性/锻造/护符术语）。
  *
@@ -66,6 +82,32 @@ internal object EquipmentDictZh {
         "prism" to "光棱",
         "astral" to "星界",
         "quintessential" to "第五元素",
+    )
+
+    /** 前缀简明效果说明（源自 `tools/参考脚本/Hentaiverse 汉化.user.js`）。 */
+    val prefixEffects: Map<String, String> = mapOf(
+        "ethereal" to "无负重干涉",
+        "fiery" to "火法伤+",
+        "arctic" to "冰法伤+",
+        "shocking" to "电法伤+",
+        "tempestuous" to "风法伤+",
+        "hallowed" to "圣法伤+",
+        "demonic" to "暗法伤+",
+        "radiant" to "法伤+",
+        "mystic" to "法爆伤+",
+        "charged" to "施速+",
+        "frugal" to "魔耗-",
+        "savage" to "攻暴伤+",
+        "agile" to "攻速+",
+        "reinforced" to "斩打刺减伤+",
+        "shielding" to "格挡+",
+        "mithril" to "负重-",
+        "cobalt" to "冰抗+",
+        "amber" to "电抗+",
+        "onyx" to "暗抗+",
+        "ruby" to "火抗+",
+        "zircon" to "圣抗+",
+        "jade" to "风抗+",
     )
 
     val materials: Map<String, String> = mapOf(
@@ -204,6 +246,78 @@ internal object EquipmentDictZh {
         "priestess" to "牧师",
         "hulk" to "巨物",
     )
+
+    /** 后缀简明效果说明（源自 `tools/参考脚本/Hentaiverse 汉化.user.js`）。 */
+    val suffixEffects: Map<String, String> = mapOf(
+        "destruction" to "法伤+",
+        "elementalist" to "元素熟练+",
+        "freyr" to "风法伤+",
+        "surtr" to "火法伤+",
+        "niflheim" to "冰法伤+",
+        "mjolnir" to "电法伤+",
+        "heimdall" to "圣法伤+",
+        "fenrir" to "暗法伤+",
+        "slaughter" to "攻击+",
+        "balance" to "命中暴伤+",
+        "nimble" to "招架+",
+        "focus" to "魔命+法暴伤+魔耗-",
+        "battlecaster" to "魔耗-魔命+无干涉",
+        "barrier" to "格挡+",
+        "protection" to "物减伤+",
+        "warding" to "魔减伤+",
+        "shadowdancer" to "闪避攻暴+",
+        "heaven-sent" to "神圣熟练+",
+        "demon-fiend" to "黑暗熟练+",
+        "fleet" to "闪避+",
+        "dampening" to "打减伤+",
+        "stoneskin" to "斩减伤+",
+        "stone-skinned" to "物减伤+",
+        "deflection" to "刺减伤+",
+        "ox" to "力量+",
+        "raccoon" to "灵巧+",
+        "cheetah" to "敏捷+",
+        "turtle" to "体质+",
+        "fox" to "智力+",
+        "owl" to "智慧+",
+        "isaac" to "攻暴+",
+        "friendship" to "法暴+",
+        "negation" to "抵抗+",
+        "curse-weaver" to "减益熟练+",
+        "earth-walker" to "增益熟练+",
+        "swiftness" to "攻速+",
+        "precision" to "命中+",
+        "vampire" to "10%回血",
+        "illithid" to "5%回血+吸魔",
+        "banshee" to "5%回血+吸灵",
+        "arcanist" to "智力智慧魔命+",
+        "fire-eater" to "火抗+",
+        "frost-born" to "冰抗+",
+        "thunder-child" to "电抗+",
+        "wind-waker" to "风抗+",
+        "thrice-blessed" to "圣抗+",
+        "spirit-ward" to "暗抗+",
+        "hulk" to "虚空抗+",
+    )
+
+    fun formatPrefix(keyLower: String, mode: EquipAffixDisplayMode): String? {
+        val name = prefixes[keyLower] ?: return null
+        val effect = prefixEffects[keyLower]
+        return when (mode) {
+            EquipAffixDisplayMode.NAME -> name
+            EquipAffixDisplayMode.EFFECT -> effect ?: name
+            EquipAffixDisplayMode.NAME_AND_EFFECT -> if (effect != null) "$name($effect)" else name
+        }
+    }
+
+    fun formatSuffix(keyLower: String, mode: EquipAffixDisplayMode): String? {
+        val name = suffixes[keyLower] ?: return null
+        val effect = suffixEffects[keyLower]
+        return when (mode) {
+            EquipAffixDisplayMode.NAME -> name
+            EquipAffixDisplayMode.EFFECT -> effect ?: name
+            EquipAffixDisplayMode.NAME_AND_EFFECT -> if (effect != null) "$name($effect)" else name
+        }
+    }
 
 
     private fun buildEquipTerms(): Map<String, String> = mapOf(

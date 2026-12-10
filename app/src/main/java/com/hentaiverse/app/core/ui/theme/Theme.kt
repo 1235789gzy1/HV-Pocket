@@ -10,15 +10,13 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
 // ─── Theme Style Enum ───────────────────────────────────────────────────────
-// Reserved slots for future theme styles beyond Material
 enum class AppThemeStyle {
-    MATERIAL,       // Material You / Material 3 (default)
-    // CLASSIC,     // Reserved: retro game style
-    // AMOLED,      // Reserved: pure black dark theme
-    // CUSTOM,      // Reserved: fully user-customized colors
+    MATERIAL,       // Material You / Material 3 (Persistent World default)
+    ISEKAI_STARRY,  // Forced Cosmic Starry Sky palette for Isekai World
 }
 
 val LocalAppThemeStyle = staticCompositionLocalOf { AppThemeStyle.MATERIAL }
@@ -70,6 +68,42 @@ private val MaterialDarkColors = darkColorScheme(
     onError = HvColors.OnErrorDark,
 )
 
+/**
+ * 异世界强制星空配色（深邃夜空靛蓝底色 + 星辉冰蓝主色 + 极光紫罗兰辅色 + 星芒金点缀），
+ * 与主世界配色形成鲜明对比，防止误操作跨世界。
+ */
+private val IsekaiStarryColors = darkColorScheme(
+    primary = Color(0xFF7DD3FC),              // Starlight Cyan
+    onPrimary = Color(0xFF062033),
+    primaryContainer = Color(0xFF163B5C),
+    onPrimaryContainer = Color(0xFFD6F1FF),
+    secondary = Color(0xFFC084FC),            // Nebula Aurora Violet
+    onSecondary = Color(0xFF280B47),
+    secondaryContainer = Color(0xFF2E1E59),
+    onSecondaryContainer = Color(0xFFEDD9FF),
+    tertiary = Color(0xFFFDE047),             // Starlight Gold
+    onTertiary = Color(0xFF2E2400),
+    tertiaryContainer = Color(0xFF42360A),
+    onTertiaryContainer = Color(0xFFFFF4B8),
+    background = Color(0xFF0A0F24),           // Deep Midnight Cosmos
+    onBackground = Color(0xFFE6ECFF),
+    surface = Color(0xFF111834),              // Cosmic Navy Surface
+    onSurface = Color(0xFFE6ECFF),
+    surfaceVariant = Color(0xFF1C264D),       // Nebula Card Surface
+    onSurfaceVariant = Color(0xFFAAB8E6),
+    surfaceContainerLowest = Color(0xFF070B1A),
+    surfaceContainerLow = Color(0xFF101730),
+    surfaceContainer = Color(0xFF151E3F),
+    surfaceContainerHigh = Color(0xFF1D2852),
+    surfaceContainerHighest = Color(0xFF253263),
+    outline = Color(0xFF4C5E96),
+    outlineVariant = Color(0xFF2C3A6B),
+    error = Color(0xFFFF7B89),
+    onError = Color(0xFF4A0A14),
+    errorContainer = Color(0xFF5C1524),
+    onErrorContainer = Color(0xFFFFD9DE),
+)
+
 // ─── Main Theme Composable ───────────────────────────────────────────────────
 @Composable
 fun HentaiverseTheme(
@@ -80,6 +114,7 @@ fun HentaiverseTheme(
 ) {
     val context = LocalContext.current
     val colorScheme = when (themeStyle) {
+        AppThemeStyle.ISEKAI_STARRY -> IsekaiStarryColors
         AppThemeStyle.MATERIAL -> when {
             dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
                 if (darkTheme) dynamicDarkColorScheme(context)
@@ -88,7 +123,6 @@ fun HentaiverseTheme(
             darkTheme -> MaterialDarkColors
             else -> MaterialLightColors
         }
-        // Future theme styles can be added here
     }
 
     CompositionLocalProvider(LocalAppThemeStyle provides themeStyle) {

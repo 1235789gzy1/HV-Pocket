@@ -3,9 +3,11 @@ package com.hentaiverse.app.feature.character.presentation
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,13 +17,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -49,9 +54,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -86,16 +93,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
 import com.hentaiverse.app.core.hv.HvDictionary
+import com.hentaiverse.app.core.hv.i18n.LotteryDictZh
+import com.hentaiverse.app.core.hv.i18n.SettingsDictZh
 import com.hentaiverse.app.core.ui.components.HvSubTabRow
 import com.hentaiverse.app.core.ui.theme.HvColors
+import com.hentaiverse.app.feature.bazaar.data.BazaarLotteryPage
 import com.hentaiverse.app.feature.character.data.AttributeExpCalculator
 import com.hentaiverse.app.feature.character.data.CharacterOverviewPage
 import com.hentaiverse.app.feature.character.data.CurrencyBalances
 import com.hentaiverse.app.feature.character.data.GpUnit
+import com.hentaiverse.app.feature.character.data.LevelProgressInfo
 import com.hentaiverse.app.feature.character.data.PersonaOption
 import com.hentaiverse.app.feature.character.data.PrimaryAttributeItem
+import com.hentaiverse.app.feature.character.data.SettingsRadioOption
 import com.hentaiverse.app.feature.character.data.StatEntry
 import com.hentaiverse.app.feature.character.data.StatGroup
+import java.text.NumberFormat
 import com.hentaiverse.app.feature.news.data.EncounterRecord
 import com.hentaiverse.app.feature.news.data.EncounterStatus
 import com.hentaiverse.app.feature.news.data.NewsMonitorState
@@ -121,7 +134,14 @@ fun CharacterStatsScreen(
     val dawnHomeSessionId = LocalDawnHomeSession.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val encounterFeedback by viewModel.encounterFeedback.collectAsStateWithLifecycle()
+    val isIsekaiMode by viewModel.isIsekaiMode.collectAsStateWithLifecycle()
+    val staminaDialog by viewModel.staminaDialog.collectAsStateWithLifecycle()
+    val difficultyDialog by viewModel.difficultyDialog.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val language = LocalConfiguration.current.locales[0]?.language ?: "en"
+
+    var showLevelDialog by remember { mutableStateOf(false) }
+    var showWorldSwitchDialog by remember { mutableStateOf(false) }
 
     val statusText = uiState.statusMessageRes?.let { stringResource(it) }
     LaunchedEffect(statusText) {
@@ -174,23 +194,101 @@ fun CharacterStatsScreen(
         )
     }
 
+    if (staminaDialog.isOpen) {
+        StaminaRecoveryDialog(
+            staminaText = page.stamina,
+            staminaStatusText = page.staminaStatusText,
+            staminaDrainWarning = page.staminaDrainWarning,
+            language = language,
+            dialogState = staminaDialog,
+            onUseRestorative = { viewModel.useStaminaRestorative() },
+            onDismiss = { viewModel.dismissStaminaDialog() },
+        )
+    }
+
+    if (difficultyDialog.isOpen) {
+        QuickDifficultyDialog(
+            dialogState = difficultyDialog,
+            language = language,
+            onSelect = { viewModel.applyDifficulty(it) },
+            onDismiss = { viewModel.dismissDifficultyDialog() },
+        )
+    }
+
+    if (showLevelDialog) {
+        LevelProgressDialog(
+            levelOnlyText = page.levelOnlyText,
+            progress = page.computeLevelProgress(),
+            onDismiss = { showLevelDialog = false },
+        )
+    }
+
+    if (showWorldSwitchDialog) {
+        WorldSwitchDialog(
+            isCurrentlyIsekai = isIsekaiMode,
+            seasonText = page.worldSeasonText,
+            onConfirm = {
+                showWorldSwitchDialog = false
+                viewModel.switchWorld(!isIsekaiMode)
+            },
+            onDismiss = { showWorldSwitchDialog = false },
+        )
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                expandedHeight = 52.dp,
+                expandedHeight = 56.dp,
                 title = {
-                    Column {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(stringResource(R.string.nav_character))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatusChip("⚡ ${stringResource(R.string.status_stamina)}: ${page.stamina}")
-                            StatusChip(page.levelText)
-                            val worldLabel = if (page.worldName.equals("Persistent", ignoreCase = true)) {
-                                stringResource(R.string.world_persistent)
-                            } else {
-                                page.worldName
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            StatusChip(
+                                label = "⚡ ${stringResource(R.string.status_stamina)}: ${page.stamina}",
+                                containerColor = if (page.hasStaminaAbnormal) {
+                                    MaterialTheme.colorScheme.errorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                },
+                                contentColor = if (page.hasStaminaAbnormal) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                },
+                                border = if (page.hasStaminaAbnormal) {
+                                    BorderStroke(1.5.dp, MaterialTheme.colorScheme.error)
+                                } else null,
+                                onClick = { viewModel.openStaminaDialog() },
+                            )
+                            if (page.difficultyName.isNotBlank()) {
+                                val diffLabel = SettingsDictZh.challengeShortName(page.difficultyName, language)
+                                StatusChip(
+                                    label = "⚔️ $diffLabel",
+                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    onClick = { viewModel.openDifficultyDialog() },
+                                )
                             }
-                            StatusChip("🌍 $worldLabel")
+                            StatusChip(
+                                label = page.levelOnlyText,
+                                onClick = { showLevelDialog = true },
+                            )
+                            val worldLabel = if (isIsekaiMode) {
+                                "✨ ${stringResource(R.string.world_isekai)}"
+                            } else {
+                                "🌍 ${stringResource(R.string.world_persistent)}"
+                            }
+                            StatusChip(
+                                label = worldLabel,
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                onClick = { showWorldSwitchDialog = true },
+                            )
                         }
                     }
                 },
@@ -221,11 +319,42 @@ fun CharacterStatsScreen(
                 scrollable = true,
             )
 
+            val allAlerts = remember(page.navbarWarnings, page.staminaDrainWarning) {
+                buildList {
+                    addAll(page.navbarWarnings)
+                    if (page.staminaDrainWarning.isNotBlank()) add(page.staminaDrainWarning)
+                }
+            }
+
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                // ══ Prominent Character Status Alerts (Check Equipment / Repair / Low Riddle Accuracy) ══
+                if (allAlerts.isNotEmpty()) {
+                    item(key = "navbar_alerts") {
+                        NavbarWarningsBanner(
+                            rawWarnings = allAlerts,
+                            language = language,
+                            onJumpToEquipment = { navToCharacter(navController, 1) },
+                            onJumpToAbilities = { navToCharacter(navController, 2) },
+                            onJumpToArmory = {
+                                navController.navigate(Screen.BazaarArmory.route) {
+                                    popUpTo(Screen.CharacterStats.route) { inclusive = false }
+                                    launchSingleTop = true
+                                }
+                            },
+                            onJumpToMail = {
+                                navController.navigate(Screen.BazaarMoogleMail.route) {
+                                    popUpTo(Screen.CharacterStats.route) { inclusive = false }
+                                    launchSingleTop = true
+                                }
+                            },
+                        )
+                    }
+                }
+
                 // ══ Dawn of a New Day + Random Encounter Monitor（独立订阅，避免刷新牵连整页重组）══
                 item(key = "news_encounter") {
                     NewsAndEncounterSection(
@@ -240,6 +369,31 @@ fun CharacterStatsScreen(
                         currencies = uiState.currencies,
                         isLoading = uiState.isLoadingCurrencies,
                         onRefresh = onRefreshCurrencies,
+                    )
+                }
+
+                // ══ Current Weapon & Armor Lotteries ══════════════════════════
+                item(key = "home_lotteries") {
+                    HomeLotterySection(
+                        viewModel = viewModel,
+                        onOpenWeaponLottery = {
+                            navController.navigate(Screen.BazaarWeaponLottery.route) {
+                                popUpTo(Screen.CharacterStats.route) {
+                                    inclusive = false
+                                    saveState = false
+                                }
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenArmorLottery = {
+                            navController.navigate(Screen.BazaarArmorLottery.route) {
+                                popUpTo(Screen.CharacterStats.route) {
+                                    inclusive = false
+                                    saveState = false
+                                }
+                                launchSingleTop = true
+                            }
+                        },
                     )
                 }
 
@@ -1379,17 +1533,591 @@ private fun NewsAndEncounterCard(
 }
 
 @Composable
-private fun StatusChip(label: String) {
+private fun HomeLotterySection(
+    viewModel: CharacterStatsViewModel,
+    onOpenWeaponLottery: () -> Unit,
+    onOpenArmorLottery: () -> Unit,
+) {
+    val lotteryState by viewModel.lotteryState.collectAsStateWithLifecycle()
+    val language = LocalConfiguration.current.locales[0]?.language ?: "en"
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.home_lottery_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                IconButton(
+                    onClick = { viewModel.refreshLotteries(force = true) },
+                    enabled = !lotteryState.isLoading,
+                    modifier = Modifier.size(26.dp),
+                ) {
+                    if (lotteryState.isLoading) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = stringResource(R.string.sub_refresh),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+
+            HomeLotteryRow(
+                badge = stringResource(R.string.home_lottery_weapon_badge),
+                badgeContainer = MaterialTheme.colorScheme.primaryContainer,
+                badgeContent = MaterialTheme.colorScheme.onPrimaryContainer,
+                page = lotteryState.weaponLottery,
+                language = language,
+                onClick = onOpenWeaponLottery,
+            )
+            HorizontalDivider()
+            HomeLotteryRow(
+                badge = stringResource(R.string.home_lottery_armor_badge),
+                badgeContainer = MaterialTheme.colorScheme.secondaryContainer,
+                badgeContent = MaterialTheme.colorScheme.onSecondaryContainer,
+                page = lotteryState.armorLottery,
+                language = language,
+                onClick = onOpenArmorLottery,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeLotteryRow(
+    badge: String,
+    badgeContainer: Color,
+    badgeContent: Color,
+    page: BazaarLotteryPage?,
+    language: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = badgeContainer,
+        ) {
+            Text(
+                text = badge,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = badgeContent,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            val rawName = page?.grandPrizeName.orEmpty()
+            val displayName = if (rawName.isBlank()) "-" else HvDictionary.equipment(rawName, language)
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (rawName.isNotBlank() && displayName != rawName) {
+                Text(
+                    text = rawName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (page != null && rawName.isNotBlank()) {
+                val timer = LotteryDictZh.shortDrawTimer(page.drawTimerText, language)
+                val ticketBrief = stringResource(
+                    R.string.home_lottery_tickets_brief,
+                    page.ticketsHeld.toString(),
+                    page.totalTicketsSoldFormatted,
+                )
+                Text(
+                    text = if (timer.isNotBlank()) "$ticketBrief · $timer" else ticketBrief,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavbarWarningsBanner(
+    rawWarnings: List<String>,
+    language: String,
+    onJumpToEquipment: () -> Unit,
+    onJumpToAbilities: () -> Unit,
+    onJumpToArmory: () -> Unit,
+    onJumpToMail: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.error),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            rawWarnings.forEach { raw ->
+                val text = SettingsDictZh.navbarWarning(raw, language)
+                val action: (() -> Unit)? = when {
+                    raw.contains("Check equipment", ignoreCase = true) -> onJumpToEquipment
+                    raw.contains("Repair", ignoreCase = true) ||
+                        raw.contains("Damage", ignoreCase = true) -> onJumpToArmory
+                    raw.contains("Check abilities", ignoreCase = true) -> onJumpToAbilities
+                    raw.contains("Mail", ignoreCase = true) -> onJumpToMail
+                    else -> null
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .let { m -> if (action != null) m.clickable(onClick = action) else m },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusChip(
+    label: String,
+    containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
+    contentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    border: BorderStroke? = null,
+    onClick: (() -> Unit)? = null,
+) {
     Surface(
-        shape = RoundedCornerShape(4.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        modifier = Modifier,
+        shape = RoundedCornerShape(6.dp),
+        color = containerColor,
+        border = border,
+        modifier = if (onClick != null) {
+            Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick)
+        } else {
+            Modifier
+        },
     ) {
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            color = contentColor,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
         )
     }
+}
+
+@Composable
+private fun StaminaRecoveryDialog(
+    staminaText: String,
+    staminaStatusText: String,
+    staminaDrainWarning: String,
+    language: String,
+    dialogState: StaminaDialogState,
+    onUseRestorative: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val staminaInt = staminaText.trim().toIntOrNull()
+    val isFull = staminaInt != null && staminaInt >= 99
+    val energyStock = dialogState.energyDrinkCount
+    val candyStock = dialogState.candyCount
+    val hasAnyStock = (energyStock ?: 0) > 0 || (candyStock ?: 0) > 0
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.home_stamina_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = stringResource(R.string.home_stamina_current, staminaText),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+
+                if (staminaStatusText.isNotBlank()) {
+                    Text(
+                        text = SettingsDictZh.staminaCondition(staminaStatusText, language),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (staminaStatusText.contains("Exhausted", ignoreCase = true)) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+
+                if (staminaDrainWarning.isNotBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = SettingsDictZh.staminaCondition(staminaDrainWarning, language),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                    }
+                }
+
+                if (dialogState.isLoading) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Text(stringResource(R.string.common_loading), style = MaterialTheme.typography.bodySmall)
+                    }
+                } else {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.home_stamina_energy_drink),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    text = stringResource(R.string.home_stamina_stock, energyStock?.toString() ?: "-"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if ((energyStock ?: 0) > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            HorizontalDivider(thickness = 0.5.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.home_stamina_candy),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    text = stringResource(R.string.home_stamina_stock, candyStock?.toString() ?: "-"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if ((candyStock ?: 0) > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = stringResource(R.string.home_stamina_rule_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                if (isFull) {
+                    Text(
+                        text = stringResource(R.string.home_stamina_full),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                } else if (!dialogState.isLoading && !hasAnyStock) {
+                    Text(
+                        text = stringResource(R.string.home_stamina_no_items),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+
+                if (dialogState.restoredOnce) {
+                    Text(
+                        text = stringResource(R.string.home_stamina_restored),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+
+                dialogState.errorMessage?.let { err ->
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onUseRestorative,
+                enabled = !dialogState.isLoading && !dialogState.isSubmitting && !isFull && hasAnyStock,
+            ) {
+                if (dialogState.isSubmitting) {
+                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(stringResource(R.string.home_stamina_use_btn))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) }
+        },
+    )
+}
+
+@Composable
+private fun QuickDifficultyDialog(
+    dialogState: DifficultyDialogState,
+    language: String,
+    onSelect: (SettingsRadioOption) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.home_difficulty_title)) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (dialogState.isLoading) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text(stringResource(R.string.common_loading), style = MaterialTheme.typography.bodySmall)
+                    }
+                } else if (dialogState.options.isEmpty()) {
+                    Text(
+                        text = dialogState.errorMessage ?: stringResource(R.string.home_difficulty_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    dialogState.options.forEach { opt ->
+                        val isSelected = opt.value == dialogState.selectedValue
+                        val info = SettingsDictZh.challengeInfo(opt.label, language)
+                        val title = info?.titleZh ?: opt.label
+                        val subtitle = info?.detailZh ?: opt.description
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(enabled = !dialogState.isSubmitting) { onSelect(opt) }
+                                .padding(vertical = 6.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = isSelected,
+                                onClick = { if (!dialogState.isSubmitting) onSelect(opt) },
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                )
+                                if (subtitle.isNotBlank()) {
+                                    Text(
+                                        text = subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    }
+                }
+                dialogState.errorMessage?.takeIf { dialogState.options.isNotEmpty() }?.let { err ->
+                    Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) }
+        },
+    )
+}
+
+@Composable
+private fun LevelProgressDialog(
+    levelOnlyText: String,
+    progress: LevelProgressInfo?,
+    onDismiss: () -> Unit,
+) {
+    val nf = remember { NumberFormat.getNumberInstance(Locale.US) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("${stringResource(R.string.home_level_title)} · $levelOnlyText") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                when {
+                    progress == null -> {
+                        Text(
+                            text = stringResource(R.string.home_level_unavailable),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    progress.isMaxLevel -> {
+                        Text(
+                            text = stringResource(R.string.home_level_max),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        LinearProgressIndicator(
+                            progress = { 1f },
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                        )
+                    }
+                    else -> {
+                        val pctText = String.format(Locale.US, "%.2f", progress.progressPercent)
+                        Text(
+                            text = stringResource(R.string.home_level_current_progress, pctText),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        LinearProgressIndicator(
+                            progress = { (progress.progressPercent / 100.0).toFloat().coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                        )
+                        Text(
+                            text = stringResource(R.string.home_level_exp_remaining, nf.format(progress.expToNext)),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.home_level_exp_level,
+                                nf.format(progress.currentLevelExp),
+                                nf.format(progress.currentLevelRequired),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.home_level_exp_total,
+                                nf.format(progress.totalExp),
+                                nf.format(progress.nextLevelTotalExp),
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_ok)) }
+        },
+    )
+}
+
+@Composable
+private fun WorldSwitchDialog(
+    isCurrentlyIsekai: Boolean,
+    seasonText: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                stringResource(
+                    if (isCurrentlyIsekai) R.string.world_switch_to_main_title
+                    else R.string.world_switch_to_isekai_title,
+                ),
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (isCurrentlyIsekai && seasonText.isNotBlank()) {
+                    Text(
+                        text = seasonText,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                }
+                Text(
+                    text = stringResource(
+                        if (isCurrentlyIsekai) R.string.world_switch_to_main_desc
+                        else R.string.world_switch_to_isekai_desc,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = onConfirm) { Text(stringResource(R.string.world_switch)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+        },
+    )
 }

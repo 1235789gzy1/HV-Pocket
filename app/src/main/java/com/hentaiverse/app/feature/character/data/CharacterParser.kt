@@ -47,8 +47,63 @@ class CharacterParser @Inject constructor() {
         val stamina = doc.selectFirst("#stamina_readout")?.text()?.trim()
             ?.replace(Regex("""^Stamina:\s*""", RegexOption.IGNORE_CASE), "")
             ?.ifBlank { "—" } ?: "—"
-        val levelText = doc.selectFirst("#level_readout")?.text()?.trim()?.ifBlank { "—" } ?: "—"
+        val staminaStatusText = doc.selectFirst("#stamina_readout img[title]")?.attr("title")?.trim().orEmpty()
+        val staminaDrainWarning = doc.select("#stamina_readout [title]")
+            .map { it.attr("title").trim() }
+            .firstOrNull {
+                it.contains("riddle accuracy", ignoreCase = true) ||
+                    it.contains("increased stamina drain", ignoreCase = true)
+            }.orEmpty()
+
+        // Navbar warnings (#stamina_restore > div > div, plus any warning text/title in #stamina_readout / #navbar)
+        val rawWarnings = linkedSetOf<String>()
+        doc.select("#stamina_restore > div > div").forEach { div ->
+            if (div.selectFirst("form#recoverform") == null) {
+                val txt = div.text().trim()
+                if (txt.isNotBlank()) rawWarnings.add(txt)
+            }
+        }
+        doc.select("#stamina_readout [title]").forEach { el ->
+            val t = el.attr("title").trim()
+            if (t.isNotBlank() &&
+                !t.startsWith("Stamina", ignoreCase = true) &&
+                !t.contains("riddle accuracy", ignoreCase = true) &&
+                !t.contains("increased stamina drain", ignoreCase = true)
+            ) {
+                rawWarnings.add(t)
+            }
+        }
+
+        val rawLevelText = doc.selectFirst("#level_readout")?.text()?.trim()?.ifBlank { "—" } ?: "—"
+        val levelMatch = Regex("""(?:^|\s)(Normal|Hard|Nightmare|Hell|Nintendo|IWBTH|PFUDOR)\s+Lv\.?\s*(\d+)$""", RegexOption.IGNORE_CASE)
+            .find(rawLevelText)
+            ?: Regex("""^(.+?)\s+Lv\.?\s*(\d+)$""", RegexOption.IGNORE_CASE).find(rawLevelText)
+        val rawBeforeLevel = if (levelMatch != null && levelMatch.range.first > 0) {
+            rawLevelText.substring(0, levelMatch.range.first).trim()
+        } else ""
+        if (rawBeforeLevel.isNotBlank()) {
+            rawWarnings.add(rawBeforeLevel)
+        }
+        val difficultyName = levelMatch?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        val levelNumber = levelMatch?.groupValues?.getOrNull(2)?.toIntOrNull()
+            ?: Regex("""Lv\.?\s*(\d+)""", RegexOption.IGNORE_CASE).find(rawLevelText)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        val levelOnlyText = levelNumber?.let { "Lv.$it" } ?: rawLevelText
+        val levelText = if (difficultyName.isNotBlank() && levelNumber != null) "$difficultyName Lv.$levelNumber" else rawLevelText
+
+        // Parse #level_details ("7,607,691,046,990 / 7,827,749,064,427" + "Next: 220,058,017,437")
+        val levelDetailsText = doc.selectFirst("#level_details")?.text()?.trim().orEmpty()
+        val expPairMatch = Regex("""([0-9,]+)\s*/\s*([0-9,]+)""").find(levelDetailsText)
+        val totalExp = expPairMatch?.groupValues?.getOrNull(1)?.replace(",", "")?.toLongOrNull()
+        val nextLevelTotalExp = expPairMatch?.groupValues?.getOrNull(2)?.replace(",", "")?.toLongOrNull()
+        val expToNextLevel = Regex("""Next:\s*([0-9,]+)""", RegexOption.IGNORE_CASE)
+            .find(levelDetailsText)?.groupValues?.getOrNull(1)?.replace(",", "")?.toLongOrNull()
+            ?: if (totalExp != null && nextLevelTotalExp != null) (nextLevelTotalExp - totalExp).coerceAtLeast(0L) else null
+
         val worldName = doc.selectFirst("#world_readout")?.text()?.trim()?.ifBlank { "Persistent" } ?: "Persistent"
+        val worldSeasonText = doc.select("#world_text p")
+            .map { it.text().trim() }
+            .firstOrNull { it.contains("Season", ignoreCase = true) }
+            .orEmpty()
 
         // Personas
         val personaForm = doc.selectFirst("#persona_form")
@@ -135,8 +190,18 @@ class CharacterParser @Inject constructor() {
             isLoggedIn = true,
             isInBattle = false,
             stamina = stamina,
+            staminaStatusText = staminaStatusText,
+            staminaDrainWarning = staminaDrainWarning,
+            navbarWarnings = rawWarnings.toList(),
             levelText = levelText,
+            difficultyName = difficultyName,
+            levelNumber = levelNumber,
+            levelOnlyText = levelOnlyText,
+            totalExp = totalExp,
+            nextLevelTotalExp = nextLevelTotalExp,
+            expToNextLevel = expToNextLevel,
             worldName = worldName,
+            worldSeasonText = worldSeasonText,
             personas = personas,
             personaSlotsText = personaSlotsText,
             personaFormAction = resolveFormAction(personaForm, baseUri),

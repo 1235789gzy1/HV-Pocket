@@ -2,10 +2,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Network & Notification permissions -->
+    <!-- Network, Notification & Background Keep-Alive permissions -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:name=".HentaiverseApplication"
@@ -41,6 +45,23 @@
                 <data android:scheme="https" android:host="alt.hentaiverse.org" android:pathPrefix="/isekai/equip/" />
             </intent-filter>
         </activity>
+
+        <!-- Foreground Keep-Alive Service for training & encounter monitoring -->
+        <service
+            android:name=".core.service.HvKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- Auto-restore keep-alive monitoring after reboot / app update -->
+        <receiver
+            android:name=".core.service.HvBootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Disable default WorkManager initializer so HiltWorkerFactory is used -->
         <provider

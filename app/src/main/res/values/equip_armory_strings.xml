@@ -80,4 +80,67 @@
     <string name="eqa_excellence_title">Excellence Rating</string>
     <string name="eqa_excellence_stats_count">Based on %1$d base stat rolls</string>
     <string name="eqa_origin_owner_title">Origin &amp; Ownership</string>
+
+    <!-- Equipment Filter & Sort -->
+    <string name="eqa_filter_sort">Sort</string>
+    <string name="eqa_filter_sort_default">Default</string>
+    <string name="eqa_filter_sort_quality_desc">Quality ↓</string>
+    <string name="eqa_filter_sort_quality_asc">Quality ↑</string>
+    <string name="eqa_filter_sort_prefix">Prefix A-Z</string>
+    <string name="eqa_filter_sort_suffix">Suffix A-Z</string>
+    <string name="eqa_filter_quality">Quality</string>
+    <string name="eqa_filter_prefix">Prefix</string>
+    <string name="eqa_filter_suffix">Suffix</string>
+    <string name="eqa_filter_no_prefix">No Prefix</string>
+    <string name="eqa_filter_no_suffix">No Suffix</string>
+    <string name="eqa_filter_reset">Reset</string>
+    <string name="eqa_filter_clear">Clear</string>
+    <string name="eqa_filter_done">Done</string>
+    <string name="eqa_filter_search_affix">Search affix…</string>
+    <string name="eqa_filter_empty">No equipment matches the current filter.</string>
+    <string name="eqa_filter_count_badge">%1$d / %2$d</string>
+
+    <!-- Soulbind & Modify Alignment -->
+    <string name="eqa_armory_soul_fragment_stock">Soul Fragments: %1$s</string>
+    <string name="eqa_armory_submit_soulbind">Soulbind Equipment</string>
+    <string name="eqa_armory_submit_repair">Repair Equipment</string>
+    <string name="eqa_armory_submit_sell">Sell Equipment</string>
+    <string name="eqa_armory_submit_salvage">Salvage Equipment</string>
+    <string name="eqa_armory_submit_purchase">Purchase Equipment</string>
+    <string name="eqa_modify_mat_stock">Stock: %1$s</string>
+    <string name="eqa_modify_repair_btn">Repair Equipment</string>
+    <string name="eqa_modify_itemworld_btn">Challenge Item World</string>
+    <string name="eqa_modify_itemworld_info">Floor %1$d · %2$d Rounds · Lv.%3$d · Seeds %4$d/%5$d</string>
+    <string name="eqa_modify_charm_edit_title">Charm Slot %1$d</string>
+    <string name="eqa_modify_charm_cp_usage">Charm Points: %1$d / %2$d CP</string>
+    <string name="eqa_modify_charm_select_charm">Select Charm</string>
+    <string name="eqa_modify_charm_select_pouch">Select Pouch</string>
+    <string name="eqa_modify_charm_apply">Apply Charm</string>
+    <string name="eqa_modify_charm_tap_hint">Tap a slot to attach / replace / remove charm</string>
+    <string name="eqa_modify_pouch_damaged">Damaged Pouch</string>
+    <string name="eqa_modify_stat_fuse_btn">Fuse Equipment Stats</string>
+    <string name="eqa_modify_stat_fuse_title">Stat Fusion</string>
+    <string name="eqa_modify_stat_fuse_hint">Select a donor equipment of the same type to permanently sacrifice and boost base stat rolls.</string>
+    <string name="eqa_modify_stat_fuse_confirm_title">Confirm Sacrifice</string>
+    <string name="eqa_modify_stat_fuse_confirm_body">PERMANENTLY SACRIFICE %1$s? This cannot be undone.</string>
+    <string name="eqa_modify_stat_fuse_empty">No matching donor equipment available.</string>
+    <string name="eqa_stat_fuse_back">Back to Modify</string>
+    <string name="eqa_stat_fuse_target_rolls">Target Base Stat Rolls (%1$d/%2$d Maxed)</string>
+    <string name="eqa_stat_fuse_auto_title">Auto-Pairing Optimizer</string>
+    <string name="eqa_stat_fuse_auto_hint">Computes the optimal sacrifice order (pad with lower-roll same-type items first, then higher-roll items) using Beam Search.</string>
+    <string name="eqa_stat_fuse_opt_include_protected">Include Protected (🛡️)</string>
+    <string name="eqa_stat_fuse_opt_min_peerless">Minimize Peerless</string>
+    <string name="eqa_stat_fuse_auto_run">Calculate Optimal Plan</string>
+    <string name="eqa_stat_fuse_auto_computing">Computing optimal order…</string>
+    <string name="eqa_stat_fuse_plan_summary">%1$d steps · +%2$d pts · Peerless: %3$d</string>
+    <string name="eqa_stat_fuse_plan_credits">Est. Total Cost: %1$s C</string>
+    <string name="eqa_stat_fuse_plan_maxed">Projected Maxed (All 200)</string>
+    <string name="eqa_stat_fuse_plan_empty">No valid fusion steps found with current options.</string>
+    <string name="eqa_stat_fuse_step_label">Step %1$d</string>
+    <string name="eqa_stat_fuse_gain_badge">+%1$d pts</string>
+    <string name="eqa_stat_fuse_execute_next">Execute Step 1</string>
+    <string name="eqa_stat_fuse_protected_blocked">Protected — unprotect in Organize before sacrificing</string>
+    <string name="eqa_stat_fuse_all_donors">Same-Type Donors (%1$d)</string>
+    <string name="eqa_stat_fuse_preview_gain">Preview Gain: +%1$d pts</string>
+    <string name="eqa_stat_fuse_sacrifice_btn">Sacrifice This Item</string>
 </resources>

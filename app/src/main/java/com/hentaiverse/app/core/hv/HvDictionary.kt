@@ -29,6 +29,8 @@ object HvDictionary {
     fun item(name: String, language: String): String {
         if (!isZh(language)) return name
         val trimmed = name.trim()
+            .replace("&#039;", "'")
+            .replace("&amp;", "&")
         if (trimmed.isEmpty()) return name
         val lower = trimmed.lowercase(Locale.ROOT)
         ItemDictZh.itemsLower[lower]?.let { return it }
@@ -36,7 +38,50 @@ object HvDictionary {
         if (lower.endsWith("s") && !lower.endsWith("ss") && lower.length > 2) {
             ItemDictZh.itemsLower[lower.dropLast(1)]?.let { return it }
         }
+        // Compound event artifact patterns (e.g. "Bunny Girl: ...", "... - Final Edition", "Easter Egg S")
+        if (lower.startsWith("bunny girl:")) {
+            val part = trimmed.substringAfter(":").trim()
+            val partZh = ItemDictZh.itemsLower[part.lowercase(Locale.ROOT)] ?: part
+            return "兔女郎装扮：$partZh"
+        }
+        if (lower.endsWith("final edition")) {
+            val base = trimmed.replace(Regex("""[\s\-:(]*Final Edition\)?$""", RegexOption.IGNORE_CASE), "").trim()
+            val baseZh = ItemDictZh.itemsLower[base.lowercase(Locale.ROOT)] ?: base
+            return "${baseZh}·终极版"
+        }
+        if (lower.startsWith("easter egg ") && trimmed.length == "Easter Egg X".length) {
+            val letter = trimmed.last().uppercaseChar()
+            return "复活节彩蛋 $letter"
+        }
         return name
+    }
+
+    /** Translate HV Snowflake Shrine reward message lines into Chinese. */
+    fun shrineRewardMessage(raw: String, language: String): String {
+        if (!isZh(language) || raw.isBlank()) return raw
+        var out = raw
+            .replace("Snowflake has blessed you with an item:", "雪花女神赐予了你一件物品：", ignoreCase = true)
+            .replace("Snowflake has blessed you with an item", "雪花女神赐予了你一件物品", ignoreCase = true)
+            .replace("Snowflake has blessed you with", "雪花女神赐予了你", ignoreCase = true)
+            .replace("Salvaged it for", "自动分解获得", ignoreCase = true)
+            .replace("Sold the remains for", "自动出售残骸获得", ignoreCase = true)
+            .replace("Hit Space Bar to offer another item like this.", "", ignoreCase = true)
+            .replace("You gain a permanent", "你获得了永久", ignoreCase = true)
+            .replace("bonus to", "加成：", ignoreCase = true)
+            .replace("Strength", "力量")
+            .replace("Dexterity", "灵巧")
+            .replace("Agility", "敏捷")
+            .replace("Endurance", "体质")
+            .replace("Intelligence", "智力")
+            .replace("Wisdom", "智慧")
+        // Translate any item names inside "Nx Item Name" segments
+        out = Regex("""(\d+x\s+)([A-Za-z][A-Za-z0-9'\-\s]+)""").replace(out) { m ->
+            val prefix = m.groupValues[1]
+            val itemName = m.groupValues[2].trim()
+            val zh = item(itemName, language)
+            if (zh != itemName) "$prefix$zh" else m.value
+        }
+        return out.trim()
     }
 
     /** Restore canonical spaced English item name from space-stripped bitmap text (e.g. `"HealthDraught"` -> `"Health Draught"`). */

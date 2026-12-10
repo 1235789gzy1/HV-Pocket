@@ -233,12 +233,15 @@ class ArmoryParser @Inject constructor(
             val charmName = el.selectFirst("table th")?.text()?.trim()?.takeIf { it.isNotBlank() }
             val tds = el.select("table td")
             val condition = tds.getOrNull(0)?.text()?.trim()?.takeIf { it.isNotBlank() }
-            val pouch = tds.getOrNull(1)?.text()?.trim()?.takeIf { it.isNotBlank() }
+            val pouchTd = tds.getOrNull(1)
+            val pouch = pouchTd?.text()?.trim()?.takeIf { it.isNotBlank() }
+            val isPouchDamaged = pouchTd?.hasClass("chdmg") == true
             ArmoryCharmSlot(
                 slotNumber = slotNum,
                 charmName = charmName,
                 conditionText = condition,
                 pouchName = pouch,
+                isPouchDamaged = isPouchDamaged,
                 clickUrl = clickUrl,
             )
         }
@@ -246,21 +249,29 @@ class ArmoryParser @Inject constructor(
         // #equpgrade section
         val upgrDiv = doc.selectFirst("#equpgrade")
         val upgradeTierText = upgrDiv?.selectFirst("p")?.text()?.trim().orEmpty()
-        val upgradeBtn = upgrDiv?.selectFirst("button, input[type=submit]")
+        val upgrButtons = upgrDiv?.select("button, input[type=submit]").orEmpty()
+        val upgradeBtn = upgrButtons.firstOrNull { btn ->
+            val onclick = btn.attr("onclick")
+            val txt = btn.text().trim().ifBlank { btn.attr("value") }
+            onclick.contains("pop_upgrade", ignoreCase = true) ||
+                txt.contains("Upgrade", ignoreCase = true) ||
+                txt.contains("升级")
+        } ?: upgrButtons.firstOrNull()
         val upgradeBtnText = upgradeBtn?.let { it.text().trim().ifBlank { it.attr("value") } }.orEmpty()
+        val upgradeDisabledReason = upgradeBtn?.attr("title")?.trim().orEmpty()
         val canUpgrade = upgradeBtn != null && !upgradeBtn.hasAttr("disabled")
-        val upgradeForm = upgrDiv?.selectFirst("form") ?: upgrDiv?.closest("form")
+        val upgradeForm = upgrDiv?.selectFirst("form") ?: upgrDiv?.closest("form") ?: doc.selectFirst("#equipform")
         val upgradeFormAction = upgradeForm?.attr("action")?.takeIf { it.isNotBlank() }
         val upgradeHiddenInputs = linkedMapOf<String, String>()
         upgradeForm?.select("input[type=hidden][name]")?.forEach { input ->
             upgradeHiddenInputs[input.attr("name")] = input.attr("value")
         }
-        upgradeBtn?.attr("name")?.takeIf { it.isNotBlank() }?.let { btnName ->
-            upgradeHiddenInputs[btnName] = upgradeBtn.attr("value")
-        }
+        // HV's pop_upgrade() dynamically injects <button type="submit" name="action" value="upgrade">
+        upgradeHiddenInputs["action"] = "upgrade"
 
-        // #upgrmats material & credit table (HV Utils lines 10247-10261)
+        // #upgrmats material & stock & credit table (col0=count, col1=name, col2=(stock))
         val upgradeMaterials = linkedMapOf<String, Long>()
+        val upgradeMatRows = mutableListOf<ArmoryUpgradeMatRow>()
         var upgradeCredits = 0L
         doc.select("#upgrmats tr").forEach { tr ->
             val tds = tr.select("td")
@@ -274,11 +285,28 @@ class ArmoryParser @Inject constructor(
             } else if (tds.size >= 2) {
                 val count = tds[0].text().replace("x", "", ignoreCase = true).replace(",", "").trim().toLongOrNull()
                 val matName = tds[1].text().trim()
+                val stock = tds.getOrNull(2)?.text()
+                    ?.replace("(", "")?.replace(")", "")?.replace(",", "")?.trim()?.toLongOrNull()
                 if (count != null && count > 0 && matName.isNotBlank()) {
                     upgradeMaterials[matName] = (upgradeMaterials[matName] ?: 0L) + count
+                    upgradeMatRows += ArmoryUpgradeMatRow(name = matName, required = count, stock = stock)
                 }
             }
         }
+
+        // Item World button + info_itemworld JSON
+        val iwBtn = upgrButtons.firstOrNull { btn ->
+            val onclick = btn.attr("onclick")
+            val txt = btn.text().trim().ifBlank { btn.attr("value") }
+            onclick.contains("armory_itemworld", ignoreCase = true) ||
+                txt.contains("Item World", ignoreCase = true) ||
+                txt.contains("道具界")
+        }
+        val itemWorldInfo = parseItemWorldInfo(html, iwBtn)
+
+        // Damaged equipment/pouch repair support on Modify screen
+        val canRepairOnModify = html.contains("function armory_repair()", ignoreCase = true) ||
+            doc.selectFirst("button[onclick*=armory_repair]") != null
 
         // #eqbaserolls table + Fuse button
         val baseRolls = doc.select("#eqbaserolls table tr").mapNotNull { tr ->
@@ -291,7 +319,7 @@ class ArmoryParser @Inject constructor(
             URL_IN_ONCLICK_REGEX.find(onclick)?.groupValues?.get(1)
         }
 
-        // Any other actions in #equipmodify_middle (e.g., Reforge / Forge / Enchant forms)
+        // Any other standalone forms in #equipmodify_middle
         val extraActions = mutableListOf<ArmoryModifyAction>()
         doc.select("#equipmodify_middle form").forEach { form ->
             if (form == upgradeForm) return@forEach
@@ -322,15 +350,122 @@ class ArmoryParser @Inject constructor(
             charmSlots = charmSlots,
             upgradeTierText = upgradeTierText,
             canUpgrade = canUpgrade,
+            upgradeDisabledReason = upgradeDisabledReason,
             upgradeButtonText = upgradeBtnText,
             upgradeFormAction = upgradeFormAction,
             upgradeHiddenInputs = upgradeHiddenInputs,
             upgradeMaterials = upgradeMaterials,
+            upgradeMatRows = upgradeMatRows,
             upgradeCredits = upgradeCredits,
+            itemWorldInfo = itemWorldInfo,
+            canRepairOnModify = canRepairOnModify,
             baseRolls = baseRolls,
             statFuseUrl = statFuseUrl,
             extraActions = extraActions,
             message = message,
+        )
+    }
+
+    /** Parse Charm Slot editor (`?s=Bazaar&ss=am&screen=modify&filter=<f>&eqids[]=<id>&charmslot=<n>`). */
+    fun parseCharmEditPage(html: String, equipId: Long, slotNumber: Int): ArmoryCharmEditState {
+        val doc = Jsoup.parse(html)
+        val form = doc.selectFirst("#equipform")
+        val hidden = linkedMapOf<String, String>()
+        form?.select("input[type=hidden][name]")?.forEach { input ->
+            hidden[input.attr("name")] = input.attr("value")
+        }
+
+        val maxCp = Regex("""const\s+max_cp\s*=\s*(\d+)""").find(html)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+        val otherCp = Regex("""let\s+exl_cp\s*=\s*(\d+)""").find(html)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+
+        val charms = doc.select("#eqselcharm tr").mapNotNull { tr ->
+            val inp = tr.selectFirst("input[name=charmtype]") ?: return@mapNotNull null
+            val value = inp.attr("value")
+            val name = inp.attr("data-name").ifBlank { tr.selectFirst("label")?.text()?.trim().orEmpty() }
+            val cp = inp.attr("data-cp").toIntOrNull() ?: 0
+            val disabledReason = inp.attr("data-disabled").ifBlank { tr.attr("title") }.trim()
+            val isDisabled = tr.attr("data-disabled") == "1" || inp.hasAttr("disabled") || disabledReason.isNotBlank()
+            ArmoryCharmOption(
+                value = value,
+                name = if (value == "0") "No Charm" else name,
+                cpCost = cp,
+                isSelected = inp.hasAttr("checked"),
+                isDisabled = isDisabled,
+                disabledReason = disabledReason,
+            )
+        }
+
+        val pouches = doc.select("#eqselpouch tr").mapNotNull { tr ->
+            val inp = tr.selectFirst("input[name=pouchtype]") ?: return@mapNotNull null
+            val value = inp.attr("value")
+            val name = inp.attr("data-name").ifBlank { tr.selectFirst("label")?.text()?.trim().orEmpty() }
+            val cp = inp.attr("data-cp").toIntOrNull() ?: 0
+            val disabledReason = inp.attr("data-disabled").ifBlank { tr.attr("title") }.trim()
+            val isDisabled = tr.attr("data-disabled") == "1" || inp.hasAttr("disabled") || disabledReason.isNotBlank()
+            ArmoryPouchOption(
+                value = value,
+                name = name,
+                cpCost = cp,
+                isSelected = inp.hasAttr("checked"),
+                isDisabled = isDisabled,
+                disabledReason = disabledReason,
+            )
+        }
+
+        return ArmoryCharmEditState(
+            equipId = equipId,
+            slotNumber = slotNumber,
+            maxCp = maxCp,
+            otherSlotsCp = otherCp,
+            charms = charms,
+            pouches = pouches,
+            formAction = form?.attr("action")?.takeIf { it.isNotBlank() },
+            hiddenInputs = hidden,
+        )
+    }
+
+    /** Parse Stat Fusion donor selection page (`?s=Bazaar&ss=am&screen=statfuse&upgrade_eqid=<id>`). */
+    fun parseStatFusePage(
+        html: String,
+        targetEquipId: Long,
+        extraDynMap: Map<Long, DynEquipData> = emptyMap(),
+    ): ArmoryStatFusePage {
+        val listPage = parseArmoryListPage(html, ArmoryScreenTab.MODIFY, ArmoryFilter.NEW, extraDynMap)
+        if (!listPage.isLoggedIn) {
+            return ArmoryStatFusePage(isLoggedIn = false, targetEquipId = targetEquipId)
+        }
+        val doc = Jsoup.parse(html)
+        val backUrl = doc.selectFirst("#eqback a")?.attr("href")?.takeIf { it.isNotBlank() }
+        val targetName = Regex("""const\s+fusename\s*=\s*"([^"]+)"""").find(html)?.groupValues?.getOrNull(1).orEmpty()
+        return ArmoryStatFusePage(
+            isLoggedIn = true,
+            targetEquipId = targetEquipId,
+            targetName = targetName,
+            backUrl = backUrl,
+            formAction = listPage.formAction,
+            hiddenInputs = listPage.hiddenInputs,
+            donors = listPage.items,
+            message = listPage.message,
+        )
+    }
+
+    private fun parseItemWorldInfo(html: String, iwBtn: org.jsoup.nodes.Element?): ArmoryItemWorldInfo? {
+        val raw = equipmentParser.extractJsJsonObject(html, "info_itemworld")
+        val obj = raw?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
+        if (obj == null && iwBtn == null) return null
+        val entryUrl = Regex("""\?s=Battle&ss=iw[^`'"]+""").find(html)?.value?.let {
+            "https://hentaiverse.org/$it"
+        }
+        return ArmoryItemWorldInfo(
+            iwLevel = (obj?.get("iwlvl") as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0,
+            rounds = (obj?.get("rounds") as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0,
+            diffName = (obj?.get("diffname") as? JsonPrimitive)?.contentOrNull.orEmpty(),
+            monsterLevel = (obj?.get("monsterlevel") as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0,
+            reqWorldSeeds = (obj?.get("req_worldseeds") as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0,
+            hasWorldSeeds = (obj?.get("has_worldseeds") as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0,
+            entryUrl = entryUrl,
+            canEnter = iwBtn != null && !iwBtn.hasAttr("disabled"),
+            disabledReason = iwBtn?.attr("title")?.trim().orEmpty(),
         )
     }
 

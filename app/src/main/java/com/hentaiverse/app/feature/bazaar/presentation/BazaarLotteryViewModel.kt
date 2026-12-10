@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.hentaiverse.app.core.network.HvHttpClient
 import com.hentaiverse.app.feature.bazaar.data.BazaarLotteryPage
 import com.hentaiverse.app.feature.bazaar.data.BazaarSubPagesParser
+import com.hentaiverse.app.feature.bazaar.data.LotteryBetTracker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +28,7 @@ data class BazaarLotteryUiState(
 class BazaarLotteryViewModel @Inject constructor(
     private val httpClient: HvHttpClient,
     private val parser: BazaarSubPagesParser,
+    private val betTracker: LotteryBetTracker,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BazaarLotteryUiState(isLoading = true))
@@ -56,6 +58,7 @@ class BazaarLotteryViewModel @Inject constructor(
                 }
             } else {
                 val parsed = parser.parseLottery(res.body, isWeapon = isWeapon)
+                betTracker.recordBetIfHolding(parsed)
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -63,6 +66,7 @@ class BazaarLotteryViewModel @Inject constructor(
                         statusMessage = parsed.serverMessage ?: it.statusMessage,
                     )
                 }
+                viewModelScope.launch { betTracker.checkPendingResults() }
             }
         }
     }
@@ -90,6 +94,39 @@ class BazaarLotteryViewModel @Inject constructor(
                 }
             } else {
                 val parsed = parser.parseLottery(res.body, isWeapon = isWeapon)
+                betTracker.recordBetIfHolding(parsed)
+                _uiState.update {
+                    it.copy(
+                        isSubmitting = false,
+                        page = parsed,
+                        statusMessage = parsed.serverMessage ?: "OK",
+                    )
+                }
+            }
+        }
+    }
+
+    /** 消耗 1 张黄金彩票券（golden_tickets=1）。 */
+    fun useGoldenTicket(isWeapon: Boolean) {
+        val st = _uiState.value
+        if (st.isSubmitting) return
+        val url = st.currentUrl.ifBlank { baseUrl(isWeapon) }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmitting = true, errorMessage = null, statusMessage = null) }
+            val params = buildMap {
+                if (st.page.postToken.isNotBlank()) put("posttoken", st.page.postToken)
+                put("ticket_count", "0")
+                put("golden_tickets", "1")
+                put("prize_optout", "0")
+            }
+            val res = httpClient.postForm(url, params)
+            if (!res.isSuccess) {
+                _uiState.update {
+                    it.copy(isSubmitting = false, errorMessage = res.errorMessage ?: "HTTP ${res.statusCode}")
+                }
+            } else {
+                val parsed = parser.parseLottery(res.body, isWeapon = isWeapon)
+                betTracker.recordBetIfHolding(parsed)
                 _uiState.update {
                     it.copy(
                         isSubmitting = false,

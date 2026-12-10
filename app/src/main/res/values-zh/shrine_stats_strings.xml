@@ -29,4 +29,20 @@
     <string name="shr_batch_all">全部(%1$d)</string>
     <string name="shr_batch_progress">正在献祭 %1$s：%2$d / %3$d</string>
     <string name="shr_batch_cancel">取消</string>
+
+    <string name="shr_tab_offer">献祭</string>
+    <string name="shr_tab_summary">汇总统计</string>
+    <string name="shr_tab_sessions">分次记录</string>
+    <string name="shr_summary_total_offered">累计献祭</string>
+    <string name="shr_summary_peerless_total">无双 (P装)</string>
+    <string name="shr_summary_legendary_total">传奇 (L装)</string>
+    <string name="shr_summary_item_subtitle">累计献祭 %1$d 次 · 共 %2$d 批</string>
+    <string name="shr_summary_col_reward">奖励 / 品质</string>
+    <string name="shr_summary_col_count">数量</string>
+    <string name="shr_summary_col_rate">概率</string>
+    <string name="shr_summary_notable_equips">高价值装备掉落</string>
+    <string name="shr_latest_batch_title">本次献祭实时统计</string>
+    <string name="shr_handed_in_progress">已累计献祭奖杯：%1$s C（满 1,000 万可获 1 张无双凭证）</string>
+    <string name="shr_artifact_stat_cap">古遗物主属性上限：+%1$s（每 10 级上限 +1）</string>
+    <string name="shr_collectible_hint">收藏品（小马公仔）献祭可随机获得 1 个粘合剂与 1~3 个高阶基础素材，不掉落装备。</string>
 </resources>

@@ -1,12 +1,17 @@
 package com.hentaiverse.app.feature.character.presentation
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
@@ -16,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.os.ConfigurationCompat
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -24,12 +30,14 @@ import androidx.navigation.NavController
 import com.hentaiverse.app.R
 import com.hentaiverse.app.core.hv.HvDictionary
 import com.hentaiverse.app.core.ui.components.HvSubTabRow
+import com.hentaiverse.app.feature.character.data.BattleSlotEntry
 import com.hentaiverse.app.feature.character.data.InventoryCategory
+import com.hentaiverse.app.feature.character.data.InventoryItemEntry
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.roundToLong
 
-/** CHARACTER → 物品 (ss=it) — 实时物品栏 + 市场参考估值 */
+/** CHARACTER → 物品 (ss=it) — 实时物品栏 + 战斗快捷栏装备/卸下 + 市场参考估值 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CharacterInventoryScreen(navController: NavController) {
@@ -39,6 +47,8 @@ fun CharacterInventoryScreen(navController: NavController) {
     val numberFmt = remember { NumberFormat.getNumberInstance(Locale.US) }
 
     var activeSection by remember { mutableIntStateOf(0) } // 0 = Inventory, 1 = Battle Slots
+    var slotToEquipItem by remember { mutableStateOf<BattleSlotEntry?>(null) }
+    var itemToEquipSlot by remember { mutableStateOf<InventoryItemEntry?>(null) }
 
     val filteredItems = remember(state.items, state.searchQuery, state.selectedCategory, language) {
         val q = state.searchQuery.trim().lowercase()
@@ -59,13 +69,35 @@ fun CharacterInventoryScreen(navController: NavController) {
         InventoryCategory.entries.filter { cat -> state.items.any { it.entry.category == cat } }
     }
 
+    val stockByItemId = remember(state.items) {
+        state.items.associate { it.entry.itemId to it.entry.quantity }
+    }
+    val stockByName = remember(state.items) {
+        state.items.associate { it.entry.name to it.entry.quantity }
+    }
+    val equippedSlotsByItemId = remember(state.battleSlots) {
+        state.battleSlots
+            .filter { it.isOccupied && it.itemId.isNotBlank() }
+            .groupBy { it.itemId }
+    }
+    val groupedSlots = remember(state.battleSlots) {
+        listOf(
+            InventoryCategory.RESTORATIVES,
+            InventoryCategory.SCROLLS,
+            InventoryCategory.INFUSIONS,
+        ).mapNotNull { cat ->
+            val slots = state.battleSlots.filter { it.acceptedCategory == cat }
+            if (slots.isEmpty()) null else cat to slots
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 expandedHeight = 44.dp,
                 title = { Text(stringResource(R.string.nav_character)) },
                 actions = {
-                    IconButton(onClick = { viewModel.refresh() }, enabled = !state.isLoading) {
+                    IconButton(onClick = { viewModel.refresh() }, enabled = !state.isLoading && !state.isSubmitting) {
                         Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sub_refresh))
                     }
                 },
@@ -75,7 +107,7 @@ fun CharacterInventoryScreen(navController: NavController) {
     ) { ip ->
         Column(Modifier.fillMaxSize().padding(ip)) {
             HvSubTabRow(characterSubTabs(), 4, { navToCharacter(navController, it) }, scrollable = true)
-            if (state.isLoading) {
+            if (state.isLoading || state.isSubmitting) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
 
@@ -109,9 +141,32 @@ fun CharacterInventoryScreen(navController: NavController) {
                 }
             }
 
+            state.statusMessage?.let { msg ->
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            msg,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = { viewModel.clearStatusMessage() }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+
             // Total Inventory Value Header Card
             Card(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
             ) {
                 Row(
@@ -142,10 +197,11 @@ fun CharacterInventoryScreen(navController: NavController) {
 
             // Section Toggle: Inventory / Battle Slots
             if (state.battleSlots.isNotEmpty()) {
+                val occupiedCount = remember(state.battleSlots) { state.battleSlots.count { it.isOccupied } }
                 HvSubTabRow(
                     tabs = listOf(
                         stringResource(R.string.sub_inv_tab_items),
-                        stringResource(R.string.sub_inv_tab_slots),
+                        "${stringResource(R.string.sub_inv_tab_slots)} ($occupiedCount/${state.battleSlots.size})",
                     ),
                     selectedIndex = activeSection,
                     onTabSelected = { activeSection = it },
@@ -155,45 +211,144 @@ fun CharacterInventoryScreen(navController: NavController) {
             if (activeSection == 1) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 ) {
-                    items(state.battleSlots, key = { it.slotLabel }) { slot ->
-                        val displayName = if (slot.itemName.isBlank()) {
-                            stringResource(R.string.sub_inv_slot_empty)
-                        } else {
-                            HvDictionary.item(slot.itemName, language)
+                    item(key = "slot_hint") {
+                        Text(
+                            text = stringResource(R.string.sub_inv_slot_tap_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                        )
+                    }
+                    groupedSlots.forEach { (cat, slots) ->
+                        val occupied = slots.count { it.isOccupied }
+                        item(key = "slot_group_${cat.name}") {
+                            Text(
+                                text = stringResource(slotGroupLabelRes(cat), occupied, slots.size),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 4.dp),
+                            )
                         }
-                        val slotDesc = if (slot.itemName.isNotBlank()) {
-                            HvDictionary.itemDescription(slot.itemName, language)
-                        } else null
-                        ListItem(
-                            leadingContent = {
-                                Text(
-                                    slot.slotLabel,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            },
-                            headlineContent = { Text(displayName) },
-                            supportingContent = if (slot.itemName.isNotBlank() && (displayName != slot.itemName || slotDesc != null)) {
-                                {
-                                    Column {
-                                        if (displayName != slot.itemName) {
-                                            Text(slot.itemName, style = MaterialTheme.typography.labelSmall)
-                                        }
-                                        if (slotDesc != null) {
+                        items(slots, key = { "slot_${it.slotId}_${it.slotLabel}" }) { slot ->
+                            val displayName = if (!slot.isOccupied) {
+                                stringResource(R.string.sub_inv_slot_empty)
+                            } else {
+                                HvDictionary.item(slot.itemName, language)
+                            }
+                            val slotDesc = if (slot.isOccupied) {
+                                HvDictionary.itemDescription(slot.itemName, language)
+                            } else null
+                            val stock = if (slot.isOccupied) {
+                                stockByItemId[slot.itemId] ?: stockByName[slot.itemName] ?: 0L
+                            } else null
+
+                            ListItem(
+                                modifier = Modifier.clickable(enabled = !state.isSubmitting && slot.slotId > 0) {
+                                    slotToEquipItem = slot
+                                },
+                                leadingContent = {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = if (slot.isOccupied) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant
+                                        },
+                                    ) {
+                                        Text(
+                                            text = slot.slotLabel,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (slot.isOccupied) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                },
+                                headlineContent = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = displayName,
+                                            color = if (slot.isOccupied) {
+                                                MaterialTheme.colorScheme.onSurface
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        if (stock != null) {
                                             Text(
-                                                slotDesc,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                text = "x${numberFmt.format(stock)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (stock > 0L) {
+                                                    MaterialTheme.colorScheme.secondary
+                                                } else {
+                                                    MaterialTheme.colorScheme.error
+                                                },
                                             )
                                         }
                                     }
-                                }
-                            } else null,
-                        )
-                        HorizontalDivider()
+                                },
+                                supportingContent = if (slot.isOccupied && (displayName != slot.itemName || slotDesc != null)) {
+                                    {
+                                        Column {
+                                            if (displayName != slot.itemName) {
+                                                Text(
+                                                    slot.itemName,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            if (slotDesc != null) {
+                                                Text(
+                                                    slotDesc,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else null,
+                                trailingContent = {
+                                    if (slot.isOccupied && slot.slotId > 0) {
+                                        IconButton(
+                                            onClick = { viewModel.unequipSlot(slot.slotId) },
+                                            enabled = !state.isSubmitting,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = stringResource(R.string.sub_inv_unequip),
+                                                tint = MaterialTheme.colorScheme.error,
+                                            )
+                                        }
+                                    } else if (slot.slotId > 0) {
+                                        IconButton(
+                                            onClick = { slotToEquipItem = slot },
+                                            enabled = !state.isSubmitting,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Add,
+                                                contentDescription = stringResource(R.string.sub_inv_equip),
+                                                tint = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                },
+                            )
+                            HorizontalDivider()
+                        }
                     }
                 }
             } else {
@@ -260,8 +415,41 @@ fun CharacterInventoryScreen(navController: NavController) {
                             items(catItems, key = { "${it.entry.itemId}_${it.entry.name}" }) { item ->
                                 val translated = HvDictionary.item(item.entry.name, language)
                                 val desc = HvDictionary.itemDescription(item.entry.name, language)
+                                val equippedSlots = equippedSlotsByItemId[item.entry.itemId].orEmpty()
+                                val canEquip = item.entry.isEquippable &&
+                                    item.entry.itemId.isNotBlank() &&
+                                    state.battleSlots.isNotEmpty()
+
                                 ListItem(
-                                    headlineContent = { Text(translated) },
+                                    headlineContent = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = translated,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                            if (equippedSlots.isNotEmpty()) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(4.dp),
+                                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(
+                                                            R.string.sub_inv_equipped_slots_badge,
+                                                            equippedSlots.joinToString(",") { it.slotLabel },
+                                                        ),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    },
                                     supportingContent = {
                                         Column {
                                             if (translated != item.entry.name) {
@@ -288,12 +476,30 @@ fun CharacterInventoryScreen(navController: NavController) {
                                         }
                                     },
                                     trailingContent = {
-                                        Text(
-                                            "x${numberFmt.format(item.entry.quantity)}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.secondary,
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                "x${numberFmt.format(item.entry.quantity)}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.secondary,
+                                            )
+                                            if (canEquip) {
+                                                FilledTonalButton(
+                                                    onClick = { itemToEquipSlot = item.entry },
+                                                    enabled = !state.isSubmitting,
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                                    modifier = Modifier.height(32.dp),
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(R.string.sub_inv_equip),
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                    )
+                                                }
+                                            }
+                                        }
                                     },
                                 )
                                 HorizontalDivider()
@@ -304,6 +510,186 @@ fun CharacterInventoryScreen(navController: NavController) {
             }
         }
     }
+
+    // Dialog 1: Pick a compatible battle slot for a chosen inventory item
+    itemToEquipSlot?.let { targetItem ->
+        val compatibleSlots = remember(state.battleSlots, targetItem.category) {
+            state.battleSlots.filter { it.acceptedCategory == targetItem.category && it.slotId > 0 }
+        }
+        val hasEmptySlot = remember(compatibleSlots) { compatibleSlots.any { !it.isOccupied } }
+        val itemTitle = HvDictionary.item(targetItem.name, language)
+
+        AlertDialog(
+            onDismissRequest = { itemToEquipSlot = null },
+            title = { Text(stringResource(R.string.sub_inv_pick_slot_title, itemTitle)) },
+            text = {
+                LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
+                    if (hasEmptySlot) {
+                        item(key = "auto_equip") {
+                            FilledTonalButton(
+                                onClick = {
+                                    viewModel.equipItem(slotId = 0, itemId = targetItem.itemId)
+                                    itemToEquipSlot = null
+                                },
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            ) {
+                                Text(stringResource(R.string.sub_inv_auto_equip_empty))
+                            }
+                        }
+                    }
+                    items(compatibleSlots, key = { it.slotId }) { slot ->
+                        val isSameItem = slot.isOccupied && slot.itemId == targetItem.itemId
+                        val currentName = if (slot.isOccupied) {
+                            HvDictionary.item(slot.itemName, language)
+                        } else {
+                            stringResource(R.string.sub_inv_slot_empty)
+                        }
+                        ListItem(
+                            modifier = Modifier.clickable {
+                                viewModel.equipItem(slotId = slot.slotId, itemId = targetItem.itemId)
+                                itemToEquipSlot = null
+                            },
+                            leadingContent = {
+                                Text(
+                                    slot.slotLabel,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            },
+                            headlineContent = {
+                                Text(
+                                    currentName,
+                                    color = if (slot.isOccupied) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            },
+                            trailingContent = {
+                                when {
+                                    isSameItem -> Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                    slot.isOccupied -> Text(
+                                        stringResource(R.string.sub_inv_replace),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.tertiary,
+                                    )
+                                    else -> Text(
+                                        stringResource(R.string.sub_inv_equip),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            },
+                        )
+                        HorizontalDivider()
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { itemToEquipSlot = null }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
+    }
+
+    // Dialog 2: Pick a compatible inventory item for a chosen battle slot
+    slotToEquipItem?.let { targetSlot ->
+        val compatibleItems = remember(state.items, targetSlot.acceptedCategory) {
+            state.items
+                .map { it.entry }
+                .filter { it.isEquippable && it.category == targetSlot.acceptedCategory && it.itemId.isNotBlank() }
+        }
+
+        AlertDialog(
+            onDismissRequest = { slotToEquipItem = null },
+            title = { Text(stringResource(R.string.sub_inv_pick_item_title, targetSlot.slotLabel)) },
+            text = {
+                if (compatibleItems.isEmpty()) {
+                    Text(
+                        stringResource(R.string.sub_inv_no_compatible_items),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
+                        items(compatibleItems, key = { it.itemId }) { item ->
+                            val translated = HvDictionary.item(item.name, language)
+                            val isCurrent = targetSlot.isOccupied && targetSlot.itemId == item.itemId
+                            ListItem(
+                                modifier = Modifier.clickable {
+                                    viewModel.equipItem(slotId = targetSlot.slotId, itemId = item.itemId)
+                                    slotToEquipItem = null
+                                },
+                                headlineContent = { Text(translated) },
+                                supportingContent = if (translated != item.name) {
+                                    {
+                                        Text(
+                                            item.name,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                } else null,
+                                trailingContent = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            "x${numberFmt.format(item.quantity)}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.secondary,
+                                        )
+                                        if (isCurrent) {
+                                            Icon(
+                                                Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                },
+                            )
+                            HorizontalDivider()
+                        }
+                    }
+                }
+            },
+            dismissButton = if (targetSlot.isOccupied) {
+                {
+                    TextButton(
+                        onClick = {
+                            viewModel.unequipSlot(targetSlot.slotId)
+                            slotToEquipItem = null
+                        },
+                    ) {
+                        Text(
+                            stringResource(R.string.sub_inv_unequip),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            } else null,
+            confirmButton = {
+                TextButton(onClick = { slotToEquipItem = null }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
+    }
+}
+
+private fun slotGroupLabelRes(category: InventoryCategory): Int = when (category) {
+    InventoryCategory.SCROLLS -> R.string.sub_inv_slot_group_scrolls
+    InventoryCategory.INFUSIONS -> R.string.sub_inv_slot_group_infusions
+    else -> R.string.sub_inv_slot_group_restoratives
 }
 
 private fun categoryLabelRes(category: InventoryCategory): Int = when (category) {

@@ -98,12 +98,6 @@ private val SP_COLOR = Color(0xFFF44336)
 private val OC_COLOR = Color(0xFFFFB300)
 private val ELITE_GOLD = Color(0xFFFFA000)
 
-private enum class BattleLogViewMode {
-    HIDDEN,
-    COMPACT,
-    EXPANDED,
-}
-
 /** 顶部玩家状态条：斗气小黄点 + HP/MP/SP 数值 + 进度条 + 实时速率 + 刷新/退出测试按钮。 */
 @Composable
 private fun PlayerStatusBar(
@@ -429,7 +423,7 @@ fun BattleScreen(
     var selectedAction by remember { mutableStateOf<String?>(null) }
     var showSkillPanel by remember { mutableStateOf(false) }
     var showItemPanel by remember { mutableStateOf(false) }
-    var logMode by rememberSaveable { mutableStateOf(BattleLogViewMode.COMPACT) }
+    val logHeightFraction by viewModel.battleLogHeightFraction.collectAsStateWithLifecycle()
 
     BackHandler(enabled = !isDebugTest) { /* 真实战斗中不可退出 */ }
 
@@ -490,8 +484,8 @@ fun BattleScreen(
                     BattleLayout(
                         page = page,
                         log = uiState.log,
-                        logMode = logMode,
-                        onLogModeChange = { logMode = it },
+                        logHeightFraction = logHeightFraction,
+                        onLogHeightFractionChange = { viewModel.setBattleLogHeightFraction(it) },
                         buffDisplay = buffDisplay,
                         selectedAction = selectedAction,
                         selectedSkill = selectedSkill,
@@ -735,8 +729,8 @@ fun BattleScreen(
 private fun BattleLayout(
     page: BattlePage,
     log: List<BattleLogEntry>,
-    logMode: BattleLogViewMode,
-    onLogModeChange: (BattleLogViewMode) -> Unit,
+    logHeightFraction: Float,
+    onLogHeightFractionChange: (Float) -> Unit,
     buffDisplay: String,
     selectedAction: String?,
     selectedSkill: QuickSkill?,
@@ -749,7 +743,13 @@ private fun BattleLayout(
     val aiming = selectedSkill != null || selectedAction == "attack"
 
     Column(modifier.fillMaxSize()) {
-        if (logMode != BattleLogViewMode.EXPANDED) {
+        BattleLogHost(
+            log = log,
+            heightFraction = logHeightFraction,
+            onHeightFractionChange = onLogHeightFractionChange,
+            layoutStyle = BattleLogLayoutStyle.BOTTOM_DRAWER,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) { bottomOverlayPadding ->
             EnemiesSection(
                 page = page,
                 buffDisplay = buffDisplay,
@@ -757,39 +757,9 @@ private fun BattleLayout(
                 showFriendlySelfAction = selectedSkill?.isFriendly == true,
                 onCastFriendlySelf = onCastFriendlySelf,
                 onEnemyClick = onEnemyClick,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxSize().padding(bottom = bottomOverlayPadding),
             )
-        } else {
-            // 展开日志时保留极简敌人计数条，方便随时切回战斗视野
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.battle_enemies_header, page.enemies.size),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                TextButton(
-                    onClick = { onLogModeChange(BattleLogViewMode.COMPACT) },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                ) {
-                    Text(stringResource(R.string.battle_log_compact), style = MaterialTheme.typography.labelSmall)
-                }
-            }
         }
-
-        BattleLogSection(
-            log = log,
-            logMode = logMode,
-            onLogModeChange = onLogModeChange,
-            modifier = when (logMode) {
-                BattleLogViewMode.HIDDEN -> Modifier.fillMaxWidth()
-                BattleLogViewMode.COMPACT -> Modifier.fillMaxWidth().height(124.dp)
-                BattleLogViewMode.EXPANDED -> Modifier.fillMaxWidth().weight(1f)
-            },
-        )
 
         HorizontalDivider()
 
@@ -1047,114 +1017,6 @@ private fun EnemyBar(value: Int, color: Color) {
 // ─────────────────────────────────────────────────────────────────────────────
 // 战斗日志（可隐藏 / 精简 / 展开 + 彩色动作 Emoji）
 // ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun BattleLogSection(
-    log: List<BattleLogEntry>,
-    logMode: BattleLogViewMode,
-    onLogModeChange: (BattleLogViewMode) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-
-    Surface(
-        modifier = modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "📜 ${stringResource(R.string.battle_log_title)} (${log.size})",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    LogModePill(
-                        label = stringResource(R.string.battle_log_hide),
-                        selected = logMode == BattleLogViewMode.HIDDEN,
-                        onClick = { onLogModeChange(BattleLogViewMode.HIDDEN) },
-                    )
-                    LogModePill(
-                        label = stringResource(R.string.battle_log_compact),
-                        selected = logMode == BattleLogViewMode.COMPACT,
-                        onClick = { onLogModeChange(BattleLogViewMode.COMPACT) },
-                    )
-                    LogModePill(
-                        label = stringResource(R.string.battle_log_expand),
-                        selected = logMode == BattleLogViewMode.EXPANDED,
-                        onClick = { onLogModeChange(BattleLogViewMode.EXPANDED) },
-                    )
-                }
-            }
-
-            if (logMode != BattleLogViewMode.HIDDEN) {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 3.dp), thickness = 0.5.dp)
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    reverseLayout = true,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    items(log.asReversed()) { entry ->
-                        val text = remember(entry.raw, language) {
-                            BattleLogTranslator.displayText(entry.raw, language)
-                        }
-                        val styled = remember(entry.raw) {
-                            BattleLogStyler.style(entry.raw)
-                        }
-                        val accentColor = if (isDark) styled.accentColorDark else styled.accentColorLight
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Text(
-                                text = styled.emoji,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                            Text(
-                                text = text,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = if (styled.isBold) FontWeight.SemiBold else FontWeight.Normal,
-                                color = accentColor,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LogModePill(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-        border = if (selected) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.clickable(onClick = onClick),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-        )
-    }
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 快捷技能（最多 16 槽：紧凑两行等宽网格，适合快节奏单指点按）

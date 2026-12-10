@@ -22,6 +22,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
+import com.hentaiverse.app.core.hv.i18n.EquipAffixDisplayMode
+import com.hentaiverse.app.core.notification.HvNotificationManager
+import com.hentaiverse.app.core.ui.components.LocalEquipAffixDisplayMode
 import com.hentaiverse.app.core.ui.localizedContext
 import com.hentaiverse.app.core.ui.theme.AppThemeStyle
 import com.hentaiverse.app.core.ui.theme.HentaiverseTheme
@@ -40,6 +43,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var dawnHomeSessionId: String
     private val pendingEquipDeepLink = MutableStateFlow<Pair<Long, String>?>(null)
+    private val pendingEnterEncounter = MutableStateFlow(false)
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -49,6 +53,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         dawnHomeSessionId = savedInstanceState?.getString(DawnHomeSessionKey) ?: UUID.randomUUID().toString()
         parseEquipDeepLink(intent)?.let { pendingEquipDeepLink.value = it }
+        consumeEncounterIntent(intent)
         enableEdgeToEdge()
         requestNotificationPermissionIfNeeded()
 
@@ -56,6 +61,7 @@ class MainActivity : ComponentActivity() {
             val prefs by preferencesRepository.prefs.collectAsStateWithLifecycle(initialValue = null)
             val currentPrefs = prefs ?: return@setContent
             val deepLink by pendingEquipDeepLink.collectAsStateWithLifecycle()
+            val enterEncounter by pendingEnterEncounter.collectAsStateWithLifecycle()
 
             // 实时响应「全屏显示」设置：隐藏或显示安卓顶部状态栏与底部导航栏
             LaunchedEffect(currentPrefs.fullscreenMode) {
@@ -77,10 +83,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val darkTheme = when (currentPrefs.themeMode) {
-                "light" -> false
-                "dark"  -> true
-                else    -> isSystemInDarkTheme()
+            val isIsekai = currentPrefs.isekaiMode
+            val darkTheme = when {
+                isIsekai -> true
+                currentPrefs.themeMode == "light" -> false
+                currentPrefs.themeMode == "dark"  -> true
+                else -> isSystemInDarkTheme()
             }
 
             // 仅替换资源和配置，保留 Activity、导航栈及当前界面状态。
@@ -88,15 +96,18 @@ class MainActivity : ComponentActivity() {
                 LocalConfiguration provides localized.resources.configuration,
                 LocalContext provides localized,
                 LocalDawnHomeSession provides dawnHomeSessionId,
+                LocalEquipAffixDisplayMode provides EquipAffixDisplayMode.fromPref(currentPrefs.equipAffixDisplay),
             ) {
                 HentaiverseTheme(
-                    themeStyle = AppThemeStyle.MATERIAL,
+                    themeStyle = if (isIsekai) AppThemeStyle.ISEKAI_STARRY else AppThemeStyle.MATERIAL,
                     darkTheme = darkTheme,
-                    dynamicColor = currentPrefs.dynamicColor,
+                    dynamicColor = if (isIsekai) false else currentPrefs.dynamicColor,
                 ) {
                     HentaiverseNavHost(
                         pendingEquipDeepLink = deepLink,
                         onConsumeEquipDeepLink = { pendingEquipDeepLink.value = null },
+                        pendingEnterEncounter = enterEncounter,
+                        onConsumeEnterEncounter = { pendingEnterEncounter.value = false },
                     )
                 }
             }
@@ -107,6 +118,14 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         parseEquipDeepLink(intent)?.let { pendingEquipDeepLink.value = it }
+        consumeEncounterIntent(intent)
+    }
+
+    private fun consumeEncounterIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(HvNotificationManager.EXTRA_ENTER_ENCOUNTER, false) == true) {
+            intent.removeExtra(HvNotificationManager.EXTRA_ENTER_ENCOUNTER)
+            pendingEnterEncounter.value = true
+        }
     }
 
     private fun parseEquipDeepLink(intent: Intent?): Pair<Long, String>? {

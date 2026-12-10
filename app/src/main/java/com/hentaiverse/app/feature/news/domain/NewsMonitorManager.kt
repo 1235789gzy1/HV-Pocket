@@ -31,8 +31,18 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/**
+ * 若本地已缓存有效的随机遭遇战 key，在非强制模式下跳过 news.php 刷新，
+ * 避免向 E-Hentai 重新请求覆盖掉手里尚未消耗的旧 key（打完本场后可立即拉取新 key 实现连打两场）。
+ */
+internal fun shouldSkipNewsRefresh(
+    state: NewsMonitorState,
+    force: Boolean = false,
+): Boolean = !force && state.currentEncounter?.status == EncounterStatus.ACTIVE
 
 sealed interface EncounterEnterResult {
     data class EnteredBattle(val finalUrl: String, val html: String) : EncounterEnterResult
@@ -58,6 +68,7 @@ class NewsMonitorManager @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val isCheckingFlow = MutableStateFlow(false)
+    private val pendingPostEncounterRefresh = AtomicBoolean(false)
     private var foregroundLoopStarted = false
 
     val state: StateFlow<NewsMonitorState> = combine(
@@ -110,7 +121,12 @@ class NewsMonitorManager @Inject constructor(
         )
     }
 
-    suspend fun checkNewsNow(): Boolean {
+    suspend fun checkNewsNow(force: Boolean = false): Boolean {
+        val currentBefore = repository.state.first()
+        if (shouldSkipNewsRefresh(currentBefore, force)) {
+            Timber.d("Skipping news.php refresh: active encounter cached (${currentBefore.currentEncounter?.encounterKey})")
+            return false
+        }
         if (!isCheckingFlow.compareAndSet(expect = false, update = true)) return false
         val now = System.currentTimeMillis()
         return try {
@@ -207,6 +223,8 @@ class NewsMonitorManager @Inject constructor(
         }
 
         return if (parser.isEnteredBattle(result.body, result.finalUrl)) {
+            // 标记本场为遭遇战，战斗结束后立即自动拉取新的遭遇战 key（实现连打两场）
+            pendingPostEncounterRefresh.set(true)
             EncounterEnterResult.EnteredBattle(result.finalUrl, result.body)
         } else {
             val reason = "battle_not_entered"
@@ -234,5 +252,18 @@ class NewsMonitorManager @Inject constructor(
     /** 清除当前遭遇战提醒（点击进入后调用，无论成功失败）。 */
     suspend fun clearCurrentEncounter() {
         repository.clearEncounterManually()
+    }
+
+    /**
+     * 遭遇战战斗结束时调用：若本场由缓存 key 进入，则立即强制刷新一次 news.php 获取新 key，
+     * 使玩家在打完一场后可立刻连打下一场。
+     */
+    fun onBattleFinished() {
+        if (pendingPostEncounterRefresh.compareAndSet(true, false)) {
+            scope.launch {
+                Timber.i("Encounter battle finished; immediately checking news.php for next encounter key")
+                checkNewsNow(force = true)
+            }
+        }
     }
 }

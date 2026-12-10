@@ -141,40 +141,46 @@ class BattleParserTest {
         val html = """
             <html><body>
               <div id="riddlemaster">
-                <div id="riddleimage"><img src="/riddlemaster.php?v=abc123" /></div>
-                <form id="riddleform" method="post" action="https://hentaiverse.org/">
-                  <input type="hidden" name="riddlemaster" value="token_xyz" />
-                  <div id="riddler1">
-                    <input type="checkbox" id="r_a" name="riddleanswer[]" value="A" />
-                    <label for="r_a">Twilight Sparkle</label>
-                    <input type="checkbox" id="r_b" name="riddleanswer[]" value="B" />
-                    <label for="r_b">Rainbow Dash</label>
-                    <label><input type="checkbox" name="riddleanswer[]" value="C" /> Pinkie Pie</label>
-                    <label><input type="checkbox" name="riddleanswer[]" value="D" /> Rarity</label>
-                    <label><input type="checkbox" name="riddleanswer[]" value="E" /> Fluttershy</label>
-                  </div>
-                  <button id="riddlesubmit" type="submit" name="riddlesubmit" value="Submit">Submit</button>
-                </form>
+                <div id="riddleimage"><img src="/riddlemaster" /></div>
+                <div id="riddlemid">
+                  <form id="riddleform" name="riddleform" action="https://alt.hentaiverse.org/?s=Battle&amp;ss=ar" method="post">
+                    <div id="riddler1">
+                      <div><label class="lc"><input type="checkbox" name="riddleanswer[]" value="ts" onchange="check_submit_button()"><span></span> Twilight Sparkle</label></div>
+                      <div><label class="lc"><input type="checkbox" name="riddleanswer[]" value="ra" onchange="check_submit_button()"><span></span> Rarity</label></div>
+                      <div><label class="lc"><input type="checkbox" name="riddleanswer[]" value="fs" onchange="check_submit_button()"><span></span> Fluttershy</label></div>
+                      <div><label class="lc"><input type="checkbox" name="riddleanswer[]" value="rd" onchange="check_submit_button()"><span></span> Rainbow Dash</label></div>
+                      <div><label class="lc"><input type="checkbox" name="riddleanswer[]" value="pp" onchange="check_submit_button()"><span></span> Pinkie Pie</label></div>
+                      <div><label class="lc"><input type="checkbox" name="riddleanswer[]" value="aj" onchange="check_submit_button()"><span></span> Applejack</label></div>
+                    </div>
+                    <div id="riddler2">
+                      <div><input type="submit" id="riddlesubmit" name="riddlesubmit" value="Submit Answer"></div>
+                    </div>
+                  </form>
+                </div>
               </div>
+              <script type="text/javascript">
+                var end_time = 1795258970;
+                var time_skew = 1795258940 - Math.floor(Date.now() / 1000);
+              </script>
             </body></html>
         """.trimIndent()
 
-        val page = parser.parse(html, "https://hentaiverse.org/")
+        val page = parser.parse(html, "https://alt.hentaiverse.org/?s=Battle&ss=ar")
         val riddle = page.riddle
         assertTrue(riddle != null)
-        assertEquals("https://hentaiverse.org/riddlemaster.php?v=abc123", riddle!!.imageUrl)
-        assertEquals("https://hentaiverse.org/", riddle.formAction)
+        assertEquals("https://alt.hentaiverse.org/riddlemaster", riddle!!.imageUrl)
+        assertEquals("https://alt.hentaiverse.org/?s=Battle&ss=ar", riddle.formAction)
         assertEquals("riddleanswer[]", riddle.answerFieldName)
-        assertEquals("token_xyz", riddle.hiddenInputs["riddlemaster"])
         assertEquals("riddlesubmit", riddle.submitName)
-        assertEquals("Submit", riddle.submitValue)
-        assertEquals(5, riddle.options.size)
-        assertEquals("A", riddle.options[0].value)
+        assertEquals("Submit Answer", riddle.submitValue)
+        assertEquals(30, riddle.remainingSeconds)
+        assertEquals(6, riddle.options.size)
+        assertEquals("ts", riddle.options[0].value)
         assertEquals("riddleanswer[]", riddle.options[0].fieldName)
         assertEquals("Twilight Sparkle", riddle.options[0].ponyNameEn)
-        assertEquals("B", riddle.options[1].value)
-        assertEquals("Rainbow Dash", riddle.options[1].ponyNameEn)
-        assertEquals("C", riddle.options[2].value)
-        assertEquals("Pinkie Pie", riddle.options[2].ponyNameEn)
+        assertEquals("rd", riddle.options[3].value)
+        assertEquals("Rainbow Dash", riddle.options[3].ponyNameEn)
+        assertEquals("aj", riddle.options[5].value)
+        assertEquals("Applejack", riddle.options[5].ponyNameEn)
     }
 }

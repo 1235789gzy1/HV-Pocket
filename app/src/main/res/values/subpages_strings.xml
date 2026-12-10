@@ -36,6 +36,19 @@
     <string name="sub_inv_cat_figurines">Figurines</string>
     <string name="sub_inv_cat_monster">Monster Items</string>
     <string name="sub_inv_cat_other">Other</string>
+    <string name="sub_inv_equip">Equip</string>
+    <string name="sub_inv_unequip">Unequip</string>
+    <string name="sub_inv_replace">Replace</string>
+    <string name="sub_inv_equipped_slots_badge">Equipped: %1$s</string>
+    <string name="sub_inv_pick_slot_title">Equip %1$s</string>
+    <string name="sub_inv_auto_equip_empty">Auto-equip to first empty slot</string>
+    <string name="sub_inv_pick_item_title">Slot %1$s — Choose Item</string>
+    <string name="sub_inv_no_compatible_items">No compatible items in inventory</string>
+    <string name="sub_inv_slot_group_restoratives">Restorative Slots (%1$d/%2$d)</string>
+    <string name="sub_inv_slot_group_scrolls">Scroll Slots (%1$d/%2$d)</string>
+    <string name="sub_inv_slot_group_infusions">Infusion Slots (%1$d/%2$d)</string>
+    <string name="sub_inv_slot_stock">Stock: x%1$s</string>
+    <string name="sub_inv_slot_tap_hint">Tap a slot to equip or swap an item</string>
 
     <!-- Character Abilities -->
     <string name="sub_ab_points_header">Ability Points: %1$s · Mastery Points: %2$s</string>
@@ -53,7 +66,21 @@
     <!-- Character Training -->
     <string name="sub_tr_active_title">Active Training</string>
     <string name="sub_tr_cancel_training">Cancel Training</string>
-    <string name="sub_tr_cancel_confirm">Cancel the currently active training? Spent credits are not refunded.</string>
+    <string name="sub_tr_cancel_confirm">Cancel currently active training \"%1$s\"?</string>
+    <string name="sub_tr_progress_pct">Progress: %1$s</string>
+    <string name="sub_tr_remaining_time">Remaining: %1$s</string>
+    <string name="sub_tr_plan_title">Training Plan</string>
+    <string name="sub_tr_plan_subtitle">Auto-continues queued trainings in background &amp; notifies on completion</string>
+    <string name="sub_tr_plan_empty">No planned trainings yet. Tap \"Plan\" on any skill below to train it continuously to a target level.</string>
+    <string name="sub_tr_plan_clear">Clear</string>
+    <string name="sub_tr_plan_remove">Remove from plan</string>
+    <string name="sub_tr_plan_btn">Plan</string>
+    <string name="sub_tr_plan_badge">Plan → Lv.%1$d</string>
+    <string name="sub_tr_plan_item_progress">Lv.%1$d → Target Lv.%2$d (%3$d left)</string>
+    <string name="sub_tr_plan_dialog_title">Plan Training: %1$s</string>
+    <string name="sub_tr_plan_dialog_desc">Current Lv.%1$d / Max Lv.%2$d. Enter the target level to train continuously:</string>
+    <string name="sub_tr_plan_target_label">Target Level</string>
+    <string name="sub_tr_plan_max_preset">Max (Lv.%1$d)</string>
     <string name="sub_tr_train_btn">Train</string>
     <string name="sub_tr_maxed">MAX</string>
     <string name="sub_tr_confirm_title">Start Training</string>
@@ -64,13 +91,30 @@
     <string name="sub_se_save">Save Settings</string>
     <string name="sub_se_saved">Settings saved.</string>
     <string name="sub_se_challenge_title">Challenge Level</string>
+    <string name="sub_se_challenge_desc">Increase difficulty for higher EXP per monster; enemies gain more HP and deal higher damage. Additional difficulties unlock as you level up.</string>
     <string name="sub_se_title_section">Display Title</string>
+    <string name="sub_se_title_desc">Choose which unlocked title is displayed below your level and on the forums. Titles also grant passive combat bonuses.</string>
     <string name="sub_se_eqsets_title">Equipment Sets</string>
+    <string name="sub_se_eqsets_desc">Enable separate slotted abilities, battle items, or skillbar/autocast assignments per equipment set for the current persona.</string>
     <string name="sub_se_vital_title">Vital Bar Style</string>
+    <string name="sub_se_vital_desc">Choose between the standard vital bar with charge pips or the utilitarian bar with numeric readouts (applies to web view).</string>
     <string name="sub_se_shrine_title">Shrine Trophy Upgrades</string>
-    <string name="sub_se_font_title">Font Engine</string>
-    <string name="sub_se_use_custom_font">Use Custom Font</string>
-    <string name="sub_se_quickbar_summary">Quickbar &amp; Autocast slots (%1$d fields) are preserved automatically on save.</string>
+    <string name="sub_se_shrine_desc">Override how Snowflake automatically upgrades lower-tier trophy offerings into higher-tier rolls as you level up.</string>
+    <string name="sub_se_quickbar_title">Quickbar Slots</string>
+    <string name="sub_se_quickbar_desc">Assign spells and skills to the 16 battle quickbar slots. Tap any slot to pick a skill.</string>
+    <string name="sub_se_quickbar_pick_title">Quickbar Slot %1$s</string>
+    <string name="sub_se_autocast_title">Auto-Cast Slots</string>
+    <string name="sub_se_autocast_desc" formatted="false">Choose spells automatically cast at the start of each battle. If MP drops below 10%, innate buffs dissipate and recast above 25% MP.</string>
+    <string name="sub_se_autocast_pick_title">%1$s</string>
+    <string name="sub_se_autosalvage_title">Auto-Sell / Auto-Salvage</string>
+    <string name="sub_se_autosalvage_desc">Automatically sell or salvage dropped equipment of the chosen quality and below. If both apply, the action with the lower quality threshold is taken.</string>
+    <string name="sub_se_autosalvage_sell">Auto-Sell</string>
+    <string name="sub_se_autosalvage_salvage">Auto-Salvage</string>
+    <string name="sub_se_autosalvage_batch_sell">Batch Sell</string>
+    <string name="sub_se_autosalvage_batch_salvage">Batch Salvage</string>
+    <string name="sub_se_autosalvage_expand">Show All %1$d Equipment Types</string>
+    <string name="sub_se_autosalvage_collapse">Collapse Equipment List</string>
+    <string name="sub_se_spell_search_hint">Search skill…</string>
 
     <!-- Bazaar Item Shop -->
     <string name="sub_shop_buy_tab">Store (Buy)</string>
@@ -105,15 +149,39 @@
     <string name="sub_shrine_owned">Owned: %1$d</string>
 
     <!-- Bazaar MoogleMail -->
-    <string name="sub_mm_to">To</string>
-    <string name="sub_mm_subject">Subject</string>
+    <string name="sub_mm_to">To (Required)*</string>
+    <string name="sub_mm_subject">Subject (Required)*</string>
+    <string name="sub_mm_subject_placeholder">Enter mail subject (required)</string>
+    <string name="sub_mm_subject_required_hint">Subject is required before sending</string>
     <string name="sub_mm_body">Message</string>
-    <string name="sub_mm_attach_credits">Attach Credits (optional)</string>
+    <string name="sub_mm_attach_credits">Attach Credits</string>
+    <string name="sub_mm_attach_hath">Attach Hath</string>
+    <string name="sub_mm_attach_item">Item</string>
+    <string name="sub_mm_attach_equip">Equip</string>
+    <string name="sub_mm_attach_section">Attachments (%1$d/10)</string>
+    <string name="sub_mm_attach_empty">No attachments yet. Add items, equipment, Credits, or Hath below.</string>
+    <string name="sub_mm_remove_all">Remove All</string>
+    <string name="sub_mm_cod_label">CoD (Credits on Delivery)</string>
+    <string name="sub_mm_cod_set">Set CoD</string>
+    <string name="sub_mm_cod_current">Current CoD: %1$s C</string>
+    <string name="sub_mm_cod_badge">CoD: %1$s C</string>
+    <string name="sub_mm_funds">Available: %1$s</string>
+    <string name="sub_mm_amount_label">Amount</string>
+    <string name="sub_mm_attach_confirm">Attach</string>
+    <string name="sub_mm_search_hint">Search…</string>
+    <string name="sub_mm_protected_equip_warn">This equipment is protected (🛡️). Are you sure you want to attach it?</string>
     <string name="sub_mm_send">Send Mail</string>
-    <string name="sub_mm_send_confirm">Send mail to \"%1$s\"?</string>
+    <string name="sub_mm_send_confirm">Send mail \"%2$s\" to \"%1$s\"?</string>
     <string name="sub_mm_back">Back to List</string>
     <string name="sub_mm_attachments">Attachments</string>
-    <string name="sub_mm_take_attachments">Take Attachments</string>
+    <string name="sub_mm_attachments_claimed">Claimed Attachments</string>
+    <string name="sub_mm_take_attachments">Take All Attachments</string>
+    <string name="sub_mm_take_cod_confirm">Taking attachments will deduct %1$s Credits for CoD. Continue?</string>
+    <string name="sub_mm_recall">Recall Mail</string>
+    <string name="sub_mm_return">Return Mail</string>
+    <string name="sub_mm_return_confirm">Return / recall this mail?</string>
+    <string name="sub_mm_reply">Reply</string>
+    <string name="sub_mm_loading_previews">Parsing attachments…</string>
     <string name="sub_mm_prev_page">Prev</string>
     <string name="sub_mm_next_page">Next</string>
     <string name="sub_mm_no_mail">No messages in this folder.</string>
@@ -160,4 +228,23 @@
     <string name="sub_lot_today">Today</string>
     <string name="sub_lot_weapon_tab">Weapon Lottery</string>
     <string name="sub_lot_armor_tab">Armor Lottery</string>
+    <string name="home_lottery_title">Current Lotteries</string>
+    <string name="home_lottery_weapon_badge">Weapon</string>
+    <string name="home_lottery_armor_badge">Armor</string>
+    <string name="home_lottery_tickets_brief">Held %1$s / %2$s</string>
+    <string name="sub_lot_countdown_open">Draw in %1$s (%2$s)</string>
+    <string name="sub_lot_countdown_closing">Sales closing · Draw in %1$s (%2$s)</string>
+    <string name="sub_lot_schedule_weapon">UTC 00:00</string>
+    <string name="sub_lot_schedule_armor">UTC 12:00</string>
+    <string name="sub_lot_golden_title">Golden Lottery Ticket</string>
+    <string name="sub_lot_golden_desc" formatted="false">Spend 1 Golden Lottery Ticket to add 100 tickets and double your effective ticket count at drawing time (capped at 10% of total sold tickets). Only obtainable as a lottery consolation prize.</string>
+    <string name="sub_lot_golden_use_btn">Use Golden Ticket</string>
+    <string name="sub_lot_golden_used_badge">Golden Ticket Used</string>
+    <string name="sub_lot_golden_confirm">Spend 1 Golden Lottery Ticket on this lottery period? This adds 100 tickets and doubles your effective tickets at draw time.</string>
+    <string name="sub_lot_equip_winner">Equip Winner: %1$s</string>
+    <string name="sub_lot_core_winner">Core Winner: %1$s</string>
+    <string name="sub_lot_winner_label">Winner: %1$s</string>
+    <string name="sub_lot_bet_tracked_hint">Bet recorded — result will be pushed after draw.</string>
+    <string name="notif_lottery_weapon_title">Weapon Lottery #%1$d Drawn</string>
+    <string name="notif_lottery_armor_title">Armor Lottery #%1$d Drawn</string>
 </resources>

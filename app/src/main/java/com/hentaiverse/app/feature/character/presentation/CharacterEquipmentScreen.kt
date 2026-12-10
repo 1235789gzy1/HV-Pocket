@@ -72,11 +72,15 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
 import com.hentaiverse.app.core.hv.HvDictionary
+import com.hentaiverse.app.core.ui.components.EquipFilterEmptyState
+import com.hentaiverse.app.core.ui.components.EquipmentFilterSortBar
 import com.hentaiverse.app.core.ui.components.EquipmentStyledName
 import com.hentaiverse.app.core.ui.components.HvSubTabRow
+import com.hentaiverse.app.core.ui.components.rememberFilteredEquipment
 import com.hentaiverse.app.navigation.Screen
 import com.hentaiverse.app.feature.character.data.CandidateEquipItem
 import com.hentaiverse.app.feature.character.data.CharacterStatSection
+import com.hentaiverse.app.feature.character.data.EquipFilterState
 import com.hentaiverse.app.feature.character.data.EquipSlotSelectionPage
 import com.hentaiverse.app.feature.character.data.EquipStatDisplayMode
 import com.hentaiverse.app.feature.character.data.EquipmentDetail
@@ -359,8 +363,7 @@ private fun EquipmentSlotCard(
                         rawName = slot.itemName,
                         quality = quality,
                         language = language,
-                        levelOrTier = slot.inlineDetail?.levelOrTier,
-                        tradeStatus = slot.inlineDetail?.tradeStatus,
+                        detail = slot.inlineDetail,
                         nameStyle = MaterialTheme.typography.bodyMedium,
                         maxLines = 2,
                         showEnglishSubtitle = isZh,
@@ -440,6 +443,16 @@ private fun SlotCandidatePickerDialog(
     onInspect: (CandidateEquipItem) -> Unit,
 ) {
     val slotTitle = HvDictionary.equipTerm(picker.slotName.ifBlank { "Slot ${picker.slotId}" }, language)
+    var filterState by remember(picker.slotId) { mutableStateOf(EquipFilterState()) }
+    val filteredResult = rememberFilteredEquipment(
+        items = picker.candidates,
+        filterState = filterState,
+        language = language,
+        nameSelector = { it.name },
+        qualitySelector = { it.quality },
+    )
+    val displayedCandidates = filteredResult.items
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.eqa_select_for_slot, slotTitle)) },
@@ -461,13 +474,24 @@ private fun SlotCandidatePickerDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 380.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        items(picker.candidates, key = { it.equipId }) { item ->
+                    EquipmentFilterSortBar(
+                        state = filterState,
+                        facets = filteredResult.facets,
+                        matchedCount = displayedCandidates.size,
+                        totalCount = filteredResult.totalCount,
+                        onStateChange = { filterState = it },
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    if (displayedCandidates.isEmpty()) {
+                        EquipFilterEmptyState(onReset = { filterState = filterState.reset() })
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 360.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            items(displayedCandidates, key = { it.equipId }) { item ->
                             val translated = HvDictionary.equipment(item.name, language)
                             val badges = buildString {
                                 if (item.isEquipped) append("🗡️")
@@ -499,8 +523,7 @@ private fun SlotCandidatePickerDialog(
                                             rawName = item.name,
                                             quality = item.quality,
                                             language = language,
-                                            levelOrTier = item.inlineDetail?.levelOrTier,
-                                            tradeStatus = item.inlineDetail?.tradeStatus,
+                                            detail = item.inlineDetail,
                                             nameStyle = MaterialTheme.typography.bodySmall,
                                             maxLines = 2,
                                             showEnglishSubtitle = isZh,
@@ -519,6 +542,7 @@ private fun SlotCandidatePickerDialog(
                                 }
                             }
                         }
+                    }
                     }
                 }
             }

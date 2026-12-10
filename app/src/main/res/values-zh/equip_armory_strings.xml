@@ -80,4 +80,67 @@
     <string name="eqa_excellence_title">优秀度评分</string>
     <string name="eqa_excellence_stats_count">基于 %1$d 项基础 Roll 综合计算</string>
     <string name="eqa_origin_owner_title">来源与归属</string>
+
+    <!-- 装备筛选与排序 -->
+    <string name="eqa_filter_sort">排序</string>
+    <string name="eqa_filter_sort_default">默认顺序</string>
+    <string name="eqa_filter_sort_quality_desc">品质 高→低</string>
+    <string name="eqa_filter_sort_quality_asc">品质 低→高</string>
+    <string name="eqa_filter_sort_prefix">按前缀</string>
+    <string name="eqa_filter_sort_suffix">按后缀</string>
+    <string name="eqa_filter_quality">品质</string>
+    <string name="eqa_filter_prefix">前缀</string>
+    <string name="eqa_filter_suffix">后缀</string>
+    <string name="eqa_filter_no_prefix">无前缀</string>
+    <string name="eqa_filter_no_suffix">无后缀</string>
+    <string name="eqa_filter_reset">重置</string>
+    <string name="eqa_filter_clear">清空</string>
+    <string name="eqa_filter_done">确定</string>
+    <string name="eqa_filter_search_affix">搜索词缀…</string>
+    <string name="eqa_filter_empty">当前筛选条件下无匹配装备。</string>
+    <string name="eqa_filter_count_badge">%1$d / %2$d</string>
+
+    <!-- 灵魂绑定与强化改造对齐 -->
+    <string name="eqa_armory_soul_fragment_stock">灵魂碎片库存：%1$s</string>
+    <string name="eqa_armory_submit_soulbind">灵魂绑定所选装备</string>
+    <string name="eqa_armory_submit_repair">修理所选装备</string>
+    <string name="eqa_armory_submit_sell">出售所选装备</string>
+    <string name="eqa_armory_submit_salvage">分解所选装备</string>
+    <string name="eqa_armory_submit_purchase">购买所选装备</string>
+    <string name="eqa_modify_mat_stock">库存 %1$s</string>
+    <string name="eqa_modify_repair_btn">修理当前装备</string>
+    <string name="eqa_modify_itemworld_btn">挑战道具界</string>
+    <string name="eqa_modify_itemworld_info">第 %1$d 层 · %2$d 回合 · 怪物 Lv.%3$d · 世界种子 %4$d/%5$d</string>
+    <string name="eqa_modify_charm_edit_title">护符槽位 %1$d</string>
+    <string name="eqa_modify_charm_cp_usage">护符点数：%1$d / %2$d CP</string>
+    <string name="eqa_modify_charm_select_charm">选择护符</string>
+    <string name="eqa_modify_charm_select_pouch">选择护符袋</string>
+    <string name="eqa_modify_charm_apply">确认安装 / 更换</string>
+    <string name="eqa_modify_charm_tap_hint">点击任意护符槽可安装、更换或卸下护符</string>
+    <string name="eqa_modify_pouch_damaged">护符袋已损毁</string>
+    <string name="eqa_modify_stat_fuse_btn">属性融合 (Stat Fusion)</string>
+    <string name="eqa_modify_stat_fuse_title">属性融合 — 选择祭品装备</string>
+    <string name="eqa_modify_stat_fuse_hint">选择一件同类型装备作为祭品永久献祭，以提升目标装备的基础属性 Roll 值。</string>
+    <string name="eqa_modify_stat_fuse_confirm_title">高危确认：永久献祭</string>
+    <string name="eqa_modify_stat_fuse_confirm_body">确定永久献祭「%1$s」用于属性融合吗？该装备将被永久销毁且无法恢复！</string>
+    <string name="eqa_modify_stat_fuse_empty">当前没有可用于属性融合的同类型祭品装备。</string>
+    <string name="eqa_stat_fuse_back">返回强化改造</string>
+    <string name="eqa_stat_fuse_target_rolls">目标基础属性 Roll（%1$d/%2$d 已满 200）</string>
+    <string name="eqa_stat_fuse_auto_title">自动搭配（最优融合顺序）</string>
+    <string name="eqa_stat_fuse_auto_hint">自动搜索同类型装备的最优献祭顺序：优先用低阶/低分装备垫刀，再用高分装备冲满，并尽量减少无双消耗。</string>
+    <string name="eqa_stat_fuse_opt_include_protected">包含已保护 (🛡️)</string>
+    <string name="eqa_stat_fuse_opt_min_peerless">尽量少用无双</string>
+    <string name="eqa_stat_fuse_auto_run">计算最优搭配方案</string>
+    <string name="eqa_stat_fuse_auto_computing">正在搜索最优顺序…</string>
+    <string name="eqa_stat_fuse_plan_summary">共 %1$d 步 · 总增益 +%2$d 点 · 消耗无双 %3$d 件</string>
+    <string name="eqa_stat_fuse_plan_credits">预计总花费：%1$s C</string>
+    <string name="eqa_stat_fuse_plan_maxed">预计达成全 200 满属性</string>
+    <string name="eqa_stat_fuse_plan_empty">当前条件下没有可用的融合方案（可尝试开启“包含已保护”）。</string>
+    <string name="eqa_stat_fuse_step_label">第 %1$d 步</string>
+    <string name="eqa_stat_fuse_gain_badge">+%1$d 点</string>
+    <string name="eqa_stat_fuse_execute_next">执行第 1 步</string>
+    <string name="eqa_stat_fuse_protected_blocked">该装备已受保护，请先在“整理”中解除保护再献祭</string>
+    <string name="eqa_stat_fuse_all_donors">全部同类型祭品（%1$d）</string>
+    <string name="eqa_stat_fuse_preview_gain">预计增益：+%1$d 点</string>
+    <string name="eqa_stat_fuse_sacrifice_btn">献祭此装备</string>
 </resources>

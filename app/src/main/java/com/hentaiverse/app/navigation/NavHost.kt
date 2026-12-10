@@ -87,8 +87,11 @@ private val HIDE_BOTTOM_BAR_ROUTES = setOf(
 fun HentaiverseNavHost(
     pendingEquipDeepLink: Pair<Long, String>? = null,
     onConsumeEquipDeepLink: () -> Unit = {},
+    pendingEnterEncounter: Boolean = false,
+    onConsumeEnterEncounter: () -> Unit = {},
 ) {
     val navController = rememberNavController()
+    val context = LocalContext.current
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
 
@@ -110,6 +113,24 @@ fun HentaiverseNavHost(
         }
     }
 
+    // 点击遭遇战通知：等待路由离开 Start/Login/Onboarding 后直接进入遭遇战
+    LaunchedEffect(pendingEnterEncounter, currentDestination?.route, inBattle) {
+        if (!pendingEnterEncounter) return@LaunchedEffect
+        val curRoute = currentDestination?.route ?: return@LaunchedEffect
+        if (curRoute == Screen.Start.route || curRoute == Screen.Login.route || curRoute == Screen.Onboarding.route) {
+            return@LaunchedEffect
+        }
+        onConsumeEnterEncounter()
+        if (inBattle) return@LaunchedEffect
+        mainViewModel.enterCachedEncounterFromNotification {
+            Toast.makeText(
+                context,
+                context.getString(R.string.encounter_enter_failed),
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
     // 外部装备分享链接唤醒：等待路由离开 Start 后直接跳转独立装备详情页
     LaunchedEffect(pendingEquipDeepLink, currentDestination?.route, inBattle) {
         val link = pendingEquipDeepLink ?: return@LaunchedEffect
@@ -124,6 +145,7 @@ fun HentaiverseNavHost(
     val showBottomBar = !inBattle && (currentDestination?.hierarchy?.none { dest ->
         dest.route in HIDE_BOTTOM_BAR_ROUTES
     } ?: false)
+    val currentRoute = currentDestination?.route
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -133,14 +155,19 @@ fun HentaiverseNavHost(
                     items = bottomNavItems,
                     currentDestination = currentDestination,
                     onItemClick = { item ->
-                        navController.navigate(item.screen.route) {
-                            // 始终以角色主页为根栈底：切大类目时不会堆叠历史，返回键逐级回到主页
-                            popUpTo(Screen.CharacterGraph.route) {
+                        val targetRoute = when (item.screen) {
+                            Screen.CharacterGraph -> Screen.CharacterStats.route
+                            Screen.BazaarGraph -> Screen.BazaarMonsterLab.route
+                            Screen.BattleGraph -> Screen.BattleArena.route
+                            Screen.SettingsGraph -> Screen.SettingsHome.route
+                            else -> item.screen.route
+                        }
+                        if (currentRoute == targetRoute) return@HentaiverseBottomBar
+                        navController.navigate(targetRoute) {
+                            popUpTo(Screen.CharacterStats.route) {
                                 inclusive = false
-                                saveState = true
                             }
                             launchSingleTop = true
-                            restoreState = true
                         }
                     }
                 )
@@ -271,46 +298,136 @@ fun HentaiverseNavHost(
                         }
                         CharacterStatsScreen(navController)
                     }
-                    composable(Screen.CharacterEquipment.route)  { CharacterEquipmentScreen(navController) }
-                    composable(Screen.CharacterAbilities.route)  { CharacterAbilitiesScreen(navController) }
-                    composable(Screen.CharacterTraining.route)   { CharacterTrainingScreen(navController) }
-                    composable(Screen.CharacterInventory.route)  { CharacterInventoryScreen(navController) }
-                    composable(Screen.CharacterSettings.route)   { CharacterSettingsScreen(navController) }
+                    composable(Screen.CharacterEquipment.route) {
+                        HierarchicalBackHandler(navController, Screen.CharacterStats.route)
+                        CharacterEquipmentScreen(navController)
+                    }
+                    composable(Screen.CharacterAbilities.route) {
+                        HierarchicalBackHandler(navController, Screen.CharacterStats.route)
+                        CharacterAbilitiesScreen(navController)
+                    }
+                    composable(Screen.CharacterTraining.route) {
+                        HierarchicalBackHandler(navController, Screen.CharacterStats.route)
+                        CharacterTrainingScreen(navController)
+                    }
+                    composable(Screen.CharacterInventory.route) {
+                        HierarchicalBackHandler(navController, Screen.CharacterStats.route)
+                        CharacterInventoryScreen(navController)
+                    }
+                    composable(Screen.CharacterSettings.route) {
+                        HierarchicalBackHandler(navController, Screen.CharacterStats.route)
+                        CharacterSettingsScreen(navController)
+                    }
                 }
 
                 // ── Tab 2: BAZAAR ────────────────────────────────────────────
                 navigation(startDestination = Screen.BazaarMonsterLab.route, route = Screen.BazaarGraph.route) {
-                    composable(Screen.BazaarMonsterLab.route)    { BazaarMonsterLabScreen(navController) }
-                    composable(Screen.BazaarItemShop.route)      { BazaarItemShopScreen(navController) }
-                    composable(Screen.BazaarShrine.route)        { BazaarShrineScreen(navController) }
-                    composable(Screen.BazaarMarket.route)        { BazaarMarketScreen(navController) }
-                    composable(Screen.BazaarArmory.route)        { BazaarArmoryScreen(navController) }
-                    composable(Screen.BazaarMoogleMail.route)    { BazaarMoogleMailScreen(navController) }
-                    composable(Screen.BazaarWeaponLottery.route) { BazaarWeaponLotteryScreen(navController) }
-                    composable(Screen.BazaarArmorLottery.route)  { BazaarArmorLotteryScreen(navController) }
+                    composable(Screen.BazaarMonsterLab.route) {
+                        HierarchicalBackHandler(navController, Screen.CharacterStats.route)
+                        BazaarMonsterLabScreen(navController)
+                    }
+                    composable(Screen.BazaarItemShop.route) {
+                        HierarchicalBackHandler(navController, Screen.BazaarMonsterLab.route)
+                        BazaarItemShopScreen(navController)
+                    }
+                    composable(Screen.BazaarShrine.route) {
+                        HierarchicalBackHandler(navController, Screen.BazaarMonsterLab.route)
+                        BazaarShrineScreen(navController)
+                    }
+                    composable(Screen.BazaarMarket.route) {
+                        HierarchicalBackHandler(navController, Screen.BazaarMonsterLab.route)
+                        BazaarMarketScreen(navController)
+                    }
+                    composable(Screen.BazaarArmory.route) {
+                        HierarchicalBackHandler(navController, Screen.BazaarMonsterLab.route)
+                        BazaarArmoryScreen(navController)
+                    }
+                    composable(Screen.BazaarMoogleMail.route) {
+                        HierarchicalBackHandler(navController, Screen.BazaarMonsterLab.route)
+                        BazaarMoogleMailScreen(navController)
+                    }
+                    composable(Screen.BazaarWeaponLottery.route) {
+                        HierarchicalBackHandler(navController, Screen.BazaarMonsterLab.route)
+                        BazaarWeaponLotteryScreen(navController)
+                    }
+                    composable(Screen.BazaarArmorLottery.route) {
+                        HierarchicalBackHandler(navController, Screen.BazaarMonsterLab.route)
+                        BazaarArmorLotteryScreen(navController)
+                    }
                 }
 
                 // ── Tab 3: BATTLE ────────────────────────────────────────────
                 navigation(startDestination = Screen.BattleArena.route, route = Screen.BattleGraph.route) {
-                    composable(Screen.BattleArena.route)       { BattleArenaScreen(navController) }
-                    composable(Screen.BattleRingOfBlood.route) { BattleRingOfBloodScreen(navController) }
-                    composable(Screen.BattleGrindFest.route)   { BattleGrindFestScreen(navController) }
-                    composable(Screen.BattleItemWorld.route)   { BattleItemWorldScreen(navController) }
+                    composable(Screen.BattleArena.route) {
+                        HierarchicalBackHandler(navController, Screen.CharacterStats.route)
+                        BattleArenaScreen(navController)
+                    }
+                    composable(Screen.BattleRingOfBlood.route) {
+                        HierarchicalBackHandler(navController, Screen.BattleArena.route)
+                        BattleRingOfBloodScreen(navController)
+                    }
+                    composable(Screen.BattleGrindFest.route) {
+                        HierarchicalBackHandler(navController, Screen.BattleArena.route)
+                        BattleGrindFestScreen(navController)
+                    }
+                    composable(Screen.BattleItemWorld.route) {
+                        HierarchicalBackHandler(navController, Screen.BattleArena.route)
+                        BattleItemWorldScreen(navController)
+                    }
                 }
 
                 // ── Tab 4: SETTINGS ──────────────────────────────────────────
                 navigation(startDestination = Screen.SettingsHome.route, route = Screen.SettingsGraph.route) {
-                    composable(Screen.SettingsHome.route)       { SettingsHomeScreen(navController) }
-                    composable(Screen.SettingsProxy.route)      { ProxySettingsScreen(navController) }
-                    composable(Screen.SettingsAppearance.route) { SettingsHomeScreen(navController) }
-                    composable(Screen.SettingsLanguage.route)   { SettingsHomeScreen(navController) }
-                    composable(Screen.SettingsAccount.route)    { AccountSettingsScreen(navController) }
-                    composable(Screen.SettingsAbout.route)      { AboutSettingsScreen(navController) }
-                    composable(Screen.SettingsDebugMenu.route)  { DebugMenuScreen(navController) }
+                    composable(Screen.SettingsHome.route) {
+                        HierarchicalBackHandler(navController, Screen.CharacterStats.route)
+                        SettingsHomeScreen(navController)
+                    }
+                    composable(Screen.SettingsProxy.route) {
+                        HierarchicalBackHandler(navController, Screen.SettingsHome.route)
+                        ProxySettingsScreen(navController)
+                    }
+                    composable(Screen.SettingsAppearance.route) {
+                        HierarchicalBackHandler(navController, Screen.SettingsHome.route)
+                        SettingsHomeScreen(navController)
+                    }
+                    composable(Screen.SettingsLanguage.route) {
+                        HierarchicalBackHandler(navController, Screen.SettingsHome.route)
+                        SettingsHomeScreen(navController)
+                    }
+                    composable(Screen.SettingsAccount.route) {
+                        HierarchicalBackHandler(navController, Screen.SettingsHome.route)
+                        AccountSettingsScreen(navController)
+                    }
+                    composable(Screen.SettingsAbout.route) {
+                        HierarchicalBackHandler(navController, Screen.SettingsHome.route)
+                        AboutSettingsScreen(navController)
+                    }
+                    composable(Screen.SettingsDebugMenu.route) {
+                        HierarchicalBackHandler(navController, Screen.SettingsHome.route)
+                        DebugMenuScreen(navController)
+                    }
                     composable(Screen.DebugBattleTest.route)    { BattleScreen(navController, isDebugTest = true) }
                     composable(Screen.DebugRiddleTest.route)    { DebugRiddleTestScreen(navController) }
                 }
             }
+        }
+    }
+}
+
+/**
+ * 置于各路由 composable 内部、页面组件之前：
+ *  - 优先级高于 NavHost 默认 popBackStack()，确保严格按「子页 → 大类目首页 → 角色主页」返回；
+ *  - 优先级低于页面内部自注册的 BackHandler（如军械库单件改造详情、邮局邮件正文），确保先退回页内列表。
+ */
+@Composable
+private fun HierarchicalBackHandler(
+    navController: androidx.navigation.NavController,
+    parentRoute: String,
+) {
+    BackHandler {
+        navController.navigate(parentRoute) {
+            popUpTo(Screen.CharacterStats.route) { inclusive = false }
+            launchSingleTop = true
         }
     }
 }

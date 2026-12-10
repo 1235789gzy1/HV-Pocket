@@ -37,6 +37,36 @@ val SHRINE_EQUIPMENT_QUALITIES: List<String> = listOf(
     "Crude",
 )
 
+val SHRINE_NOTABLE_QUALITIES: Set<String> = setOf(
+    "Peerless",
+    "Legendary",
+    "Magnificent",
+    "Exquisite",
+)
+
+val SHRINE_REWARD_ORDER: List<String> = listOf(
+    "Peerless Voucher",
+    "Energy Drink",
+    "2 Hath",
+    "1 Hath",
+    "3x Last Elixir",
+    "Last Elixir",
+    "Flower Vase",
+    "Bubble-Gum",
+    "Chaos Token",
+    "5000x Crystals",
+    "3000x Crystals",
+    "1000x Crystals",
+    "Primary Attributes Bonuses",
+    "3x High-Grade Materials",
+    "2x High-Grade Materials",
+    "1x High-Grade Materials",
+    "High-Grade Materials",
+    "Bindings",
+    "Charm Pouch",
+    "Charms",
+)
+
 val SHRINE_DEFAULT_HIDDEN_PATTERNS: Set<String> = setOf("Figurine")
 
 @Serializable
@@ -48,7 +78,45 @@ data class ShrineSessionRecord(
     val offeredCount: Int,
     val rewards: Map<String, Int> = emptyMap(),
     val equipmentByQuality: Map<String, Int> = emptyMap(),
+    val notableEquipments: List<String> = emptyList(),
 )
+
+/**
+ * 祭坛汇总统计条目（按献祭物品归类，汇总全部历史批次的献祭次数、品质分布、高价值装备与非装备奖励，对齐 HV Utils `_ss.log`）。
+ */
+data class ShrineItemSummary(
+    val itemName: String,
+    val totalOffered: Int,
+    val sessionCount: Int,
+    val equipmentByQuality: Map<String, Int> = emptyMap(),
+    val rewards: Map<String, Int> = emptyMap(),
+    val notableEquipments: List<String> = emptyList(),
+)
+
+fun aggregateShrineSummaries(sessions: List<ShrineSessionRecord>): List<ShrineItemSummary> {
+    if (sessions.isEmpty()) return emptyList()
+    return sessions.groupBy { it.itemName }
+        .map { (itemName, group) ->
+            val totalOffered = group.sumOf { it.offeredCount }
+            val eqMap = linkedMapOf<String, Int>()
+            val rwMap = linkedMapOf<String, Int>()
+            val notable = mutableListOf<String>()
+            group.forEach { s ->
+                s.equipmentByQuality.forEach { (q, c) -> eqMap[q] = (eqMap[q] ?: 0) + c }
+                s.rewards.forEach { (r, c) -> rwMap[r] = (rwMap[r] ?: 0) + c }
+                notable += s.notableEquipments
+            }
+            ShrineItemSummary(
+                itemName = itemName,
+                totalOffered = totalOffered,
+                sessionCount = group.size,
+                equipmentByQuality = eqMap,
+                rewards = rwMap,
+                notableEquipments = notable.take(40),
+            )
+        }
+        .sortedByDescending { it.totalOffered }
+}
 
 @Serializable
 data class ShrineHistoryState(
@@ -252,11 +320,14 @@ fun mergeOfferingIntoSessions(
     val latest = sessions.firstOrNull()
     val elapsed = if (latest != null) nowMillis - latest.lastUpdatedAtMillis else Long.MAX_VALUE
     val canMerge = !forceNewSession &&
-        latest != null &&
-        latest.itemName == itemName &&
+        latest?.itemName == itemName &&
         elapsed in 0L..SHRINE_SESSION_MERGE_WINDOW_MILLIS
 
-    if (canMerge && latest != null) {
+    val notableName = parsedReward.equipmentName?.takeIf {
+        parsedReward.equipmentQuality in SHRINE_NOTABLE_QUALITIES
+    }
+
+    if (latest != null && canMerge) {
         val updatedRewards = latest.rewards.toMutableMap()
         parsedReward.rewards.forEach { r ->
             updatedRewards[r] = (updatedRewards[r] ?: 0) + 1
@@ -265,11 +336,17 @@ fun mergeOfferingIntoSessions(
         parsedReward.equipmentQuality?.let { q ->
             updatedEquip[q] = (updatedEquip[q] ?: 0) + 1
         }
+        val updatedNotable = if (notableName != null) {
+            (listOf(notableName) + latest.notableEquipments).take(50)
+        } else {
+            latest.notableEquipments
+        }
         val updated = latest.copy(
             lastUpdatedAtMillis = nowMillis,
             offeredCount = latest.offeredCount + 1,
             rewards = updatedRewards,
             equipmentByQuality = updatedEquip,
+            notableEquipments = updatedNotable,
         )
         return listOf(updated) + sessions.drop(1)
     }
@@ -290,6 +367,7 @@ fun mergeOfferingIntoSessions(
         offeredCount = 1,
         rewards = initialRewards,
         equipmentByQuality = initialEquip,
+        notableEquipments = listOfNotNull(notableName),
     )
     return (listOf(created) + sessions).take(SHRINE_MAX_SESSIONS)
 }

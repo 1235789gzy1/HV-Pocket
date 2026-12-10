@@ -1,6 +1,7 @@
 package com.hentaiverse.app.feature.character.presentation
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -22,10 +23,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -173,6 +178,7 @@ fun CharacterAbilitiesScreen(navController: NavController) {
                                     title = stringResource(R.string.sub_ab_slot_row_major, used, open),
                                     accent = SLOT_RED,
                                     slots = majorSlots,
+                                    spriteSheets = state.spriteSheets,
                                     language = language,
                                     enabled = !state.isSubmitting,
                                     onSlotClick = { s ->
@@ -187,6 +193,7 @@ fun CharacterAbilitiesScreen(navController: NavController) {
                                     title = stringResource(R.string.sub_ab_slot_row_supportive, used, open),
                                     accent = SLOT_GREEN,
                                     slots = supportiveSlots,
+                                    spriteSheets = state.spriteSheets,
                                     language = language,
                                     enabled = !state.isSubmitting,
                                     onSlotClick = { s ->
@@ -199,6 +206,7 @@ fun CharacterAbilitiesScreen(navController: NavController) {
                                     title = stringResource(R.string.sub_ab_slot_row_special),
                                     accent = SLOT_BLUE,
                                     slots = specialSlots,
+                                    spriteSheets = state.spriteSheets,
                                     language = language,
                                     enabled = !state.isSubmitting,
                                     onSlotClick = { s ->
@@ -293,6 +301,7 @@ fun CharacterAbilitiesScreen(navController: NavController) {
                         }
                         AbilityItemCard(
                             ab = ab,
+                            spriteSheet = state.spriteSheets[ab.iconSheetUrl],
                             language = language,
                             isZh = isZh,
                             hasFreeMatchingSlot = matchingEmptySlots.isNotEmpty(),
@@ -467,11 +476,49 @@ fun CharacterAbilitiesScreen(navController: NavController) {
     }
 }
 
+/**
+ * 裁剪并绘制 HV 原版技能雪碧图中的 34×34 单个图标。
+ */
+@Composable
+private fun AbilitySpriteIcon(
+    sheet: ImageBitmap?,
+    offsetX: Int,
+    size: Dp,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = accent.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.7f)),
+        modifier = modifier.size(size),
+    ) {
+        if (sheet != null && sheet.width > 0 && sheet.height > 0) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(1.5.dp)
+                    .clip(RoundedCornerShape(4.dp)),
+            ) {
+                val tileSize = minOf(34, sheet.height, sheet.width)
+                val safeX = offsetX.coerceIn(0, (sheet.width - tileSize).coerceAtLeast(0))
+                drawImage(
+                    image = sheet,
+                    srcOffset = IntOffset(safeX, 0),
+                    srcSize = IntSize(tileSize, tileSize),
+                    dstSize = IntSize(this.size.width.toInt().coerceAtLeast(1), this.size.height.toInt().coerceAtLeast(1)),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun SlotBarRow(
     title: String,
     accent: Color,
     slots: List<AbilitySlotEntry>,
+    spriteSheets: Map<String, ImageBitmap>,
     language: String,
     enabled: Boolean,
     onSlotClick: (AbilitySlotEntry) -> Unit,
@@ -506,9 +553,9 @@ private fun SlotBarRow(
                     },
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         when {
                             slot.isLocked -> {
@@ -524,6 +571,14 @@ private fun SlotBarRow(
                                 )
                             }
                             else -> {
+                                if (slot.iconSheetUrl.isNotBlank()) {
+                                    AbilitySpriteIcon(
+                                        sheet = spriteSheets[slot.iconSheetUrl],
+                                        offsetX = slot.iconOffsetX,
+                                        size = 24.dp,
+                                        accent = chipAccent,
+                                    )
+                                }
                                 Text(
                                     text = AbilityDictZh.displayName(slot.name, language),
                                     style = MaterialTheme.typography.labelSmall,
@@ -545,6 +600,7 @@ private fun SlotBarRow(
 @Composable
 private fun AbilityItemCard(
     ab: AbilityEntry,
+    spriteSheet: ImageBitmap?,
     language: String,
     isZh: Boolean,
     hasFreeMatchingSlot: Boolean,
@@ -578,14 +634,23 @@ private fun AbilityItemCard(
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(width = 4.dp, height = 28.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(accent),
-                    )
+                    if (ab.iconSheetUrl.isNotBlank()) {
+                        AbilitySpriteIcon(
+                            sheet = spriteSheet,
+                            offsetX = ab.iconOffsetX,
+                            size = 38.dp,
+                            accent = accent,
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 4.dp, height = 28.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(accent),
+                        )
+                    }
                     Column {
                         Text(
                             text = displayName,

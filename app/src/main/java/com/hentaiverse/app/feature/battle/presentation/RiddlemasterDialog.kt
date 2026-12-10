@@ -48,11 +48,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -111,6 +114,55 @@ object PonyCatalog {
 }
 
 /**
+ * 实时倒计时角标（默认 30 秒，≤10 秒切为红色警示，供战斗弹窗、测试页与全屏看图共用）。
+ */
+@Composable
+private fun RiddleCountdownBadge(
+    remainingSec: Int,
+    modifier: Modifier = Modifier,
+) {
+    if (remainingSec < 0) return
+    val urgent = remainingSec <= 10
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = if (urgent) {
+            MaterialTheme.colorScheme.errorContainer
+        } else {
+            MaterialTheme.colorScheme.secondaryContainer
+        },
+        modifier = modifier,
+    ) {
+        Text(
+            text = "${remainingSec}s",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (urgent) {
+                MaterialTheme.colorScheme.onErrorContainer
+            } else {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            },
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+        )
+    }
+}
+
+@Composable
+private fun rememberRiddleCountdown(riddle: BattleRiddleData?): Int {
+    val initial = riddle?.remainingSeconds ?: -1
+    var remainingSec by remember(riddle) { mutableIntStateOf(initial) }
+    LaunchedEffect(riddle) {
+        var cur = riddle?.remainingSeconds ?: return@LaunchedEffect
+        remainingSec = cur
+        while (cur > 0) {
+            delay(1_000L)
+            cur -= 1
+            remainingSec = cur
+        }
+    }
+    return remainingSec
+}
+
+/**
  * 战斗中触发小马验证（Riddlemaster）时弹出的完整交互界面。
  * 严格由玩家本人观察验证图与参考图后手动勾选并提交答案。
  */
@@ -133,12 +185,17 @@ fun RiddlemasterDialog(
             decorFitsSystemWindows = false,
         ),
     ) {
+        val remainingSec = rememberRiddleCountdown(riddle)
         Scaffold(
             topBar = {
                 TopAppBar(
                     expandedHeight = 44.dp,
                     title = { Text(stringResource(R.string.battle_riddle_title)) },
                     actions = {
+                        RiddleCountdownBadge(
+                            remainingSec = remainingSec,
+                            modifier = Modifier.padding(end = 4.dp),
+                        )
                         IconButton(
                             onClick = onRefresh,
                             enabled = !isLoading && !isSubmitting,
@@ -156,6 +213,7 @@ fun RiddlemasterDialog(
                 riddle = riddle,
                 imageBytes = imageBytes,
                 demoBitmap = null,
+                remainingSec = remainingSec,
                 isLoading = isLoading,
                 isSubmitting = isSubmitting,
                 feedbackBanner = null,
@@ -178,6 +236,7 @@ fun RiddlemasterContent(
     riddle: BattleRiddleData?,
     imageBytes: ByteArray?,
     demoBitmap: ImageBitmap? = null,
+    remainingSec: Int = -1,
     isLoading: Boolean = false,
     isSubmitting: Boolean = false,
     feedbackBanner: String? = null,
@@ -216,6 +275,7 @@ fun RiddlemasterContent(
         RiddleFullscreenImageDialog(
             displayBitmap = displayBitmap,
             imageUrl = riddle?.imageUrl,
+            remainingSec = remainingSec,
             scale = scale,
             rotation = rotation,
             contrast = contrast,
@@ -383,12 +443,14 @@ fun RiddlemasterContent(
                         RiddleOptionCard(
                             option = option,
                             checked = checked,
-                            enabled = !isSubmitting && !isLoading,
+                            enabled = !isSubmitting && !isLoading && (checked || selectedValues.size < 3),
                             onToggle = {
                                 selectedValues = if (checked) {
                                     selectedValues - option.value
-                                } else {
+                                } else if (selectedValues.size < 3) {
                                     selectedValues + option.value
+                                } else {
+                                    selectedValues
                                 }
                             },
                         )
@@ -403,10 +465,10 @@ fun RiddlemasterContent(
             }
         }
 
-        // 底部固定提交按钮（无需下滑即可直接看到与点击）
+        // 底部固定提交按钮（对齐原版 check_submit_button：必须选择 1~3 项才可提交）
         Button(
             onClick = { onSubmit(selectedValues) },
-            enabled = selectedValues.isNotEmpty() && !isSubmitting && !isLoading && options.isNotEmpty(),
+            enabled = selectedValues.size in 1..3 && !isSubmitting && !isLoading && options.isNotEmpty(),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 8.dp),
@@ -492,6 +554,7 @@ private fun RiddleImageLayer(
 private fun RiddleFullscreenImageDialog(
     displayBitmap: ImageBitmap?,
     imageUrl: String?,
+    remainingSec: Int,
     scale: Float,
     rotation: Float,
     contrast: Float,
@@ -529,6 +592,7 @@ private fun RiddleFullscreenImageDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    RiddleCountdownBadge(remainingSec = remainingSec)
                     Box(modifier = Modifier.weight(1f)) {
                         RiddleSliderRow(
                             label = stringResource(R.string.battle_riddle_contrast),
@@ -803,19 +867,13 @@ private data class DebugRiddleQuestion(
 fun DebugRiddleTestScreen(navController: NavController) {
     val context = LocalContext.current
     val question = remember {
-        // 每张图随机 3 只小马（允许重复）
+        // 每张图随机 3 只小马（允许重复），下方展示原版全部 6 个固定选项（ts/ra/fs/rd/pp/aj）
         val shown = List(3) { PonyCatalog.ALL.random() }
         val distinctShown = shown.distinctBy { it.enName }
-        // 从 6 只中凑齐 5 个选项（必含图中所有出现的小马）
-        val distractors = PonyCatalog.ALL
-            .filter { p -> distinctShown.none { it.enName == p.enName } }
-            .shuffled()
-            .take((5 - distinctShown.size).coerceAtLeast(0))
-        val choices = (distinctShown + distractors).shuffled()
-        val options = choices.mapIndexed { idx, pony ->
-            val letter = ('A' + idx).toString()
+        val codes = listOf("ts", "ra", "fs", "rd", "pp", "aj")
+        val options = PonyCatalog.ALL.mapIndexed { idx, pony ->
             BattleRiddleOption(
-                value = letter,
+                value = codes.getOrElse(idx) { ('a' + idx).toString() },
                 label = pony.enName,
                 ponyNameEn = pony.enName,
                 fieldName = "riddleanswer[]",
@@ -828,6 +886,7 @@ fun DebugRiddleTestScreen(navController: NavController) {
         DebugRiddleQuestion(
             riddle = BattleRiddleData(
                 options = options,
+                remainingSeconds = 30,
                 isDebugDemo = true,
             ),
             shownPonies = shown,
@@ -837,6 +896,7 @@ fun DebugRiddleTestScreen(navController: NavController) {
     }
 
     var feedback by remember { mutableStateOf<String?>(null) }
+    val remainingSec = rememberRiddleCountdown(question.riddle)
     val correctTemplate = stringResource(R.string.debug_riddle_correct)
     val wrongTemplate = stringResource(R.string.debug_riddle_wrong)
 
@@ -850,6 +910,12 @@ fun DebugRiddleTestScreen(navController: NavController) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, null)
                     }
                 },
+                actions = {
+                    RiddleCountdownBadge(
+                        remainingSec = remainingSec,
+                        modifier = Modifier.padding(end = 12.dp),
+                    )
+                },
             )
         },
     ) { ip ->
@@ -857,6 +923,7 @@ fun DebugRiddleTestScreen(navController: NavController) {
             riddle = question.riddle,
             imageBytes = null,
             demoBitmap = question.compositeBitmap,
+            remainingSec = remainingSec,
             isLoading = false,
             isSubmitting = false,
             feedbackBanner = feedback,

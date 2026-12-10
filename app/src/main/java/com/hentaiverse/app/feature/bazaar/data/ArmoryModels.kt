@@ -106,7 +106,75 @@ data class ArmoryCharmSlot(
     val charmName: String? = null,
     val conditionText: String? = null,
     val pouchName: String? = null,
+    val isPouchDamaged: Boolean = false,
     val clickUrl: String? = null,
+)
+
+/** One material requirement row inside `#upgrmats` with current player stock. */
+data class ArmoryUpgradeMatRow(
+    val name: String,
+    val required: Long,
+    val stock: Long? = null,
+) {
+    val isInsufficient: Boolean
+        get() = stock != null && stock < required
+}
+
+/** Item World challenge metadata embedded on the Modify screen (`info_itemworld`). */
+data class ArmoryItemWorldInfo(
+    val iwLevel: Int = 0,
+    val rounds: Int = 0,
+    val diffName: String = "",
+    val monsterLevel: Int = 0,
+    val reqWorldSeeds: Int = 0,
+    val hasWorldSeeds: Int = 0,
+    val entryUrl: String? = null,
+    val canEnter: Boolean = false,
+    val disabledReason: String = "",
+)
+
+/** One charm radio option inside `#eqselcharm`. */
+data class ArmoryCharmOption(
+    val value: String,
+    val name: String,
+    val cpCost: Int = 0,
+    val isSelected: Boolean = false,
+    val isDisabled: Boolean = false,
+    val disabledReason: String = "",
+)
+
+/** One pouch radio option inside `#eqselpouch`. */
+data class ArmoryPouchOption(
+    val value: String,
+    val name: String,
+    val cpCost: Int = 0,
+    val isSelected: Boolean = false,
+    val isDisabled: Boolean = false,
+    val disabledReason: String = "",
+)
+
+/** Parsed Charm Slot editor (`&charmslot=<n>`). */
+data class ArmoryCharmEditState(
+    val equipId: Long,
+    val slotNumber: Int,
+    val maxCp: Int = 0,
+    val otherSlotsCp: Int = 0,
+    val charms: List<ArmoryCharmOption> = emptyList(),
+    val pouches: List<ArmoryPouchOption> = emptyList(),
+    val formAction: String? = null,
+    val hiddenInputs: Map<String, String> = emptyMap(),
+)
+
+/** Parsed Stat Fusion donor selection page (`?s=Bazaar&ss=am&screen=statfuse&upgrade_eqid=<id>`). */
+data class ArmoryStatFusePage(
+    val isLoggedIn: Boolean = true,
+    val targetEquipId: Long,
+    val targetName: String = "",
+    val backUrl: String? = null,
+    val formAction: String? = null,
+    val hiddenInputs: Map<String, String> = emptyMap(),
+    val donors: List<ArmoryEquipRow> = emptyList(),
+    val message: String? = null,
 )
 
 /** Action button/form available on the single-item Modify screen (e.g. Upgrade, Reforge, Enchant, Stat Fuse). */
@@ -130,11 +198,15 @@ data class ArmoryModifyPage(
     val charmSlots: List<ArmoryCharmSlot> = emptyList(),
     val upgradeTierText: String = "",
     val canUpgrade: Boolean = false,
+    val upgradeDisabledReason: String = "",
     val upgradeButtonText: String = "",
     val upgradeFormAction: String? = null,
     val upgradeHiddenInputs: Map<String, String> = emptyMap(),
     val upgradeMaterials: Map<String, Long> = emptyMap(),
+    val upgradeMatRows: List<ArmoryUpgradeMatRow> = emptyList(),
     val upgradeCredits: Long = 0L,
+    val itemWorldInfo: ArmoryItemWorldInfo? = null,
+    val canRepairOnModify: Boolean = false,
     val baseRolls: List<Pair<String, String>> = emptyList(),
     val statFuseUrl: String? = null,
     val extraActions: List<ArmoryModifyAction> = emptyList(),

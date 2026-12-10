@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -36,9 +37,19 @@ object PrefKeys {
     /** true = hide Android system status & navigation bars (immersive fullscreen) */
     val FULLSCREEN_MODE = booleanPreferencesKey("fullscreen_mode")
 
-    // ── Battle ────────────────────────────────────────────────────────────────
+    // ── Battle & Display ──────────────────────────────────────────────────────
     /** "icon" | "text" | "both" — 敌人 buff 显示方式（默认 icon） */
     val BATTLE_BUFF_DISPLAY = stringPreferencesKey("battle_buff_display")
+    /** 0f..1f — 战斗日志抽屉高度比例（0=收起，1=全展开，默认 0.44f） */
+    val BATTLE_LOG_HEIGHT_FRACTION = floatPreferencesKey("battle_log_height_fraction")
+    /** "name" | "effect" | "both" — 装备前/后缀展示方式（默认 both: 名称(效果)） */
+    val EQUIP_AFFIX_DISPLAY = stringPreferencesKey("equip_affix_display")
+
+    // ── Background Keep-Alive ────────────────────────────────────────────────
+    val KEEP_ALIVE_ENABLED = booleanPreferencesKey("keep_alive_enabled")
+
+    // ── World (Persistent vs Isekai) ─────────────────────────────────────────
+    val ISEKAI_MODE = booleanPreferencesKey("isekai_mode")
 
     // ── Proxy ─────────────────────────────────────────────────────────────────
     val PROXY_ENABLED = booleanPreferencesKey("proxy_enabled")
@@ -59,6 +70,10 @@ data class AppPreferences(
     val themeStyle: String  = "material",
     val fullscreenMode: Boolean = false,
     val battleBuffDisplay: String = "icon",
+    val battleLogHeightFraction: Float = 0.44f,
+    val equipAffixDisplay: String = "both",
+    val keepAliveEnabled: Boolean = false,
+    val isekaiMode: Boolean = false,
     val proxyEnabled: Boolean = false,
     val proxyType: String   = "http",
     val proxyHost: String   = "",
@@ -80,6 +95,10 @@ class AppPreferencesRepository @Inject constructor(
             themeStyle   = p[PrefKeys.THEME_STYLE]   ?: "material",
             fullscreenMode = p[PrefKeys.FULLSCREEN_MODE] ?: false,
             battleBuffDisplay = p[PrefKeys.BATTLE_BUFF_DISPLAY] ?: "icon",
+            battleLogHeightFraction = (p[PrefKeys.BATTLE_LOG_HEIGHT_FRACTION] ?: 0.44f).coerceIn(0f, 1f),
+            equipAffixDisplay = p[PrefKeys.EQUIP_AFFIX_DISPLAY] ?: "both",
+            keepAliveEnabled = p[PrefKeys.KEEP_ALIVE_ENABLED] ?: false,
+            isekaiMode   = p[PrefKeys.ISEKAI_MODE]   ?: false,
             proxyEnabled = p[PrefKeys.PROXY_ENABLED] ?: false,
             proxyType    = p[PrefKeys.PROXY_TYPE]    ?: "http",
             proxyHost    = p[PrefKeys.PROXY_HOST]    ?: "",
@@ -98,6 +117,11 @@ class AppPreferencesRepository @Inject constructor(
     suspend fun setThemeStyle(style: String) = context.dataStore.edit { it[PrefKeys.THEME_STYLE] = style }
     suspend fun setFullscreenMode(enabled: Boolean) = context.dataStore.edit { it[PrefKeys.FULLSCREEN_MODE] = enabled }
     suspend fun setBattleBuffDisplay(mode: String) = context.dataStore.edit { it[PrefKeys.BATTLE_BUFF_DISPLAY] = mode }
+    suspend fun setBattleLogHeightFraction(fraction: Float) =
+        context.dataStore.edit { it[PrefKeys.BATTLE_LOG_HEIGHT_FRACTION] = fraction.coerceIn(0f, 1f) }
+    suspend fun setEquipAffixDisplay(mode: String) = context.dataStore.edit { it[PrefKeys.EQUIP_AFFIX_DISPLAY] = mode }
+    suspend fun setKeepAliveEnabled(enabled: Boolean) = context.dataStore.edit { it[PrefKeys.KEEP_ALIVE_ENABLED] = enabled }
+    suspend fun setIsekaiMode(enabled: Boolean) = context.dataStore.edit { it[PrefKeys.ISEKAI_MODE] = enabled }
 
     suspend fun saveProxy(
         enabled: Boolean, type: String, host: String, port: Int,

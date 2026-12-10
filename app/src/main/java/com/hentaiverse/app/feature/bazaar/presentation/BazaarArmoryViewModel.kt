@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hentaiverse.app.core.hv.ItemPriceRepository
 import com.hentaiverse.app.core.network.HvHttpClient
+import com.hentaiverse.app.feature.bazaar.data.ArmoryCharmEditState
+import com.hentaiverse.app.feature.bazaar.data.ArmoryCharmSlot
 import com.hentaiverse.app.feature.bazaar.data.ArmoryEquipRow
 import com.hentaiverse.app.feature.bazaar.data.ArmoryFilter
 import com.hentaiverse.app.feature.bazaar.data.ArmoryListPage
@@ -12,6 +14,8 @@ import com.hentaiverse.app.feature.bazaar.data.ArmoryModifyPage
 import com.hentaiverse.app.feature.bazaar.data.ArmoryOrganizeAction
 import com.hentaiverse.app.feature.bazaar.data.ArmoryParser
 import com.hentaiverse.app.feature.bazaar.data.ArmoryScreenTab
+import com.hentaiverse.app.feature.bazaar.data.ArmoryStatFusePage
+import com.hentaiverse.app.feature.bazaar.data.StatFusionPlanner
 import com.hentaiverse.app.feature.character.data.DynEquipData
 import com.hentaiverse.app.feature.character.data.EquipmentDetail
 import com.hentaiverse.app.feature.character.data.EquipmentDetailCache
@@ -49,6 +53,14 @@ data class ArmoryUiState(
     // Single-item Modify mode
     val modifyPage: ArmoryModifyPage? = null,
     val isLoadingModify: Boolean = false,
+    val charmEdit: ArmoryCharmEditState? = null,
+    val isLoadingCharmEdit: Boolean = false,
+    val statFusePage: ArmoryStatFusePage? = null,
+    val isLoadingStatFuse: Boolean = false,
+    val statFusePlan: StatFusionPlanner.OptimalFusionPlan? = null,
+    val isComputingStatFusePlan: Boolean = false,
+    val statFuseIncludeProtected: Boolean = false,
+    val statFuseMinimizePeerless: Boolean = true,
     // Equipment Detail Sheet
     val detailSheetOpen: Boolean = false,
     val isLoadingDetail: Boolean = false,
@@ -222,27 +234,31 @@ class BazaarArmoryViewModel @Inject constructor(
     }
 
     /** Select all unprotected items (skipping Peerless, Legendary, locked, protected, pinned, disabled). */
-    fun selectAllUnprotected() {
+    fun selectAllUnprotected(visibleIds: Set<Long>? = null) {
         val items = _uiState.value.page?.items.orEmpty()
-        val ids = items.filter { !it.isProtectedForBatch }.map { it.equipId }.toSet()
+        val ids = items.filter {
+            !it.isProtectedForBatch && (visibleIds == null || it.equipId in visibleIds)
+        }.map { it.equipId }.toSet()
         _uiState.update { it.copy(selectedIds = ids) }
     }
 
     /** Select unprotected items where Sell value >= Salvage value (HV Utils `$armory.select.sell`). */
-    fun selectBetterToSell() {
+    fun selectBetterToSell(visibleIds: Set<Long>? = null) {
         val items = _uiState.value.page?.items.orEmpty()
         val ids = items.filter { row ->
             !row.isProtectedForBatch &&
+                (visibleIds == null || row.equipId in visibleIds) &&
                 (sellPriceOf(row) ?: 0L) >= estimatedSalvageValue(row)
         }.map { it.equipId }.toSet()
         _uiState.update { it.copy(selectedIds = ids) }
     }
 
     /** Select unprotected items where Salvage value > Sell value (HV Utils `$armory.select.salvage`). */
-    fun selectBetterToSalvage() {
+    fun selectBetterToSalvage(visibleIds: Set<Long>? = null) {
         val items = _uiState.value.page?.items.orEmpty()
         val ids = items.filter { row ->
             !row.isProtectedForBatch &&
+                (visibleIds == null || row.equipId in visibleIds) &&
                 estimatedSalvageValue(row) > (sellPriceOf(row) ?: 0L)
         }.map { it.equipId }.toSet()
         _uiState.update { it.copy(selectedIds = ids) }
@@ -345,7 +361,15 @@ class BazaarArmoryViewModel @Inject constructor(
     }
 
     fun closeModifyItem() {
-        _uiState.update { it.copy(modifyPage = null) }
+        _uiState.update {
+            it.copy(
+                modifyPage = null,
+                charmEdit = null,
+                statFusePage = null,
+                statFusePlan = null,
+                isComputingStatFusePlan = false,
+            )
+        }
     }
 
     fun executeUpgrade() {
@@ -356,6 +380,248 @@ class BazaarArmoryViewModel @Inject constructor(
             ?: "$ARMORY_BASE_URL&screen=modify&filter=${filter.filterParam}&eqids[]=${mod.equipId}"
         val fields = mod.upgradeHiddenInputs.entries.map { it.key to it.value }
         executeModifyPost(url, fields, mod.equipId)
+    }
+
+    fun executeModifyRepair(replaceCharms: Boolean = true) {
+        val mod = _uiState.value.modifyPage ?: return
+        val filter = _uiState.value.selectedFilter
+        val url = mod.upgradeFormAction
+            ?: "$ARMORY_BASE_URL&screen=modify&filter=${filter.filterParam}&eqids[]=${mod.equipId}"
+        val fields = buildList {
+            mod.upgradeHiddenInputs.forEach { (k, v) ->
+                if (k != "action" && k != "targetlevel") add(k to v)
+            }
+            if (replaceCharms) add("replace_charms" to "on")
+            add("action" to "repair")
+        }
+        executeModifyPost(url, fields, mod.equipId)
+    }
+
+    fun openCharmSlot(slot: ArmoryCharmSlot) {
+        val mod = _uiState.value.modifyPage ?: return
+        val filter = _uiState.value.selectedFilter
+        val url = slot.clickUrl
+            ?: "$ARMORY_BASE_URL&screen=modify&filter=${filter.filterParam}&eqids[]=${mod.equipId}&charmslot=${slot.slotNumber}"
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingCharmEdit = true, errorMessage = null) }
+            val res = httpClient.get(url)
+            if (!res.isSuccess) {
+                _uiState.update {
+                    it.copy(isLoadingCharmEdit = false, errorMessage = res.errorMessage ?: "HTTP ${res.statusCode}")
+                }
+                return@launch
+            }
+            val parsed = armoryParser.parseCharmEditPage(res.body, mod.equipId, slot.slotNumber)
+            _uiState.update { it.copy(isLoadingCharmEdit = false, charmEdit = parsed) }
+        }
+    }
+
+    fun closeCharmSlot() {
+        _uiState.update { it.copy(charmEdit = null) }
+    }
+
+    fun submitCharmEdit(charmValue: String, pouchValue: String) {
+        val edit = _uiState.value.charmEdit ?: return
+        val filter = _uiState.value.selectedFilter
+        val url = edit.formAction
+            ?: "$ARMORY_BASE_URL&screen=modify&filter=${filter.filterParam}&eqids[]=${edit.equipId}&charmslot=${edit.slotNumber}"
+        val fields = buildList {
+            edit.hiddenInputs.forEach { (k, v) -> add(k to v) }
+            add("charmtype" to charmValue)
+            add("pouchtype" to pouchValue)
+            add("action" to "setcharm")
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingCharmEdit = true, errorMessage = null, statusMessage = null) }
+            val (ok, body, err) = postMultiValueForm(url, fields)
+            if (!ok) {
+                _uiState.update { it.copy(isLoadingCharmEdit = false, errorMessage = err) }
+                return@launch
+            }
+            val parsed = armoryParser.parseModifyPage(body, edit.equipId)
+            _uiState.update {
+                it.copy(
+                    isLoadingCharmEdit = false,
+                    charmEdit = null,
+                    isLoggedIn = parsed.isLoggedIn,
+                    modifyPage = if (parsed.isLoggedIn) parsed else it.modifyPage,
+                    statusMessage = parsed.message,
+                )
+            }
+        }
+    }
+
+    fun openStatFuse() {
+        val mod = _uiState.value.modifyPage ?: return
+        val url = mod.statFuseUrl ?: "$ARMORY_BASE_URL&screen=statfuse&upgrade_eqid=${mod.equipId}"
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isLoadingStatFuse = true,
+                    statFusePlan = null,
+                    isComputingStatFusePlan = false,
+                    errorMessage = null,
+                )
+            }
+            val res = httpClient.get(url)
+            if (!res.isSuccess) {
+                _uiState.update {
+                    it.copy(isLoadingStatFuse = false, errorMessage = res.errorMessage ?: "HTTP ${res.statusCode}")
+                }
+                return@launch
+            }
+            val extraDyn = fetchDynEquipMap(res.body)
+            val parsed = armoryParser.parseStatFusePage(res.body, mod.equipId, extraDyn)
+            _uiState.update {
+                it.copy(
+                    isLoadingStatFuse = false,
+                    isLoggedIn = parsed.isLoggedIn,
+                    statFusePage = if (parsed.isLoggedIn) parsed else null,
+                )
+            }
+        }
+    }
+
+    fun closeStatFuse() {
+        _uiState.update {
+            it.copy(
+                statFusePage = null,
+                statFusePlan = null,
+                isComputingStatFusePlan = false,
+            )
+        }
+    }
+
+    fun setStatFuseIncludeProtected(enabled: Boolean) {
+        _uiState.update { it.copy(statFuseIncludeProtected = enabled, statFusePlan = null) }
+    }
+
+    fun setStatFuseMinimizePeerless(enabled: Boolean) {
+        _uiState.update { it.copy(statFuseMinimizePeerless = enabled, statFusePlan = null) }
+    }
+
+    fun computeStatFusePlan() {
+        val state = _uiState.value
+        val mod = state.modifyPage ?: return
+        val fuse = state.statFusePage ?: return
+        val targetAttrs = StatFusionPlanner.extractBaseStats(mod.detail)
+        if (targetAttrs.isEmpty()) return
+
+        val inferredBaseType = StatFusionPlanner.extractBaseEquipmentType(
+            name = mod.name,
+            groupLabel = fuse.donors.firstOrNull { it.groupLabel.isNotBlank() }?.groupLabel.orEmpty(),
+        )
+        val target = StatFusionPlanner.FusionCandidate(
+            equipId = mod.equipId,
+            name = mod.name,
+            quality = mod.quality,
+            baseType = inferredBaseType,
+            attrs = targetAttrs,
+        )
+        val donors = fuse.donors.map { row ->
+            StatFusionPlanner.FusionCandidate(
+                equipId = row.equipId,
+                name = row.name,
+                quality = row.quality,
+                baseType = StatFusionPlanner.extractBaseEquipmentType(row.name, row.groupLabel),
+                attrs = StatFusionPlanner.extractBaseStats(row.inlineDetail),
+                creditsCost = row.credits ?: 0L,
+                isProtected = row.isProtected || row.isLocked || row.isCheckboxDisabled,
+            )
+        }
+        val includeProtected = state.statFuseIncludeProtected
+        val minimizePeerless = state.statFuseMinimizePeerless
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isComputingStatFusePlan = true) }
+            val plan = withContext(Dispatchers.Default) {
+                StatFusionPlanner.findOptimalPlan(
+                    target = target,
+                    allDonors = donors,
+                    includeProtected = includeProtected,
+                    minimizePeerless = minimizePeerless,
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    isComputingStatFusePlan = false,
+                    statFusePlan = plan,
+                )
+            }
+        }
+    }
+
+    fun executeStatFuse(donorId: Long, keepOpenAndReplan: Boolean = false) {
+        val fuse = _uiState.value.statFusePage ?: return
+        val url = fuse.formAction ?: "$ARMORY_BASE_URL&screen=statfuse&upgrade_eqid=${fuse.targetEquipId}"
+        val fields = buildList {
+            fuse.hiddenInputs.forEach { (k, v) -> add(k to v) }
+            add("eqids[]" to donorId.toString())
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingStatFuse = true, errorMessage = null, statusMessage = null) }
+            val (ok, body, err) = postMultiValueForm(url, fields)
+            if (!ok) {
+                _uiState.update { it.copy(isLoadingStatFuse = false, errorMessage = err) }
+                return@launch
+            }
+            // Reload the target item's modify page to reflect the fused stats
+            var parsedMod = armoryParser.parseModifyPage(body, fuse.targetEquipId)
+            if (parsedMod.name.isBlank()) {
+                val filter = _uiState.value.selectedFilter
+                val modUrl = "$ARMORY_BASE_URL&screen=modify&filter=${filter.filterParam}&eqids[]=${fuse.targetEquipId}"
+                val modRes = httpClient.get(modUrl)
+                if (modRes.isSuccess) {
+                    parsedMod = armoryParser.parseModifyPage(modRes.body, fuse.targetEquipId)
+                }
+            }
+
+            if (!keepOpenAndReplan || parsedMod.statFuseUrl == null) {
+                _uiState.update {
+                    it.copy(
+                        isLoadingStatFuse = false,
+                        statFusePage = null,
+                        statFusePlan = null,
+                        modifyPage = if (parsedMod.name.isNotBlank()) parsedMod else it.modifyPage,
+                        statusMessage = parsedMod.message,
+                    )
+                }
+                return@launch
+            }
+
+            // Keep Stat Fusion open and reload remaining donors + recompute plan for the next step
+            _uiState.update {
+                it.copy(
+                    modifyPage = if (parsedMod.name.isNotBlank()) parsedMod else it.modifyPage,
+                    statusMessage = parsedMod.message,
+                    statFusePlan = null,
+                )
+            }
+            val nextFuseUrl = parsedMod.statFuseUrl ?: "$ARMORY_BASE_URL&screen=statfuse&upgrade_eqid=${fuse.targetEquipId}"
+            val nextRes = httpClient.get(nextFuseUrl)
+            if (!nextRes.isSuccess) {
+                _uiState.update {
+                    it.copy(
+                        isLoadingStatFuse = false,
+                        statFusePage = null,
+                        errorMessage = nextRes.errorMessage ?: "HTTP ${nextRes.statusCode}",
+                    )
+                }
+                return@launch
+            }
+            val extraDyn = fetchDynEquipMap(nextRes.body)
+            val nextFusePage = armoryParser.parseStatFusePage(nextRes.body, fuse.targetEquipId, extraDyn)
+            _uiState.update {
+                it.copy(
+                    isLoadingStatFuse = false,
+                    isLoggedIn = nextFusePage.isLoggedIn,
+                    statFusePage = if (nextFusePage.isLoggedIn) nextFusePage else null,
+                )
+            }
+            if (nextFusePage.isLoggedIn && nextFusePage.donors.isNotEmpty()) {
+                computeStatFusePlan()
+            }
+        }
     }
 
     fun executeExtraModifyAction(action: ArmoryModifyAction) {
@@ -463,28 +729,15 @@ class BazaarArmoryViewModel @Inject constructor(
     }
 
     /**
-     * Execute a form POST that supports repeated keys such as `eqids[]=1&eqids[]=2`.
+     * Execute a form POST that supports repeated keys such as `eqids[]=1&eqids[]=2`
+     * through [HvHttpClient.postFormEntries] so Isekai mode URL rewriting is always applied.
      */
     private suspend fun postMultiValueForm(
         url: String,
         fields: List<Pair<String, String>>,
-    ): Triple<Boolean, String, String?> = withContext(Dispatchers.IO) {
-        try {
-            val formBuilder = FormBody.Builder()
-            fields.forEach { (k, v) -> formBuilder.add(k, v) }
-            val request = Request.Builder().url(url).post(formBuilder.build()).build()
-            val client = httpClient.getClient()
-            client.newCall(request).execute().use { response ->
-                val bodyStr = response.body?.string().orEmpty()
-                if (response.isSuccessful) {
-                    Triple(true, bodyStr, null)
-                } else {
-                    Triple(false, bodyStr, "HTTP ${response.code}")
-                }
-            }
-        } catch (e: Exception) {
-            Triple(false, "", e.localizedMessage ?: e.javaClass.simpleName)
-        }
+    ): Triple<Boolean, String, String?> {
+        val res = httpClient.postFormEntries(url, fields)
+        return Triple(res.isSuccess, res.body, res.errorMessage)
     }
 
     companion object {

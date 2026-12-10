@@ -23,10 +23,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
 import com.hentaiverse.app.core.hv.HvDictionary
+import com.hentaiverse.app.core.ui.components.EquipFilterEmptyState
+import com.hentaiverse.app.core.ui.components.EquipmentFilterSortBar
+import com.hentaiverse.app.core.ui.components.EquipmentStyledName
 import com.hentaiverse.app.core.ui.components.HvSubTabRow
+import com.hentaiverse.app.core.ui.components.rememberFilteredEquipment
 import com.hentaiverse.app.feature.battle.data.ArenaChallenge
 import com.hentaiverse.app.feature.battle.data.BattleEntryAction
 import com.hentaiverse.app.feature.battle.data.ItemWorldEquipItem
+import com.hentaiverse.app.feature.character.data.EquipFilterState
+import com.hentaiverse.app.feature.character.data.EquipmentQuality
 import com.hentaiverse.app.navigation.Screen
 
 @Composable
@@ -37,7 +43,7 @@ internal fun BattleSubTabRow(navController: NavController, selected: Battlefield
             if (navController.currentDestination?.route != selected.screen.route) return@let
             if (!navController.popBackStack(destination.route, inclusive = false)) {
                 navController.navigate(destination.route) {
-                    popUpTo(Screen.BattleArena.route) { inclusive = false }
+                    popUpTo(Screen.CharacterStats.route) { inclusive = false }
                     launchSingleTop = true
                 }
             }
@@ -117,11 +123,17 @@ fun BattleRingOfBloodScreen(
             onQuickRepair = { viewModel.quickRepairEquipped() },
             onNavigateToRepair = {
                 pendingChallenge = null
-                navController.navigate(Screen.BazaarArmory.route)
+                navController.navigate(Screen.BazaarArmory.route) {
+                    popUpTo(Screen.CharacterStats.route) { inclusive = false }
+                    launchSingleTop = true
+                }
             },
             onNavigateToInventory = {
                 pendingChallenge = null
-                navController.navigate(Screen.CharacterInventory.route)
+                navController.navigate(Screen.CharacterInventory.route) {
+                    popUpTo(Screen.CharacterStats.route) { inclusive = false }
+                    launchSingleTop = true
+                }
             },
             onDismiss = { pendingChallenge = null },
             onConfirm = {
@@ -313,11 +325,17 @@ fun BattleItemWorldScreen(
             onQuickRepair = { viewModel.quickRepairEquipped() },
             onNavigateToRepair = {
                 pendingItem = null
-                navController.navigate(Screen.BazaarArmory.route)
+                navController.navigate(Screen.BazaarArmory.route) {
+                    popUpTo(Screen.CharacterStats.route) { inclusive = false }
+                    launchSingleTop = true
+                }
             },
             onNavigateToInventory = {
                 pendingItem = null
-                navController.navigate(Screen.CharacterInventory.route)
+                navController.navigate(Screen.CharacterInventory.route) {
+                    popUpTo(Screen.CharacterStats.route) { inclusive = false }
+                    launchSingleTop = true
+                }
             },
             onDismiss = { pendingItem = null },
             onConfirm = {
@@ -353,6 +371,32 @@ fun BattleItemWorldScreen(
             ) {
                 LobbyErrorBanner(uiState.errorMessage, uiState.fallbackMessage)
 
+                // Official Item World intro card (collapsible to keep equipment list accessible)
+                var introExpanded by remember { mutableStateOf(true) }
+                Card(
+                    modifier = Modifier.fillMaxWidth().clickable { introExpanded = !introExpanded },
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.battle_itemworld_intro_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        if (introExpanded) {
+                            Text(
+                                text = stringResource(R.string.battle_itemworld_intro_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
                 if (iwPage != null && iwPage.availableSeeds.isNotBlank()) {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                         Text(
@@ -370,13 +414,55 @@ fun BattleItemWorldScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         iwPage.filters.forEach { filter ->
+                            val filterLabel = when (filter.label.trim().lowercase()) {
+                                "all" -> if (HvDictionary.isZh(language)) "全部" else filter.label
+                                "equipped" -> if (HvDictionary.isZh(language)) "已装备" else filter.label
+                                "new" -> if (HvDictionary.isZh(language)) "新获得" else filter.label
+                                "one-handed", "1h" -> if (HvDictionary.isZh(language)) "单手武器" else filter.label
+                                "two-handed", "2h" -> if (HvDictionary.isZh(language)) "双手武器" else filter.label
+                                "staffs", "staff" -> if (HvDictionary.isZh(language)) "法杖" else filter.label
+                                "shields", "shield" -> if (HvDictionary.isZh(language)) "盾牌" else filter.label
+                                "cloth", "cloth armor" -> if (HvDictionary.isZh(language)) "布甲" else filter.label
+                                "light", "light armor" -> if (HvDictionary.isZh(language)) "轻甲" else filter.label
+                                "heavy", "heavy armor" -> if (HvDictionary.isZh(language)) "重甲" else filter.label
+                                else -> HvDictionary.equipTerm(filter.label, language)
+                            }
                             FilterChip(
                                 selected = filter.isSelected,
                                 onClick = { viewModel.loadItemWorld(filter.url) },
-                                label = { Text(filter.label) },
+                                label = { Text(filterLabel) },
                             )
                         }
                     }
+                }
+
+                val iwItems = iwPage?.items.orEmpty()
+                val activeIwFilterKey = iwPage?.filters?.firstOrNull { it.isSelected }?.url.orEmpty()
+                var iwFilterState by remember { mutableStateOf(EquipFilterState()) }
+                LaunchedEffect(activeIwFilterKey) {
+                    if (iwFilterState.selectedPrefixes.isNotEmpty() || iwFilterState.selectedSuffixes.isNotEmpty()) {
+                        iwFilterState = iwFilterState.copy(
+                            selectedPrefixes = emptySet(),
+                            selectedSuffixes = emptySet(),
+                        )
+                    }
+                }
+                val filteredIw = rememberFilteredEquipment(
+                    items = iwItems,
+                    filterState = iwFilterState,
+                    language = language,
+                    nameSelector = { it.name },
+                    qualitySelector = { EquipmentQuality.fromName(it.name) },
+                )
+
+                if (iwItems.isNotEmpty()) {
+                    EquipmentFilterSortBar(
+                        state = iwFilterState,
+                        facets = filteredIw.facets,
+                        matchedCount = filteredIw.items.size,
+                        totalCount = filteredIw.totalCount,
+                        onStateChange = { iwFilterState = it },
+                    )
                 }
 
                 when {
@@ -385,7 +471,7 @@ fun BattleItemWorldScreen(
                             CircularProgressIndicator()
                         }
                     }
-                    iwPage != null && iwPage.items.isEmpty() -> {
+                    iwPage != null && iwItems.isEmpty() -> {
                         Card(Modifier.fillMaxWidth()) {
                             Text(
                                 text = stringResource(R.string.battle_itemworld_empty),
@@ -395,8 +481,11 @@ fun BattleItemWorldScreen(
                             )
                         }
                     }
+                    iwItems.isNotEmpty() && filteredIw.items.isEmpty() -> {
+                        EquipFilterEmptyState(onReset = { iwFilterState = iwFilterState.reset() })
+                    }
                     else -> {
-                        iwPage?.items.orEmpty().forEach { item ->
+                        filteredIw.items.forEach { item ->
                             Card(
                                 modifier = Modifier.fillMaxWidth().clickable(enabled = !uiState.isEntering && item.entryAction != null) {
                                     pendingItem = item
@@ -409,7 +498,13 @@ fun BattleItemWorldScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(HvDictionary.equipment(item.name, language), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                                        EquipmentStyledName(
+                                            rawName = item.name,
+                                            quality = EquipmentQuality.fromName(item.name),
+                                            language = language,
+                                            nameStyle = MaterialTheme.typography.titleSmall,
+                                            maxLines = 2,
+                                        )
                                         val sub = listOf(item.upgradeText, item.seedCost).filter { it.isNotBlank() }.joinToString(" · ")
                                         if (sub.isNotBlank()) {
                                             Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

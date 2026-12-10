@@ -1662,18 +1662,9 @@ internal fun BazaarSubTabRow(
                 6 -> Screen.BazaarWeaponLottery.route
                 else -> Screen.BazaarMonsterLab.route
             }
-            if (idx == 0) {
-                if (!navController.popBackStack(Screen.BazaarMonsterLab.route, inclusive = false)) {
-                    navController.navigate(route) {
-                        popUpTo(Screen.BazaarMonsterLab.route) { inclusive = false }
-                        launchSingleTop = true
-                    }
-                }
-            } else {
-                navController.navigate(route) {
-                    popUpTo(Screen.BazaarMonsterLab.route) { inclusive = false }
-                    launchSingleTop = true
-                }
+            navController.navigate(route) {
+                popUpTo(Screen.CharacterStats.route) { inclusive = false }
+                launchSingleTop = true
             }
         },
         scrollable = true,

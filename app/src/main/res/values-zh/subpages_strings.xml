@@ -36,6 +36,19 @@
     <string name="sub_inv_cat_figurines">雕像</string>
     <string name="sub_inv_cat_monster">怪物物品</string>
     <string name="sub_inv_cat_other">其他</string>
+    <string name="sub_inv_equip">装备</string>
+    <string name="sub_inv_unequip">卸下</string>
+    <string name="sub_inv_replace">更换</string>
+    <string name="sub_inv_equipped_slots_badge">已装备：%1$s</string>
+    <string name="sub_inv_pick_slot_title">装备「%1$s」到槽位</string>
+    <string name="sub_inv_auto_equip_empty">自动装备到首个空槽位</string>
+    <string name="sub_inv_pick_item_title">槽位 %1$s — 选择装备物品</string>
+    <string name="sub_inv_no_compatible_items">库存中暂无可装备到此槽位的物品</string>
+    <string name="sub_inv_slot_group_restoratives">恢复品槽位（%1$d/%2$d）</string>
+    <string name="sub_inv_slot_group_scrolls">卷轴槽位（%1$d/%2$d）</string>
+    <string name="sub_inv_slot_group_infusions">魔药槽位（%1$d/%2$d）</string>
+    <string name="sub_inv_slot_stock">库存：x%1$s</string>
+    <string name="sub_inv_slot_tap_hint">点击槽位即可装备或更换对应类型的物品</string>
 
     <!-- 角色技能 -->
     <string name="sub_ab_points_header">技能点：%1$s · 精通点：%2$s</string>
@@ -53,7 +66,21 @@
     <!-- 角色训练 -->
     <string name="sub_tr_active_title">正在训练</string>
     <string name="sub_tr_cancel_training">取消训练</string>
-    <string name="sub_tr_cancel_confirm">确认取消当前训练？已消耗的 Credits 不会退还。</string>
+    <string name="sub_tr_cancel_confirm">确认取消当前训练「%1$s」？</string>
+    <string name="sub_tr_progress_pct">训练进度：%1$s</string>
+    <string name="sub_tr_remaining_time">剩余时间：%1$s</string>
+    <string name="sub_tr_plan_title">训练计划</string>
+    <string name="sub_tr_plan_subtitle">开启后将在后台按队列自动连续训练，并在完成时推送通知</string>
+    <string name="sub_tr_plan_empty">暂无训练计划。点击下方任意技能的「计划」按钮，即可设置连续训练至指定等级。</string>
+    <string name="sub_tr_plan_clear">清空</string>
+    <string name="sub_tr_plan_remove">移出计划</string>
+    <string name="sub_tr_plan_btn">计划</string>
+    <string name="sub_tr_plan_badge">计划 → %1$d级</string>
+    <string name="sub_tr_plan_item_progress">当前 Lv.%1$d → 目标 Lv.%2$d（剩余 %3$d 级）</string>
+    <string name="sub_tr_plan_dialog_title">设置训练计划：%1$s</string>
+    <string name="sub_tr_plan_dialog_desc">当前 Lv.%1$d / 满级 Lv.%2$d，请输入要连续训练到的目标等级：</string>
+    <string name="sub_tr_plan_target_label">目标等级</string>
+    <string name="sub_tr_plan_max_preset">满级 (Lv.%1$d)</string>
     <string name="sub_tr_train_btn">训练</string>
     <string name="sub_tr_maxed">已满级</string>
     <string name="sub_tr_confirm_title">开始训练</string>
@@ -63,14 +90,31 @@
     <!-- 角色设置 -->
     <string name="sub_se_save">保存设置</string>
     <string name="sub_se_saved">设置已保存。</string>
-    <string name="sub_se_challenge_title">挑战等级</string>
+    <string name="sub_se_challenge_title">游戏难度</string>
+    <string name="sub_se_challenge_desc">提高难度可大幅增加每只怪物的经验收益，但怪物生命值与攻击力也会同步提升。更高难度将随角色等级逐步解锁。</string>
     <string name="sub_se_title_section">显示称号</string>
-    <string name="sub_se_eqsets_title">装备套装设定</string>
-    <string name="sub_se_vital_title">状态栏风格</string>
-    <string name="sub_se_shrine_title">神殿奖杯升级</string>
-    <string name="sub_se_font_title">字体引擎</string>
-    <string name="sub_se_use_custom_font">使用自定义字体</string>
-    <string name="sub_se_quickbar_summary">快捷栏与自动施法配置（%1$d 项）将在保存时自动保留。</string>
+    <string name="sub_se_title_desc">选择在等级下方及论坛中显示的已解锁称号，不同称号会提供对应的被动战斗加成。</string>
+    <string name="sub_se_eqsets_title">装备套装独立配置</string>
+    <string name="sub_se_eqsets_desc">为当前角色的每套装备单独保存技能槽、战斗物品或快捷栏/自动施法配置。切换此项时，共享配置将迁移至套装 1（反之亦然），不同角色可分别设定。</string>
+    <string name="sub_se_vital_title">状态栏样式</string>
+    <string name="sub_se_vital_desc">选择原版圆点充能样式或纯数值进度条样式（主要影响网页端战斗状态栏显示）。</string>
+    <string name="sub_se_shrine_title">雪花祭坛奖杯升级</string>
+    <string name="sub_se_shrine_desc">默认情况下，随等级提升，雪花会要求更多低阶奖杯以自动升级为高阶献祭奖励。可在此覆盖默认行为。</string>
+    <string name="sub_se_quickbar_title">战斗快捷栏设定</string>
+    <string name="sub_se_quickbar_desc">配置战斗界面快捷栏（1~16 号位）显示的法术与技能，点击任意槽位即可选择技能。</string>
+    <string name="sub_se_quickbar_pick_title">快捷栏槽位 %1$s</string>
+    <string name="sub_se_autocast_title">自动施法设定</string>
+    <string name="sub_se_autocast_desc" formatted="false">设定每场战斗开始时自动施放的常驻增益法术。当 MP 低于 10% 时自动施法增益会消散，MP 恢复至 25% 以上后自动重新施放。</string>
+    <string name="sub_se_autocast_pick_title">%1$s</string>
+    <string name="sub_se_autosalvage_title">自动出售 / 自动分解</string>
+    <string name="sub_se_autosalvage_desc">掉落的垃圾装备达到所选品质及以下时，将自动出售或分解为材料。若同一件装备同时满足出售与分解条件，则优先执行品质要求更低的操作。</string>
+    <string name="sub_se_autosalvage_sell">自动出售</string>
+    <string name="sub_se_autosalvage_salvage">自动分解</string>
+    <string name="sub_se_autosalvage_batch_sell">批量设出售</string>
+    <string name="sub_se_autosalvage_batch_salvage">批量设分解</string>
+    <string name="sub_se_autosalvage_expand">展开全部 %1$d 种装备类型</string>
+    <string name="sub_se_autosalvage_collapse">收起装备列表</string>
+    <string name="sub_se_spell_search_hint">搜索技能名称…</string>
 
     <!-- 道具商店 -->
     <string name="sub_shop_buy_tab">商店购买</string>
@@ -105,15 +149,39 @@
     <string name="sub_shrine_owned">拥有：%1$d</string>
 
     <!-- 莫古力邮箱 -->
-    <string name="sub_mm_to">收件人</string>
-    <string name="sub_mm_subject">主题</string>
+    <string name="sub_mm_to">收件人（必填）*</string>
+    <string name="sub_mm_subject">主题（必填）*</string>
+    <string name="sub_mm_subject_placeholder">请输入邮件主题（必填）</string>
+    <string name="sub_mm_subject_required_hint">主题为必填项，未填写无法发送</string>
     <string name="sub_mm_body">正文</string>
-    <string name="sub_mm_attach_credits">附带 Credits（可选）</string>
+    <string name="sub_mm_attach_credits">Credits</string>
+    <string name="sub_mm_attach_hath">Hath</string>
+    <string name="sub_mm_attach_item">物品</string>
+    <string name="sub_mm_attach_equip">装备</string>
+    <string name="sub_mm_attach_section">附件列表（%1$d/10）</string>
+    <string name="sub_mm_attach_empty">暂无附件，点击下方按钮可附带物品、装备、Credits 或 Hath。</string>
+    <string name="sub_mm_remove_all">全部移除</string>
+    <string name="sub_mm_cod_label">货到付款 CoD（Credits）</string>
+    <string name="sub_mm_cod_set">设定 CoD</string>
+    <string name="sub_mm_cod_current">当前 CoD：%1$s C</string>
+    <string name="sub_mm_cod_badge">CoD: %1$s C</string>
+    <string name="sub_mm_funds">当前可用：%1$s</string>
+    <string name="sub_mm_amount_label">数量 / 金额</string>
+    <string name="sub_mm_attach_confirm">添加附件</string>
+    <string name="sub_mm_search_hint">搜索名称…</string>
+    <string name="sub_mm_protected_equip_warn">该装备带有保护锁（🛡️），确定要作为邮件附件发送吗？</string>
     <string name="sub_mm_send">发送邮件</string>
-    <string name="sub_mm_send_confirm">确认向「%1$s」发送邮件？</string>
+    <string name="sub_mm_send_confirm">确认向「%1$s」发送主题为「%2$s」的邮件？</string>
     <string name="sub_mm_back">返回列表</string>
-    <string name="sub_mm_attachments">附件</string>
-    <string name="sub_mm_take_attachments">领取附件</string>
+    <string name="sub_mm_attachments">邮件附件</string>
+    <string name="sub_mm_attachments_claimed">已领取附件记录</string>
+    <string name="sub_mm_take_attachments">领取全部附件</string>
+    <string name="sub_mm_take_cod_confirm">领取附件需支付 %1$s Credits（货到付款 CoD），确认支付并领取？</string>
+    <string name="sub_mm_recall">撤回邮件</string>
+    <string name="sub_mm_return">退回邮件</string>
+    <string name="sub_mm_return_confirm">确认撤回 / 退回这封邮件？</string>
+    <string name="sub_mm_reply">回复</string>
+    <string name="sub_mm_loading_previews">正在解析邮件附件…</string>
     <string name="sub_mm_prev_page">上一页</string>
     <string name="sub_mm_next_page">下一页</string>
     <string name="sub_mm_no_mail">当前文件夹没有邮件。</string>
@@ -160,4 +228,23 @@
     <string name="sub_lot_today">本期</string>
     <string name="sub_lot_weapon_tab">武器抽奖</string>
     <string name="sub_lot_armor_tab">防具抽奖</string>
+    <string name="home_lottery_title">当期彩票</string>
+    <string name="home_lottery_weapon_badge">武器</string>
+    <string name="home_lottery_armor_badge">防具</string>
+    <string name="home_lottery_tickets_brief">已购 %1$s / %2$s</string>
+    <string name="sub_lot_countdown_open">开奖倒计时：%1$s（%2$s）</string>
+    <string name="sub_lot_countdown_closing">已进入停售窗口 · 开奖倒计时：%1$s（%2$s）</string>
+    <string name="sub_lot_schedule_weapon">每日 UTC 00:00</string>
+    <string name="sub_lot_schedule_armor">每日 UTC 12:00</string>
+    <string name="sub_lot_golden_title">黄金彩票券</string>
+    <string name="sub_lot_golden_desc" formatted="false">消耗 1 张黄金彩票券可额外增加 100 张彩票，并在开奖时使你的有效彩票数量翻倍（最高不超过总售出彩票数的 10%）。黄金彩票券仅能通过彩票安慰奖获得。</string>
+    <string name="sub_lot_golden_use_btn">使用黄金彩票券</string>
+    <string name="sub_lot_golden_used_badge">本期已使用黄金彩票券</string>
+    <string name="sub_lot_golden_confirm">确定在本期消耗 1 张黄金彩票券吗？将增加 100 张彩票并在开奖时使有效票数翻倍。</string>
+    <string name="sub_lot_equip_winner">装备头奖得主：%1$s</string>
+    <string name="sub_lot_core_winner">核心头奖得主：%1$s</string>
+    <string name="sub_lot_winner_label">获奖者：%1$s</string>
+    <string name="sub_lot_bet_tracked_hint">已记录本期下注，开奖后将自动推送中奖结果通知。</string>
+    <string name="notif_lottery_weapon_title">武器彩票第 %1$d 期已开奖</string>
+    <string name="notif_lottery_armor_title">防具彩票第 %1$d 期已开奖</string>
 </resources>

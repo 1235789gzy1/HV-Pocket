@@ -87,6 +87,11 @@ class CharacterOverviewRepository @Inject constructor(
         }
     }
 
+    suspend fun refreshCharacter() {
+        needsRefresh = false
+        fetchCharacterOverviewInternal()
+    }
+
     suspend fun refreshCurrencies() {
         fetchCurrenciesInternal()
     }

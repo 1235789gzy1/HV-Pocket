@@ -12,6 +12,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -25,8 +26,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hentaiverse.app.core.hv.HvDictionary
 import com.hentaiverse.app.core.hv.i18n.AffixColorCategory
+import com.hentaiverse.app.core.hv.i18n.EquipAffixDisplayMode
 import com.hentaiverse.app.core.hv.i18n.EquipmentTextTranslator
+import com.hentaiverse.app.feature.character.data.EquipExcellenceRating
+import com.hentaiverse.app.feature.character.data.EquipmentDetail
 import com.hentaiverse.app.feature.character.data.EquipmentQuality
+import com.hentaiverse.app.feature.character.data.EquipmentStatScaler
+import com.hentaiverse.app.feature.character.data.StatHighlightTone
+import java.util.Locale
+
+val LocalEquipAffixDisplayMode = staticCompositionLocalOf { EquipAffixDisplayMode.NAME_AND_EFFECT }
 
 private val LEVEL_REGEX = Regex("""Level\s+(\d+)""", RegexOption.IGNORE_CASE)
 private val TIER_REGEX = Regex("""Tier\s+(\d+)\s*/\s*(\d+)\s*/\s*(\d+)""", RegexOption.IGNORE_CASE)
@@ -68,7 +77,7 @@ fun affixColorFor(category: AffixColorCategory): Color {
 
 /**
  * 统一的装备名称组件：
- *  - 顶部徽章行：品质彩色徽章 + 等级/阶位徽章（与词缀文字分离，互不干扰）
+ *  - 顶部徽章行：品质彩色徽章 + 等级/阶位徽章 + 优秀度评分徽章（如 `传奇 Lv.500 B(41.2%)`）
  *  - 主标题行：前缀词缀分色 + 基础材质/装备类型（标准正文色）+ 后缀词缀分色
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -79,17 +88,35 @@ fun EquipmentStyledName(
     language: String,
     levelOrTier: String? = null,
     tradeStatus: String? = null,
+    detail: EquipmentDetail? = null,
+    excellenceRating: EquipExcellenceRating? = null,
     nameStyle: TextStyle = MaterialTheme.typography.bodyMedium,
     maxLines: Int = 2,
     showEnglishSubtitle: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val isZh = HvDictionary.isZh(language)
-    val parts = remember(rawName, quality, language) {
-        EquipmentTextTranslator.parseStyledParts(rawName, quality, language)
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val affixDisplayMode = LocalEquipAffixDisplayMode.current
+    val parts = remember(rawName, quality, language, affixDisplayMode) {
+        EquipmentTextTranslator.parseStyledParts(rawName, quality, language, affixDisplayMode)
     }
-    val levelBadge = remember(levelOrTier, tradeStatus, isZh) {
-        formatCompactEquipLevel(levelOrTier, tradeStatus, isZh)
+    val resolvedLevelOrTier = levelOrTier ?: detail?.levelOrTier
+    val resolvedTradeStatus = tradeStatus ?: detail?.tradeStatus
+    val levelBadge = remember(resolvedLevelOrTier, resolvedTradeStatus, isZh) {
+        formatCompactEquipLevel(resolvedLevelOrTier, resolvedTradeStatus, isZh)
+    }
+    val resolvedRating = remember(excellenceRating, detail) {
+        excellenceRating ?: detail?.let { EquipmentStatScaler.computeExcellenceRating(it) }
+    }
+    val ratingBadgeText = remember(resolvedRating) {
+        resolvedRating?.let { "${it.grade}(${String.format(Locale.US, "%.1f%%", it.scorePercent)})" }
+    }
+    val ratingBadgeColor = when (resolvedRating?.tone) {
+        StatHighlightTone.GOOD -> if (isDark) Color(0xFF66BB6A) else Color(0xFF2E7D32)
+        StatHighlightTone.MID -> if (isDark) Color(0xFFFFB74D) else Color(0xFFE65100)
+        StatHighlightTone.LOW -> if (isDark) Color(0xFFEF5350) else Color(0xFFC62828)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val prefixColor = affixColorFor(parts.prefixCategory)
     val suffixColor = affixColorFor(parts.suffixCategory)
@@ -116,7 +143,7 @@ fun EquipmentStyledName(
     }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        if (parts.qualityLabel.isNotEmpty() || levelBadge != null) {
+        if (parts.qualityLabel.isNotEmpty() || levelBadge != null || ratingBadgeText != null) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -147,6 +174,21 @@ fun EquipmentStyledName(
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+                if (ratingBadgeText != null) {
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = ratingBadgeColor.copy(alpha = 0.14f),
+                        border = BorderStroke(0.75.dp, ratingBadgeColor.copy(alpha = 0.45f)),
+                    ) {
+                        Text(
+                            text = ratingBadgeText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = ratingBadgeColor,
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                         )
                     }

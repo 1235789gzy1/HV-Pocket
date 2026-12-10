@@ -29,6 +29,7 @@ data class InventoryItemEntry(
     val name: String,
     val quantity: Long,
     val category: InventoryCategory,
+    val isEquippable: Boolean = false,
 )
 
 data class BattleSlotEntry(
@@ -36,12 +37,23 @@ data class BattleSlotEntry(
     val slotId: Int,
     val itemId: String,
     val itemName: String,
-)
+) {
+    val isOccupied: Boolean
+        get() = itemName.isNotBlank() && itemId != "0"
+
+    val acceptedCategory: InventoryCategory
+        get() = when {
+            slotId in 100..199 || slotLabel.startsWith("S", ignoreCase = true) -> InventoryCategory.SCROLLS
+            slotId in 200..299 || slotLabel.startsWith("N", ignoreCase = true) -> InventoryCategory.INFUSIONS
+            else -> InventoryCategory.RESTORATIVES
+        }
+}
 
 data class CharacterInventoryPage(
     val isLoggedIn: Boolean = true,
     val items: List<InventoryItemEntry> = emptyList(),
     val battleSlots: List<BattleSlotEntry> = emptyList(),
+    val serverMessage: String? = null,
 )
 
 // ─── Abilities Models (ss=ab) ─────────────────────────────────────────────────
@@ -72,6 +84,8 @@ data class AbilitySlotEntry(
     val slotType: AbilitySlotType = AbilitySlotType.MAJOR_RED,
     val unlockCostMasteryPoints: Int? = null,
     val equippedAbilityId: String = "",
+    val iconSheetUrl: String = "",
+    val iconOffsetX: Int = 0,
 )
 
 data class AbilityEntry(
@@ -92,6 +106,8 @@ data class AbilityEntry(
     val slottedInSlotId: String? = null,
     val canReset: Boolean = false,
     val resetCost: Int = 0,
+    val iconSheetUrl: String = "",
+    val iconOffsetX: Int = 0,
 )
 
 data class CharacterAbilitiesPage(
@@ -113,6 +129,10 @@ data class ActiveTrainingInfo(
     val name: String,
     val remainingText: String,
     val cancelId: String? = null,
+    val progressPercent: Float = 0f,
+    val totalSeconds: Long = 0L,
+    val remainingSeconds: Long = 0L,
+    val fetchedAtMillis: Long = System.currentTimeMillis(),
 )
 
 data class TrainingEntry(
@@ -145,6 +165,28 @@ data class SettingsRadioOption(
     val selected: Boolean = false,
 )
 
+data class SettingsSelectOption(
+    val value: String,
+    val label: String,
+)
+
+data class SettingsSelectSlot(
+    val fieldName: String,
+    val label: String,
+    val selectedValue: String,
+    val options: List<SettingsSelectOption>,
+)
+
+data class AutoSalvageRow(
+    val equipName: String,
+    val sellFieldName: String,
+    val selectedSellValue: String,
+    val sellOptions: List<SettingsSelectOption>,
+    val salvageFieldName: String,
+    val selectedSalvageValue: String,
+    val salvageOptions: List<SettingsSelectOption>,
+)
+
 data class CharacterSettingsPage(
     val isLoggedIn: Boolean = true,
     val challengeLevels: List<SettingsRadioOption> = emptyList(),
@@ -160,6 +202,10 @@ data class CharacterSettingsPage(
     val eqsSkillbar: Boolean = false,
     val vitalStyleOptions: List<SettingsRadioOption> = emptyList(),
     val trophyUpgradeOptions: List<SettingsRadioOption> = emptyList(),
+    val quickbarSlots: List<SettingsSelectSlot> = emptyList(),
+    val autocastSlots: List<SettingsSelectSlot> = emptyList(),
+    val autocastUpkeep: String = "",
+    val autoSalvageRows: List<AutoSalvageRow> = emptyList(),
     val rawFormDefaults: Map<String, String> = emptyMap(),
     val preservedExtraFieldCount: Int = 0,
     val serverMessage: String? = null,
@@ -210,15 +256,23 @@ class CharacterSubPagesParser @Inject constructor() {
             val nameEl = tds[0].selectFirst("div[id^=item_]") ?: tds[0]
             val name = nameEl.text().trim()
             if (name.isBlank()) return@forEach
+            val onclick = nameEl.attr("onclick")
             val rawId = nameEl.id().removePrefix("item_").takeIf { it.isNotBlank() && it != nameEl.id() }
-                ?: Regex("""set_item\((\d+)\)""").find(nameEl.attr("onclick"))?.groupValues?.getOrNull(1)
+                ?: Regex("""set_item\((\d+)\)""").find(onclick)?.groupValues?.getOrNull(1)
                 ?: ""
             val qty = tds[1].text().replace(",", "").trim().toLongOrNull() ?: 0L
+            val category = categorizeItem(name, rawId)
+            val idNum = rawId.toIntOrNull()
+            val isEquippable = rawId.isNotBlank() && (
+                onclick.contains("set_item", ignoreCase = true) ||
+                    (idNum != null && (idNum in 11000..13999 || idNum in 19000..19999))
+                )
             items += InventoryItemEntry(
                 itemId = rawId,
                 name = name,
                 quantity = qty,
-                category = categorizeItem(name, rawId),
+                category = category,
+                isEquippable = isEquippable,
             )
         }
 
@@ -246,6 +300,7 @@ class CharacterSubPagesParser @Inject constructor() {
             isLoggedIn = true,
             items = items,
             battleSlots = battleSlots,
+            serverMessage = extractServerMessage(doc),
         )
     }
 
@@ -294,6 +349,22 @@ class CharacterSubPagesParser @Inject constructor() {
     private val treeImgSlugRegex = Regex("""/t([ad])([a-z0-9]+)\.png""", RegexOption.IGNORE_CASE)
     private val resetAbilityRegex = Regex("""do_reset_ability\(\s*(\d+)\s*,\s*(\d+)\s*\)""", RegexOption.IGNORE_CASE)
     private val resetAllRegex = Regex("""do_reset_all\(\s*(\d+)\s*\)""", RegexOption.IGNORE_CASE)
+    private val bgImageUrlRegex = Regex("""background-image\s*:\s*url\(\s*['"]?([^'")]+)['"]?\s*\)""", RegexOption.IGNORE_CASE)
+    private val bgPosXRegex = Regex("""background-position\s*:\s*(-?\d+)\s*px""", RegexOption.IGNORE_CASE)
+
+    /** 解析 HV 技能雪碧图样式：`background-image:url(/y/t/3.png);background-position:-34px 2px`。 */
+    private fun parseAbilitySpriteStyle(style: String): Pair<String, Int> {
+        if (style.isBlank()) return "" to 0
+        val rawUrl = bgImageUrlRegex.find(style)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        if (rawUrl.isBlank()) return "" to 0
+        val fullUrl = when {
+            rawUrl.startsWith("http://", ignoreCase = true) || rawUrl.startsWith("https://", ignoreCase = true) -> rawUrl
+            rawUrl.startsWith("/") -> "https://hentaiverse.org$rawUrl"
+            else -> "https://hentaiverse.org/$rawUrl"
+        }
+        val rawX = bgPosXRegex.find(style)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+        return fullUrl to kotlin.math.abs(rawX)
+    }
 
     private fun detectSlotType(styleOrSrc: String, slotNum: Int): AbilitySlotType {
         val low = styleOrSrc.lowercase()
@@ -390,6 +461,7 @@ class CharacterSubPagesParser @Inject constructor() {
                 AbilitySlotType.SPECIAL_BLUE -> "Blue"
                 AbilitySlotType.SPECIAL_PURPLE -> "Purple"
             }
+            val (slotIconUrl, slotIconOffsetX) = if (isLocked) "" to 0 else parseAbilitySpriteStyle(el.attr("style"))
             slots += AbilitySlotEntry(
                 slotId = rawId,
                 group = group,
@@ -402,6 +474,8 @@ class CharacterSubPagesParser @Inject constructor() {
                 slotType = slotType,
                 unlockCostMasteryPoints = unlockCost,
                 equippedAbilityId = equippedAbilityId,
+                iconSheetUrl = slotIconUrl,
+                iconOffsetX = slotIconOffsetX,
             )
         }
 
@@ -494,6 +568,9 @@ class CharacterSubPagesParser @Inject constructor() {
             val group = meta?.categoryEn ?: inferAbilityGroup(el, abilityId.toIntOrNull() ?: 0)
             val slottedSlotId = slottedByNameLower[name.lowercase()]
             val key = name.lowercase()
+            val abSpriteStyle = slotInnerEl.attr("style").takeIf { it.contains("background-image", ignoreCase = true) }
+                ?: el.selectFirst("[style*=/y/t/]")?.attr("style").orEmpty()
+            val (abIconUrl, abIconOffsetX) = parseAbilitySpriteStyle(abSpriteStyle)
             val existing = abilitiesByKey[key]
             if (existing == null || (!existing.canUpgrade && canUpgrade)) {
                 abilitiesByKey[key] = AbilityEntry(
@@ -514,6 +591,8 @@ class CharacterSubPagesParser @Inject constructor() {
                     slottedInSlotId = slottedSlotId,
                     canReset = resetImg != null && resetMatch != null,
                     resetCost = resetMatch?.groupValues?.getOrNull(2)?.toIntOrNull() ?: 0,
+                    iconSheetUrl = abIconUrl,
+                    iconOffsetX = abIconOffsetX,
                 )
             }
         }
@@ -683,8 +762,28 @@ class CharacterSubPagesParser @Inject constructor() {
         if (cancelEl == null && candidateText.isNullOrBlank()) return null
 
         val text = candidateText.orEmpty()
-        val nameMatch = Regex("""(?:Currently training|Training)\s*:?\s*([A-Za-z][A-Za-z0-9 '\-]+?)(?:\s*\(|\s*[-–]|\s*Time|\s*$|!)""", RegexOption.IGNORE_CASE)
-            .find(text)?.groupValues?.getOrNull(1)?.trim()
+        val strongName = progressBox?.selectFirst("strong")?.text()?.trim()?.takeIf { it.isNotBlank() }
+        val nameMatch = strongName
+            ?: Regex("""(?:Currently training|Training)\s*:?\s*([A-Za-z][A-Za-z0-9 '\-]+?)(?:\.|\s*\(|\s*[-–]|\s*Time|\s*Progress|\s*$|!)""", RegexOption.IGNORE_CASE)
+                .find(text)?.groupValues?.getOrNull(1)?.trim()
+
+        val html = doc.html()
+        val startTime = Regex("""var\s+start_time\s*=\s*(\d+)""").find(html)?.groupValues?.getOrNull(1)?.toLongOrNull()
+        val totalTime = Regex("""var\s+total_time\s*=\s*(\d+)""").find(html)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+        val endTime = Regex("""var\s+end_time\s*=\s*(\d+)""").find(html)?.groupValues?.getOrNull(1)?.toLongOrNull()
+        val remainingSec = if (startTime != null && endTime != null) {
+            (endTime - startTime).coerceAtLeast(0L)
+        } else 0L
+
+        val pctFromDom = doc.selectFirst("#train_progcnt")?.text()?.trim()?.toFloatOrNull()
+        val progressPct = when {
+            totalTime > 0L && remainingSec >= 0L && endTime != null -> {
+                (((totalTime - remainingSec).coerceAtLeast(0L)).toFloat() / totalTime.toFloat() * 100f).coerceIn(0f, 100f)
+            }
+            pctFromDom != null -> pctFromDom.coerceIn(0f, 100f)
+            else -> 0f
+        }
+
         val remainingMatch = Regex("""(\d+\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?:\s*(?:and|,)?\s*\d+\s*(?:minutes?|mins?|m|seconds?|secs?|s))*)""", RegexOption.IGNORE_CASE)
             .find(text)?.groupValues?.getOrNull(1)?.trim()
 
@@ -692,6 +791,10 @@ class CharacterSubPagesParser @Inject constructor() {
             name = nameMatch?.takeIf { it.isNotBlank() } ?: "Training in Progress",
             remainingText = remainingMatch ?: text,
             cancelId = cancelId,
+            progressPercent = progressPct,
+            totalSeconds = totalTime,
+            remainingSeconds = remainingSec,
+            fetchedAtMillis = System.currentTimeMillis(),
         )
     }
 
@@ -791,6 +894,40 @@ class CharacterSubPagesParser @Inject constructor() {
         val vitalStyleOptions = parseSettingsBlockRadios(doc, "Vital Bar Style", "vitalstyle")
         val trophyUpgradeOptions = parseSettingsBlockRadios(doc, "Shrine Trophy Upgrades", "trophyupgrade")
 
+        // Quickbar Slots (#settings_quickbar)
+        val quickbarSlots = parseSettingsSelectSlots(doc.select("#settings_quickbar tr"))
+
+        // Auto-Cast Slots (#settings_autocast) + Upkeep (#settings_upkeep)
+        val autocastSlots = parseSettingsSelectSlots(doc.select("#settings_autocast tr"))
+        val autocastUpkeep = doc.selectFirst("#settings_upkeep")?.text()?.trim().orEmpty()
+
+        // Auto-Sell / Auto-Salvage (#settings_autosalvage)
+        val autoSalvageRows = mutableListOf<AutoSalvageRow>()
+        doc.select("#settings_autosalvage tr").forEach { tr ->
+            val tds = tr.select("td")
+            if (tds.size < 3) return@forEach
+            val equipName = tds[0].text().trim()
+            val sellSelect = tds[1].selectFirst("select") ?: return@forEach
+            val salvageSelect = tds[2].selectFirst("select") ?: return@forEach
+            val sellOpts = parseSelectOptions(sellSelect)
+            val salvageOpts = parseSelectOptions(salvageSelect)
+            val sellSelected = sellSelect.selectFirst("option[selected]")?.attr("value")
+                ?: sellOpts.firstOrNull()?.value.orEmpty()
+            val salvageSelected = salvageSelect.selectFirst("option[selected]")?.attr("value")
+                ?: salvageOpts.firstOrNull()?.value.orEmpty()
+            if (equipName.isNotBlank()) {
+                autoSalvageRows += AutoSalvageRow(
+                    equipName = equipName,
+                    sellFieldName = sellSelect.attr("name").trim(),
+                    selectedSellValue = sellSelected,
+                    sellOptions = sellOpts,
+                    salvageFieldName = salvageSelect.attr("name").trim(),
+                    selectedSalvageValue = salvageSelected,
+                    salvageOptions = salvageOpts,
+                )
+            }
+        }
+
         return CharacterSettingsPage(
             isLoggedIn = true,
             challengeLevels = challengeLevels,
@@ -806,10 +943,45 @@ class CharacterSubPagesParser @Inject constructor() {
             eqsSkillbar = eqsSkillbar,
             vitalStyleOptions = vitalStyleOptions,
             trophyUpgradeOptions = trophyUpgradeOptions,
+            quickbarSlots = quickbarSlots,
+            autocastSlots = autocastSlots,
+            autocastUpkeep = autocastUpkeep,
+            autoSalvageRows = autoSalvageRows,
             rawFormDefaults = rawDefaults,
             preservedExtraFieldCount = extraFieldCount,
             serverMessage = extractServerMessage(doc),
         )
+    }
+
+    private fun parseSettingsSelectSlots(rows: List<Element>): List<SettingsSelectSlot> {
+        val result = mutableListOf<SettingsSelectSlot>()
+        rows.forEach { tr ->
+            val tds = tr.select("td")
+            if (tds.size < 2) return@forEach
+            val label = tds[0].text().trim()
+            val select = tds[1].selectFirst("select") ?: return@forEach
+            val fieldName = select.attr("name").trim()
+            if (fieldName.isBlank()) return@forEach
+            val options = parseSelectOptions(select)
+            val selectedVal = select.selectFirst("option[selected]")?.attr("value")
+                ?: options.firstOrNull()?.value.orEmpty()
+            result += SettingsSelectSlot(
+                fieldName = fieldName,
+                label = label.ifBlank { fieldName },
+                selectedValue = selectedVal,
+                options = options,
+            )
+        }
+        return result
+    }
+
+    private fun parseSelectOptions(select: Element): List<SettingsSelectOption> {
+        return select.select("option").map { opt ->
+            SettingsSelectOption(
+                value = opt.attr("value").trim(),
+                label = opt.text().trim(),
+            )
+        }
     }
 
     private fun parseSettingsBlockRadios(

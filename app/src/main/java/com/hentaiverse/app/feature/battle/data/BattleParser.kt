@@ -418,6 +418,14 @@ class BattleParser @Inject constructor() {
             }
         }
 
+        // 解析原版 30 秒倒计时：var end_time = 1795258970; var time_skew = 1795258940 - Math.floor(Date.now() / 1000);
+        val htmlText = doc.html()
+        val endTime = Regex("""var\s+end_time\s*=\s*(\d+)""").find(htmlText)?.groupValues?.get(1)?.toLongOrNull()
+        val serverNow = Regex("""var\s+time_skew\s*=\s*(\d+)\s*-""").find(htmlText)?.groupValues?.get(1)?.toLongOrNull()
+        val remainingSeconds = if (endTime != null && serverNow != null) {
+            (endTime - serverNow).toInt().coerceIn(0, 300)
+        } else null
+
         return BattleRiddleData(
             imageUrl = imageUrl,
             formAction = formAction,
@@ -425,6 +433,7 @@ class BattleParser @Inject constructor() {
             hiddenInputs = hiddenInputs,
             submitName = submitName,
             submitValue = submitValue,
+            remainingSeconds = remainingSeconds,
             options = options,
         )
     }

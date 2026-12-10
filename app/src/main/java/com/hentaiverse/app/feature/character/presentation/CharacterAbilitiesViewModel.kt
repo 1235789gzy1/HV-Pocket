@@ -1,5 +1,8 @@
 package com.hentaiverse.app.feature.character.presentation
 
+import android.graphics.BitmapFactory
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hentaiverse.app.core.network.HvHttpClient
@@ -8,12 +11,15 @@ import com.hentaiverse.app.feature.character.data.CharacterAbilitiesPage
 import com.hentaiverse.app.feature.character.data.CharacterSubPagesParser
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
 data class CharacterAbilitiesUiState(
@@ -21,6 +27,7 @@ data class CharacterAbilitiesUiState(
     val isSubmitting: Boolean = false,
     val currentUrl: String = CharacterAbilitiesViewModel.ABILITIES_URL,
     val page: CharacterAbilitiesPage = CharacterAbilitiesPage(),
+    val spriteSheets: Map<String, ImageBitmap> = emptyMap(),
     val errorMessage: String? = null,
     val statusMessage: String? = null,
 )
@@ -31,6 +38,7 @@ class CharacterAbilitiesViewModel @Inject constructor(
     private val parser: CharacterSubPagesParser,
 ) : ViewModel() {
 
+    private val spriteCache = ConcurrentHashMap<String, ImageBitmap>()
     private val _uiState = MutableStateFlow(CharacterAbilitiesUiState(isLoading = true))
     val uiState: StateFlow<CharacterAbilitiesUiState> = _uiState.asStateFlow()
 
@@ -53,9 +61,11 @@ class CharacterAbilitiesViewModel @Inject constructor(
                     it.copy(
                         isLoading = false,
                         page = parsed,
+                        spriteSheets = spriteCache.toMap(),
                         statusMessage = parsed.serverMessage ?: it.statusMessage,
                     )
                 }
+                loadMissingSpriteSheets(parsed)
             }
         }
     }
@@ -126,9 +136,38 @@ class CharacterAbilitiesViewModel @Inject constructor(
                     it.copy(
                         isSubmitting = false,
                         page = parsed,
+                        spriteSheets = spriteCache.toMap(),
                         statusMessage = parsed.serverMessage,
                     )
                 }
+                loadMissingSpriteSheets(parsed)
+            }
+        }
+    }
+
+    /** 并行拉取并缓存本页所需的 HV 技能雪碧图（复用代理与会话 Cookie）。 */
+    private fun loadMissingSpriteSheets(page: CharacterAbilitiesPage) {
+        val urls = buildSet {
+            page.slots.forEach { if (it.iconSheetUrl.isNotBlank()) add(it.iconSheetUrl) }
+            page.abilities.forEach { if (it.iconSheetUrl.isNotBlank()) add(it.iconSheetUrl) }
+        }.filter { !spriteCache.containsKey(it) }
+        if (urls.isEmpty()) return
+
+        viewModelScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                urls.map { url ->
+                    async {
+                        val bytes = httpClient.getBytes(url) ?: return@async null
+                        val bmp = runCatching {
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                        }.getOrNull() ?: return@async null
+                        url to bmp
+                    }
+                }.awaitAll().filterNotNull()
+            }
+            if (loaded.isNotEmpty()) {
+                loaded.forEach { (url, bmp) -> spriteCache[url] = bmp }
+                _uiState.update { it.copy(spriteSheets = spriteCache.toMap()) }
             }
         }
     }

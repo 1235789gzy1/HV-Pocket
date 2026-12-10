@@ -5,6 +5,7 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
 import com.hentaiverse.app.core.notification.HvNotificationManager
+import com.hentaiverse.app.core.service.KeepAliveController
 import com.hentaiverse.app.feature.news.domain.NewsMonitorManager
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -49,6 +50,15 @@ class HentaiverseApplication : Application(), Configuration.Provider {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             preferencesRepository.prefs.map { it.language }.distinctUntilChanged().collect {
                 notificationManager.createChannels(it)
+            }
+        }
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            preferencesRepository.prefs.map { it.keepAliveEnabled }.distinctUntilChanged().collect { enabled ->
+                if (enabled) {
+                    KeepAliveController.start(applicationContext)
+                } else {
+                    KeepAliveController.stop(applicationContext)
+                }
             }
         }
         newsMonitorManager.startMonitoring()

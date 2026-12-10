@@ -239,7 +239,7 @@ private fun EquipmentDetailFullBody(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // 1. 装备名称（品质徽章 + 等级徽章 + 词缀分色）
+        // 1. 装备名称（品质徽章 + 等级徽章 + 评分徽章 + 词缀分色）
         item(key = "header_name") {
             EquipmentStyledName(
                 rawName = detail.name.ifBlank { stringResource(R.string.eqa_detail_title) },
@@ -247,6 +247,7 @@ private fun EquipmentDetailFullBody(
                 language = language,
                 levelOrTier = formattedLevelOrTier,
                 tradeStatus = detail.tradeStatus,
+                excellenceRating = excellence,
                 nameStyle = MaterialTheme.typography.titleMedium,
                 maxLines = 3,
                 showEnglishSubtitle = true,
