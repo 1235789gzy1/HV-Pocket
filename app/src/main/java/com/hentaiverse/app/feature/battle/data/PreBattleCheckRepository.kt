@@ -6,6 +6,7 @@ import com.hentaiverse.app.feature.character.data.CharacterSubPagesParser
 import com.hentaiverse.app.feature.character.data.DynEquipData
 import com.hentaiverse.app.feature.character.data.EquipmentParser
 import com.hentaiverse.app.feature.character.data.EquipmentQuality
+import com.hentaiverse.app.feature.character.data.EquippedGearCache
 import com.hentaiverse.app.feature.character.data.InventoryCategory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -112,6 +113,8 @@ class PreBattleCheckRepository @Inject constructor(
     private val equipmentParser: EquipmentParser,
     private val subPagesParser: CharacterSubPagesParser,
     private val battleStateManager: BattleStateManager,
+    private val equippedGearCache: EquippedGearCache,
+    private val equippedBattleItemsCache: EquippedBattleItemsCache,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow(PreBattleCheckState())
@@ -168,6 +171,9 @@ class PreBattleCheckRepository @Inject constructor(
             }
 
             val parsedEqPage = if (eqRes.isSuccess) equipmentParser.parseEquipmentPage(eqRes.body) else null
+            if (parsedEqPage != null && parsedEqPage.isLoggedIn) {
+                equippedGearCache.updateFromEquipmentPage(parsedEqPage)
+            }
             val dynMap: Map<Long, DynEquipData> = if (
                 parsedEqPage != null &&
                 parsedEqPage.isLoggedIn &&
@@ -193,9 +199,9 @@ class PreBattleCheckRepository @Inject constructor(
                         }
                     }
                     val rawCond = detail?.condition
-                    val condPct = rawCond?.let { PERCENT_REGEX.find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
+                    val condPct = parseDurabilityPercent(rawCond)
                     val rawEnergy = detail?.energy
-                    val energyPct = rawEnergy?.let { PERCENT_REGEX.find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
+                    val energyPct = parseDurabilityPercent(rawEnergy)
                     PreBattleEquipDurability(
                         slotName = slot.slotName,
                         itemName = slot.itemName,
@@ -215,6 +221,7 @@ class PreBattleCheckRepository @Inject constructor(
             val itemSlots = if (invRes.isSuccess) {
                 val invPage = subPagesParser.parseInventory(invRes.body)
                 if (!invPage.isLoggedIn) emptyList() else {
+                    equippedBattleItemsCache.updateFromInventorySlots(invPage.battleSlots)
                     val byId = invPage.items.filter { it.itemId.isNotBlank() }.associateBy { it.itemId }
                     val byName = invPage.items.associateBy { it.name.lowercase() }
                     invPage.battleSlots.map { slot ->
@@ -323,13 +330,13 @@ class PreBattleCheckRepository @Inject constructor(
             }
 
             val formAction = form.absUrl("action").takeIf { it.isNotBlank() } ?: REPAIR_EQUIPPED_URL
-            val formBuilder = FormBody.Builder()
+            val formFields = mutableListOf<Pair<String, String>>()
 
             // Hidden inputs (e.g. postoken)
             form.select("input[type=hidden][name]").forEach { input ->
                 val name = input.attr("name").trim()
                 if (name.isNotEmpty()) {
-                    formBuilder.add(name, input.attr("value"))
+                    formFields += name to input.attr("value")
                 }
             }
 
@@ -340,7 +347,7 @@ class PreBattleCheckRepository @Inject constructor(
                     val value = cb.attr("value").trim()
                     if (value.isNotEmpty()) {
                         eqIds += value
-                        formBuilder.add("eqids[]", value)
+                        formFields += "eqids[]" to value
                     }
                 }
             }
@@ -361,34 +368,22 @@ class PreBattleCheckRepository @Inject constructor(
             val submitBtn = form.selectFirst("#equipsubmit, input[type=submit], button[type=submit]")
             val submitName = submitBtn?.attr("name")?.trim().orEmpty()
             if (submitName.isNotEmpty()) {
-                formBuilder.add(submitName, submitBtn?.attr("value").orEmpty())
+                formFields += submitName to submitBtn?.attr("value").orEmpty()
             }
 
-            val postResult = withContext(Dispatchers.IO) {
-                val client = httpClient.getClient()
-                val request = Request.Builder()
-                    .url(formAction)
-                    .post(formBuilder.build())
-                    .build()
-                client.newCall(request).execute().use { response ->
-                    val bodyStr = response.body?.string().orEmpty()
-                    Triple(response.isSuccessful, response.code, bodyStr)
-                }
-            }
-
-            val (ok, code, postBody) = postResult
-            if (!ok) {
+            val postRes = httpClient.postFormEntries(formAction, formFields)
+            if (!postRes.isSuccess) {
                 _state.update {
                     it.copy(
                         isRepairing = false,
                         repairOutcome = QuickRepairOutcome.FAILED,
-                        repairMessage = "HTTP $code",
+                        repairMessage = postRes.errorMessage ?: "HTTP ${postRes.statusCode}",
                     )
                 }
                 return
             }
 
-            val postDoc = Jsoup.parse(postBody, BASE_URL)
+            val postDoc = Jsoup.parse(postRes.body, BASE_URL)
             val serverMsg = postDoc.selectFirst("#messagebox_outer, #messagebox")
                 ?.text()?.trim()?.takeIf { it.isNotBlank() }
 
@@ -421,5 +416,18 @@ class PreBattleCheckRepository @Inject constructor(
         private const val INVENTORY_URL = "https://hentaiverse.org/?s=Character&ss=it"
         private const val REPAIR_EQUIPPED_URL = "https://hentaiverse.org/?s=Bazaar&ss=am&screen=repair&filter=equipped"
         private val PERCENT_REGEX = Regex("""(\d+)\s*%""")
+        private val FRACTION_REGEX = Regex("""(\d+)\s*/\s*(\d+)""")
+
+        /** 同时兼容 `87%`、`347 / 400 (87%)` 和纯分数 `347 / 400` 格式。 */
+        internal fun parseDurabilityPercent(raw: String?): Int? {
+            if (raw.isNullOrBlank()) return null
+            PERCENT_REGEX.find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { return it.coerceIn(0, 100) }
+            FRACTION_REGEX.find(raw)?.let { m ->
+                val cur = m.groupValues[1].toLongOrNull() ?: return null
+                val max = m.groupValues[2].toLongOrNull()?.takeIf { it > 0L } ?: return null
+                return ((cur * 100L) / max).toInt().coerceIn(0, 100)
+            }
+            return null
+        }
     }
 }

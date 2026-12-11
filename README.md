@@ -1,78 +1,94 @@
 # HentaiverseApp
 
-A deeply customized Android client for [HentaiVerse](https://hentaiverse.org) — a free online game hosted by E-Hentai.org.
+English | [简体中文](README.zh-CN.md)
 
-## Tech Stack
+An unofficial native Android client for [HentaiVerse](https://hentaiverse.org), built with Kotlin, Jetpack Compose and Material 3. Game pages are parsed into native screens; an embedded WebView handles sign-in and interactive verification.
 
-| Layer | Technology |
-|---|---|
-| Language | Kotlin |
-| UI | Jetpack Compose + Material 3 |
-| Architecture | MVVM + Clean Architecture (feature modules) |
-| DI | Hilt |
-| Navigation | Navigation Compose |
-| Networking | OkHttp 4 + Retrofit 2 |
-| Serialization | Kotlinx Serialization |
-| Storage | Room + DataStore Preferences |
-| Image Loading | Coil 3 |
-| Target ABI | arm64-v8a only |
-| Min SDK | API 35 (Android 15) |
+**Current version: 0.3.0-beta3** · **Android 15+ (API 35)** · **arm64-v8a**
+
+[Download releases](https://github.com/1235789gzy1/HentaiverseAPP/releases) · [Report an issue](https://github.com/1235789gzy1/HentaiverseAPP/issues)
 
 ## Features
 
-- **4-Tab Bottom Navigation**: World / Battle / Inventory / Settings
-- **Multi-language**: English, 简体中文, 繁體中文, 日本語
-- **Proxy Support**: HTTP/SOCKS proxy for all network requests
-- **CF Login Flow**: Embedded WebView for Cloudflare + E-Hentai login
-- **Cookie Bridge**: Automatic cookie import from WebView to OkHttp session
-- **Themeable UI**: Material You dynamic colors + reserved slots for future themes
+### Character
+- Overview, equipment and inventory management, abilities, training and Hath Perks.
+- Equipment quality colors, affix descriptions, filtering and stat comparison; battle-item slot management.
+- Training plans and completion notifications; stamina recovery and difficulty shortcuts.
+- Persistent and Isekai world switching, with a distinct Isekai theme.
+- Shared memory and disk caching for ability sprites to avoid repeated downloads.
 
-## Project Structure
+### Battle
+- Native battle controls, enemy status effects, skillbook and item panels, battle log and settlement statistics.
+- Visual condition-rule editor: combine conditions, equipment checks, status/resource checks and target filters with skill, item, sequence and reminder actions.
+- Editable quick macros, long-press step reordering and optional active-buff skipping. The default three-draught macro refreshes draughts even while their effects remain active.
+- Unified item icons and names in selectors and rule actions; customizable status-effect display, fullscreen behavior and UI layout.
+- Pre-battle checks, random-encounter monitoring and notifications.
 
-```
-app/src/main/java/com/hentaiverse/app/
-├── HentaiverseApplication.kt   # Hilt app class
-├── MainActivity.kt             # Single activity
-├── core/
-│   ├── network/                # OkHttp, proxy, cookie jar
-│   ├── data/                   # Room DB, DataStore, repos
-│   ├── domain/                 # Domain models, repo interfaces
-│   └── ui/theme/               # Material3 theme, colors, type, shapes
-├── di/                         # Hilt modules
-├── feature/
-│   ├── auth/                   # WebView login + CF handling
-│   ├── world/                  # World tab (character, map, quests)
-│   ├── battle/                 # Battle tab (combat, monsters, arena)
-│   ├── inventory/              # Inventory tab (items, equipment, shop, forge)
-│   └── settings/               # Settings tab (proxy, theme, language, account)
-└── navigation/                 # NavHost, Screen routes, bottom bar
-```
+### Bazaar
+- Item shop, market and reference prices, currency exchange, lottery tracking, MoogleMail, Shrine and Monster Lab.
+- Armory repair, upgrades, enchantments and stat fusion, including an automatic fusion planner.
+- Item/equipment mail attachments, Shrine reward summaries and inventory-aware actions.
 
-## Building
+### Application
+- English and Simplified Chinese interface and game terminology.
+- Material 3, light/dark themes and optional dynamic colors.
+- WebView login with session-cookie synchronization; configurable HTTP/SOCKS proxy for game requests.
+- Background monitoring, update checking and configurable screen layouts.
 
-Requires Android Studio Ladybug (2024.2.1) or later.
+## Beta 3 highlights
+
+This release adds the condition-rule engine and quick macros, configurable battle layouts, richer settlement information, currency exchange and Hath Perks pages. It also improves home-page caching, mail and equipment interactions, introduces 28 vector item icons with shared labels, persists ability sprites, and fixes item-panel system-bar padding and draught refresh behavior.
+
+This is a beta. Verify action rules and macro steps before use; server-side state and game-page changes can affect parsing and actions. Include reproduction steps and sanitized logs in issue reports, not account cookies or credentials.
+
+## Install
+
+1. Open [Releases](https://github.com/1235789gzy1/HentaiverseAPP/releases) and select the desired beta.
+2. Install `app-debug.apk` on an Android 15+ ARM64 device. Debug builds use package `com.hentaiverse.app.debug`.
+3. `app-release-unsigned.apk` is an **unsigned** optimized build: sign it with your own key before installation. Its package is `com.hentaiverse.app`.
+4. In-place upgrades require a matching package name and signing key. Local and GitHub CI debug keys may differ; preserve important data before changing build sources.
+
+Complete login and any interactive verification in the embedded WebView. The game client imports session cookies automatically. Proxy configuration for OkHttp game requests does not automatically configure the login WebView; that follows the device/WebView network configuration.
+
+## Build and test
+
+Requirements: JDK 21 (used by CI), Android SDK Platform 35, and the included Gradle wrapper. JVM bytecode targets Java 17. Configure `sdk.dir` in your local `local.properties`, or use the Android SDK environment variables.
 
 ```bash
-./gradlew assembleDebug
+# Linux / macOS
+./gradlew testDebugUnitTest assembleDebug assembleRelease
+
+# Windows PowerShell
+.\gradlew.bat testDebugUnitTest assembleDebug assembleRelease
 ```
 
-The APK targets arm64-v8a only and requires Android 15 (API 35)+.
+Outputs:
+- Debug APK: `app/build/outputs/apk/debug/app-debug.apk`
+- Unsigned release APK: `app/build/outputs/apk/release/app-release-unsigned.apk`
+- Test report: `app/build/reports/tests/testDebugUnitTest/index.html`
 
-## Login Flow
+The release build uses code/resource shrinking. No private release signing key is included in this repository.
 
-1. App opens → checks for existing session cookies
-2. If no session → opens embedded WebView at forums.e-hentai.org login page
-3. User manually completes Cloudflare verification (human interaction required)
-4. User fills in EH credentials and submits
-5. App detects redirect to hentaiverse.org → imports cookies from WebView to OkHttp
-6. All subsequent API requests carry the session cookies automatically
+## Project structure
 
-## Proxy Configuration
+```text
+app/src/main/java/com/hentaiverse/app/
+├── core/          # Networking, persistence, dictionaries, shared UI
+├── di/            # Hilt dependency injection
+├── feature/
+│   ├── auth/      # Login and session import
+│   ├── character/ # Overview, inventory, equipment, abilities, training
+│   ├── battle/    # Parsing, rules, macros, battle UI and statistics
+│   ├── bazaar/    # Shop, market, armory, mail and other facilities
+│   ├── news/      # Background monitoring and notifications
+│   └── settings/  # Preferences and layout configuration
+└── navigation/    # Routes and navigation
+```
 
-Go to **Settings → Proxy** to configure:
-- Proxy type: HTTP or SOCKS5
-- Host and port
-- Optional username/password authentication
+The single `:app` module uses MVVM-style feature organization, Hilt, Coroutines/StateFlow, OkHttp, Jsoup, Kotlinx Serialization, Room, DataStore and Coil 3. Reference pages, captures and local tools are excluded from version control.
 
-The proxy applies to all OkHttp requests (game API calls). The WebView login
-uses the system proxy or the host device's network settings.
+## CI and releases
+
+GitHub Actions runs unit tests and builds debug and unsigned release APKs on pushes to `main`/`master` and pull requests targeting those branches. Pushing a `v*` tag also publishes those APKs to GitHub Releases. Tags containing `beta`, `alpha` or `rc` are marked as prereleases.
+
+HentaiverseApp is a community project and is not affiliated with HentaiVerse or E-Hentai.

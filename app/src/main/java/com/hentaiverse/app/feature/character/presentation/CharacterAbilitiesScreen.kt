@@ -100,7 +100,7 @@ fun CharacterAbilitiesScreen(navController: NavController) {
         },
     ) { ip ->
         Column(Modifier.fillMaxSize().padding(ip)) {
-            HvSubTabRow(characterSubTabs(), 2, { navToCharacter(navController, it) }, scrollable = true)
+            CharacterSubTabRow(navController, selectedLogicalIndex = 2)
             if (state.isLoading || state.isSubmitting) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }

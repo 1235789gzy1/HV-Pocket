@@ -4,13 +4,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hentaiverse.app.R
 import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
+import com.hentaiverse.app.core.data.preferences.UiLayoutRepository
 import com.hentaiverse.app.core.network.HvHttpClient
 import com.hentaiverse.app.feature.bazaar.data.BazaarLotteryPage
 import com.hentaiverse.app.feature.bazaar.data.BazaarSubPagesParser
+import com.hentaiverse.app.feature.battle.data.PreBattleCheckRepository
+import com.hentaiverse.app.feature.battle.data.PreBattleCheckState
 import com.hentaiverse.app.feature.battle.domain.BattleStateManager
 import com.hentaiverse.app.feature.character.data.CharacterOverviewRepository
 import com.hentaiverse.app.feature.character.data.CharacterOverviewUiState
 import com.hentaiverse.app.feature.character.data.CharacterSubPagesParser
+import com.hentaiverse.app.feature.character.data.EquippedGearCache
+import com.hentaiverse.app.feature.character.data.HomeCacheStore
 import com.hentaiverse.app.feature.character.data.SettingsRadioOption
 import com.hentaiverse.app.feature.news.data.NewsMonitorState
 import com.hentaiverse.app.feature.news.domain.EncounterEnterResult
@@ -21,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -62,10 +68,27 @@ class CharacterStatsViewModel @Inject constructor(
     private val bazaarParser: BazaarSubPagesParser,
     private val characterSubPagesParser: CharacterSubPagesParser,
     private val preferencesRepository: AppPreferencesRepository,
+    private val equippedGearCache: EquippedGearCache,
+    private val preBattleCheckRepository: PreBattleCheckRepository,
+    private val homeCacheStore: HomeCacheStore,
+    private val uiLayoutRepository: UiLayoutRepository,
 ) : ViewModel() {
+
+    fun toggleStatGroup(groupKey: String) {
+        viewModelScope.launch { uiLayoutRepository.toggleHomeStatGroup(groupKey) }
+    }
 
     val newsState: StateFlow<NewsMonitorState> = newsMonitorManager.state
     val uiState: StateFlow<CharacterOverviewUiState> = repository.state
+    val preBattleCheck: StateFlow<PreBattleCheckState> = preBattleCheckRepository.state
+
+    fun loadPreBattleCheck(force: Boolean = false) {
+        viewModelScope.launch { preBattleCheckRepository.load(force) }
+    }
+
+    fun quickRepairEquipped() {
+        viewModelScope.launch { preBattleCheckRepository.quickRepairEquipped() }
+    }
 
     val isIsekaiMode: StateFlow<Boolean> = preferencesRepository.prefs
         .map { it.isekaiMode }
@@ -91,35 +114,72 @@ class CharacterStatsViewModel @Inject constructor(
         viewModelScope.launch {
             repository.ensureLoadedIfNeeded()
         }
+        viewModelScope.launch {
+            equippedGearCache.syncFromServer(force = false)
+        }
         refreshLotteries(force = false)
     }
 
     fun refreshAll() {
         viewModelScope.launch {
             repository.refreshAll()
+            equippedGearCache.syncFromServer(force = true)
         }
         refreshLotteries(force = true)
     }
 
     fun refreshLotteries(force: Boolean = true) {
-        val now = System.currentTimeMillis()
-        if (!force && lastLotteryFetchAtMs > 0L && now - lastLotteryFetchAtMs < LOTTERY_TTL_MS) return
         if (_lotteryState.value.isLoading) return
         viewModelScope.launch {
+            val isIsekai = runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
+            val now = System.currentTimeMillis()
+            val cachedWeapon = homeCacheStore.loadLottery(isIsekai, isWeapon = true)
+            val cachedArmor = homeCacheStore.loadLottery(isIsekai, isWeapon = false)
+
+            // 冷启动或切换世界时先立即展示本地缓存的当期彩票
+            if (cachedWeapon != null || cachedArmor != null) {
+                _lotteryState.update {
+                    it.copy(
+                        weaponLottery = cachedWeapon?.page ?: it.weaponLottery,
+                        armorLottery = cachedArmor?.page ?: it.armorLottery,
+                    )
+                }
+            }
+
+            // 武器彩票 UTC 00:00 开奖，防具彩票 UTC 12:00 开奖：未开奖且已有本期缓存时跳过网络请求
+            val needWeapon = force || HomeCacheStore.shouldRefreshLottery(
+                lastFetchedMillis = cachedWeapon?.fetchedAtMillis ?: 0L,
+                nowMillis = now,
+                isWeapon = true,
+            )
+            val needArmor = force || HomeCacheStore.shouldRefreshLottery(
+                lastFetchedMillis = cachedArmor?.fetchedAtMillis ?: 0L,
+                nowMillis = now,
+                isWeapon = false,
+            )
+            if (!needWeapon && !needArmor) return@launch
+
             _lotteryState.update { it.copy(isLoading = true) }
             try {
-                val weaponDeferred = async { httpClient.get(WEAPON_LOTTERY_URL) }
-                val armorDeferred = async { httpClient.get(ARMOR_LOTTERY_URL) }
-                val weaponRes = weaponDeferred.await()
-                val armorRes = armorDeferred.await()
-                val weaponPage = if (weaponRes.isSuccess) {
+                val weaponDeferred = if (needWeapon) async { httpClient.get(WEAPON_LOTTERY_URL) } else null
+                val armorDeferred = if (needArmor) async { httpClient.get(ARMOR_LOTTERY_URL) } else null
+                val weaponRes = weaponDeferred?.await()
+                val armorRes = armorDeferred?.await()
+                val weaponPage = if (weaponRes != null && weaponRes.isSuccess) {
                     bazaarParser.parseLottery(weaponRes.body, isWeapon = true).takeIf { it.isLoggedIn }
                 } else null
-                val armorPage = if (armorRes.isSuccess) {
+                val armorPage = if (armorRes != null && armorRes.isSuccess) {
                     bazaarParser.parseLottery(armorRes.body, isWeapon = false).takeIf { it.isLoggedIn }
                 } else null
+                val fetchedAt = System.currentTimeMillis()
+                if (weaponPage != null) {
+                    homeCacheStore.saveLottery(isIsekai, isWeapon = true, page = weaponPage, fetchedAtMillis = fetchedAt)
+                }
+                if (armorPage != null) {
+                    homeCacheStore.saveLottery(isIsekai, isWeapon = false, page = armorPage, fetchedAtMillis = fetchedAt)
+                }
                 if (weaponPage != null || armorPage != null) {
-                    lastLotteryFetchAtMs = System.currentTimeMillis()
+                    lastLotteryFetchAtMs = fetchedAt
                 }
                 _lotteryState.update {
                     it.copy(
@@ -155,6 +215,20 @@ class CharacterStatsViewModel @Inject constructor(
     fun switchPersona(personaId: String) {
         viewModelScope.launch {
             repository.switchPersona(personaId)
+            equippedGearCache.syncFromServer(force = true)
+        }
+    }
+
+    fun renamePersona(newName: String) {
+        viewModelScope.launch {
+            repository.renamePersona(newName)
+        }
+    }
+
+    fun createPersona(mode: String) {
+        viewModelScope.launch {
+            repository.createPersona(mode)
+            equippedGearCache.syncFromServer(force = true)
         }
     }
 
@@ -162,7 +236,10 @@ class CharacterStatsViewModel @Inject constructor(
 
     fun checkNewsNow() {
         viewModelScope.launch {
-            newsMonitorManager.checkNewsNow()
+            val cur = newsMonitorManager.state.value.currentEncounter
+            // 仅当当前没有有效（ACTIVE）遭遇战时才强制请求 news.php，避免覆盖手里尚未打的旧 key
+            val force = cur == null || cur.status != com.hentaiverse.app.feature.news.data.EncounterStatus.ACTIVE
+            newsMonitorManager.checkNewsNow(force = force)
         }
     }
 
@@ -177,14 +254,15 @@ class CharacterStatsViewModel @Inject constructor(
             try {
                 when (newsMonitorManager.tryEnterCachedEncounter()) {
                     is EncounterEnterResult.EnteredBattle -> {
+                        newsMonitorManager.clearCurrentEncounter()
                         battleStateManager.markInBattle()
                     }
                     is EncounterEnterResult.MarkedInvalid -> {
+                        // 保留缓存记录（标记为 INVALIDATED），避免误删导致少打一场遭遇战
                         _encounterFeedback.value = R.string.encounter_enter_failed
                     }
                 }
             } finally {
-                newsMonitorManager.clearCurrentEncounter()
                 _isEnteringEncounter.value = false
             }
         }
@@ -301,7 +379,9 @@ class CharacterStatsViewModel @Inject constructor(
     fun switchWorld(toIsekai: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setIsekaiMode(toIsekai)
+            repository.hydrateFromCacheIfEmpty(forceApply = true)
             repository.refreshAll()
+            equippedGearCache.syncFromServer(force = true)
             refreshLotteries(force = true)
         }
     }

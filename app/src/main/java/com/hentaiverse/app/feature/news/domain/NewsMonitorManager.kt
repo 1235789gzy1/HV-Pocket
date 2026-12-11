@@ -8,6 +8,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.hentaiverse.app.core.network.HvHttpClient
 import com.hentaiverse.app.core.notification.HvNotificationManager
+import com.hentaiverse.app.feature.character.data.EquippedGearCache
 import com.hentaiverse.app.feature.news.data.EhNewsParser
 import com.hentaiverse.app.feature.news.data.EncounterRecord
 import com.hentaiverse.app.feature.news.data.EncounterStatus
@@ -65,6 +66,7 @@ class NewsMonitorManager @Inject constructor(
     private val parser: EhNewsParser,
     private val repository: NewsMonitorRepository,
     private val notificationManager: HvNotificationManager,
+    private val equippedGearCache: EquippedGearCache,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val isCheckingFlow = MutableStateFlow(false)
@@ -157,12 +159,14 @@ class NewsMonitorManager @Inject constructor(
                 }
             }
 
-            // 2. Random Encounter check (keep cached until a NEW unique URL appears)
+            // 2. Random Encounter check (keep cached until a NEW unique URL appears;
+            // 若当前无有效缓存且用户手动/战后强制刷新时 news.php 仍挂着可用 key，也允许重新捕获)
             if (!parsed.encounterUrl.isNullOrBlank() && !parsed.encounterKey.isNullOrBlank() &&
-                parsed.encounterKey != prevState.lastHandledEncounterKey
+                (parsed.encounterKey != prevState.lastHandledEncounterKey || (force && prevState.currentEncounter == null))
             ) {
                 val prevEncounter = prevState.currentEncounter
                 val isNewEncounter = prevEncounter == null ||
+                    prevEncounter.status != EncounterStatus.ACTIVE ||
                     (prevEncounter.url != parsed.encounterUrl && prevEncounter.encounterKey != parsed.encounterKey)
 
                 if (isNewEncounter) {
@@ -206,6 +210,9 @@ class NewsMonitorManager @Inject constructor(
     suspend fun tryEnterCachedEncounter(): EncounterEnterResult {
         val encounter = repository.state.first().currentEncounter
             ?: return EncounterEnterResult.MarkedInvalid
+
+        // 进入遭遇战前若本地尚未记录主手武器，先静默拉取一次装备页（遭遇战无战前准备界面）
+        equippedGearCache.syncFromServer(force = false)
 
         val now = System.currentTimeMillis()
         val result = httpClient.get(encounter.url)

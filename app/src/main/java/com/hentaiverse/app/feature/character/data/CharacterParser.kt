@@ -74,6 +74,9 @@ class CharacterParser @Inject constructor() {
             }
         }
 
+        val hasUnreadMail = doc.selectFirst("img[src*=ygm.png], img[alt*=You Got Mail], [title*=You Got Mail]") != null ||
+            rawWarnings.any { it.contains("You Got Mail", ignoreCase = true) || it.contains("unread mail", ignoreCase = true) }
+
         val rawLevelText = doc.selectFirst("#level_readout")?.text()?.trim()?.ifBlank { "—" } ?: "—"
         val levelMatch = Regex("""(?:^|\s)(Normal|Hard|Nightmare|Hell|Nintendo|IWBTH|PFUDOR)\s+Lv\.?\s*(\d+)$""", RegexOption.IGNORE_CASE)
             .find(rawLevelText)
@@ -116,6 +119,8 @@ class CharacterParser @Inject constructor() {
         }.orEmpty()
         val personaHidden = collectFormInputs(personaForm)
         val personaSlotsText = doc.selectFirst("#persona_used")?.text()?.trim().orEmpty()
+        val canCreateClone = doc.selectFirst("#persona_new img[onclick*=do_persona_create_clone]") != null
+        val canCreateBlank = doc.selectFirst("#persona_new img[onclick*=do_persona_create_blank]") != null
 
         // Primary Attributes
         val rows = doc.select("#attr_table tr")
@@ -204,6 +209,8 @@ class CharacterParser @Inject constructor() {
             worldSeasonText = worldSeasonText,
             personas = personas,
             personaSlotsText = personaSlotsText,
+            canCreatePersonaClone = canCreateClone,
+            canCreatePersonaBlank = canCreateBlank,
             personaFormAction = resolveFormAction(personaForm, baseUri),
             personaHiddenInputs = personaHidden,
             attributes = attributes,
@@ -218,6 +225,7 @@ class CharacterParser @Inject constructor() {
             equipmentProficiencies = equipProf,
             magicProficiencies = magicProf,
             combatStatGroups = combatGroups,
+            hasUnreadMail = hasUnreadMail,
         )
     }
 

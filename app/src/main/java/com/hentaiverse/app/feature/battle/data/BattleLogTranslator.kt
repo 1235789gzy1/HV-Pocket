@@ -143,23 +143,48 @@ object BattleLogTranslator {
 
     // 完整词/词组字典（按长词在前排列，对纯英文词使用边界匹配以避免损坏单词内部）
     private val exactDictionary: List<Pair<String, String>> = listOf(
-        // 状态效果
+        // 状态效果（含玩家 Buff、药水/魔药状态、怪物 Debuff 与特殊 Boss 状态）
+        "Blessing of the RiddleMaster" to "御谜士的祝福",
+        "Lamentations of the Future" to "未来的悲叹",
         "Overwhelming Strikes" to "压制打击",
+        "Fury of the Sisters" to "姊妹们的盛怒",
+        "Screams of the Past" to "昔日的凄叫",
+        "Cloak of the Fallen" to "陨落斗篷",
+        "Infused Lightning" to "雷电缠身",
+        "Infused Divinity" to "神圣附体",
+        "Infused Darkness" to "黑暗笼罩",
         "Breached Defense" to "防御崩溃",
         "Spreading Poison" to "扩散之毒",
         "Magically Snared" to "魔磁网",
+        "Sleeper Imprint" to "沉睡烙印",
+        "Infused Flames" to "火焰注入",
+        "Infused Frost" to "冰霜缠绕",
+        "Infused Storm" to "暴风环绕",
         "Coalesced Mana" to "魔力合流",
         "Freezing Limbs" to "冰封肢体",
         "Blunted Attack" to "攻击钝化",
         "Turbulent Air" to "空气湍流",
+        "Replenishment" to "魔力饮剂",
+        "Regeneration" to "生命饮剂",
+        "Refreshment" to "灵力饮剂",
+        "Burning Soul" to "焚烧的灵魂",
+        "Ripened Soul" to "鲜美的灵魂",
         "Searing Skin" to "焦灼皮肤",
         "Bleeding Wound" to "流血伤口",
         "Spirit Shield" to "灵力盾",
+        "Spirit Theft" to "灵力吸窃",
+        "Vital Theft" to "生命吸窃",
+        "Ether Theft" to "魔力吸窃",
+        "Heartseeker" to "觅心者",
+        "Kicking Ass" to "海扁",
+        "Channeling" to "引导",
         "Deep Burns" to "深层灼伤",
         "Ether Tap" to "魔力回流",
         "Immobilized" to "固定",
+        "Energized" to "带劲",
         "Imperiled" to "陷危",
         "Weakened" to "虚弱",
+        "Hastened" to "加速",
         "Confused" to "混乱",
         "Silenced" to "沉默",
         "Blinded" to "盲目",
@@ -229,10 +254,21 @@ object BattleLogTranslator {
         "Scroll of Life" to "生命卷轴",
         "Caffeinated Candy" to "咖啡因糖果",
         "Health Draught" to "生命饮剂",
+        "Mana Draught" to "魔力饮剂",
         "Spirit Draught" to "灵力饮剂",
         "Health Potion" to "生命药水",
+        "Mana Potion" to "魔力药水",
         "Health Elixir" to "生命秘药",
+        "Mana Elixir" to "魔力秘药",
+        "Spirit Elixir" to "灵力秘药",
+        "Last Elixir" to "终极秘药",
         "Spirit Potion" to "灵力药水",
+        "Mystic Gem" to "奥术宝石",
+        "Health Gem" to "生命宝石",
+        "Mana Gem" to "魔力宝石",
+        "Spirit Gem" to "灵力宝石",
+        "Bubble-Gum" to "泡泡糖",
+        "Flower Vase" to "花瓶",
         "Spirit Elixir" to "灵力秘药",
         "Mana Draught" to "法力饮剂",
         "Energy Drink" to "能量饮料",
@@ -283,9 +319,122 @@ object BattleLogTranslator {
     fun displayText(raw: String, language: String): String =
         if (language == "zh") translate(raw) else raw
 
-    /** 状态标签只匹配完整名称，避免误译未知状态或专名的一部分。 */
-    fun displayEffectName(raw: String, language: String): String =
-        if (language == "zh") exactDictionary.firstOrNull { it.first == raw }?.second ?: raw else raw
+    /** 状态标签匹配完整名称（兼容 `(Scroll)` 后缀与大小写），避免误译未知专名。 */
+    fun displayEffectName(raw: String, language: String): String {
+        if (language != "zh") return raw
+        val trimmed = raw.trim()
+        val hasScroll = trimmed.endsWith("(Scroll)", ignoreCase = true)
+        val base = if (hasScroll) trimmed.dropLast(8).trim() else trimmed
+        val translated = exactDictionary.firstOrNull { it.first.equals(base, ignoreCase = true) }?.second ?: base
+        return if (hasScroll) "$translated (卷轴)" else translated
+    }
+
+    /**
+     * Buff/Debuff 效果说明中文翻译：
+     * 优先按服务端原文 [rawDescEn] 动态正则翻译，严格保留服务端实时百分比数值（如 10%/20%/25%），
+     * 仅当原文缺失或未命中动态模板时才回退到静态词条。
+     */
+    fun displayEffectDescription(nameEn: String, rawDescEn: String, language: String): String {
+        if (language != "zh") return rawDescEn
+        val raw = rawDescEn.trim()
+        if (raw.isNotEmpty()) {
+            for ((regex, replacement) in effectDescRegexZh) {
+                if (regex.containsMatchIn(raw)) {
+                    return regex.replace(raw, replacement)
+                }
+            }
+        }
+        val baseName = nameEn.trim().removeSuffix("(Scroll)").trim()
+        val byName = effectDescriptionsZh.entries.firstOrNull { it.key.equals(baseName, ignoreCase = true) }?.value
+        if (byName != null) return byName
+        if (raw.isEmpty()) return ""
+        return effectDescFragmentsZh.fold(raw) { acc, (en, zh) -> acc.replace(en, zh, ignoreCase = true) }
+    }
+
+    private val effectDescRegexZh: List<Pair<Regex, String>> = listOf(
+        Regex("""You have been blessed by the RiddleMaster\. Your attack and magic damage are temporarily increased by (\d+%?)\.?""", RegexOption.IGNORE_CASE) to
+            "你已被御谜士祝福，攻击和魔法伤害暂时提升 $1。",
+        Regex("""Places a shield effect on the target, absorbing (\d+%?) of the damage from all attacks\.?""", RegexOption.IGNORE_CASE) to
+            "施加护盾效果，吸收所有攻击 $1 的伤害。",
+        Regex("""The target has been hastened, increasing its action speed by (\d+%?)\.?""", RegexOption.IGNORE_CASE) to
+            "目标已被加速，行动速度提升 $1。",
+        Regex("""A veil of shadows surround the target, causing monsters to occasionally whiff, and boosting Evade by (\d+%?)\.?""", RegexOption.IGNORE_CASE) to
+            "目标周围笼罩影纱，使怪物攻击偶尔落空，并提升闪避 $1。",
+        Regex("""A veil of shadows surround the target, increasing its chance to evade attacks and spells by (\d+%?)\.?""", RegexOption.IGNORE_CASE) to
+            "目标被影纱包围，攻击与法术闪避率提升 $1。",
+        Regex("""This protective veil activates for powerful blows that damage more than (\d+%?) of your max HP, absorbing the remainder as spirit damage\.?""", RegexOption.IGNORE_CASE) to
+            "灵力护盾：单次受到超过最大生命值 $1 的伤害时，超出部分转为灵力值承担。",
+        Regex("""You are able to see the flow of life in all living beings, increasing your attack damage and crit multiplier by (\d+%?)\.?""", RegexOption.IGNORE_CASE) to
+            "洞察万物生命源流，近战攻击伤害与暴击倍率提升 $1。",
+        Regex("""You have reached a high level of attunement with the arcane forces, increasing your magic damage and crit multiplier by (\d+%?)\.?""", RegexOption.IGNORE_CASE) to
+            "与奥术力量高度共鸣，魔法伤害与法术暴击倍率提升 $1。",
+        Regex("""The target has been slowed by (\d+%?), making it attack less frequently\.?""", RegexOption.IGNORE_CASE) to
+            "目标已被减速 $1，行动频率降低。",
+        Regex("""Any attack that would normally kill the target leaves it alive with (\d+%?) HP\. The buff is removed when triggered\.?""", RegexOption.IGNORE_CASE) to
+            "受到致命攻击时以 $1 生命值存活，触发后效果消失。",
+        Regex("""You are channeling the mystic forces of the ever-after\. Your next spell is powered up by (\d+%?), and costs no MP\.?""", RegexOption.IGNORE_CASE) to
+            "正在引导神秘力量：下一次施放的法术效果增强 $1 且免除蓝耗。",
+    )
+
+    private val effectDescriptionsZh: Map<String, String> = mapOf(
+        "Channeling" to "你正引导神秘力量：下一次施放的法术效果增强 50% 且免除蓝耗（或仅消耗 1 点魔力）。",
+        "Blessing of the RiddleMaster" to "你已被御谜士祝福，攻击和魔法伤害暂时提升 10%。",
+        "Regeneration" to "生命恢复剂正在持续恢复你的生命值。",
+        "Replenishment" to "魔力恢复剂正在持续恢复你的魔力值。",
+        "Refreshment" to "灵力恢复剂正在持续恢复你的灵力值。",
+        "Regen" to "神圣法术效果正在持续恢复你的生命值。",
+        "Protection" to "施加护盾效果，吸收所有攻击 25% 的伤害。",
+        "Hastened" to "行动速度大幅提升。",
+        "Shadow Veil" to "周围笼罩影纱，使怪物攻击偶尔落空并提升回避率。",
+        "Spirit Shield" to "灵力护盾：单次受到超过最大生命值阈值的高额伤害时，超出部分转为消耗灵力值承担。",
+        "Spark of Life" to "受到致命攻击时保留少量生命存活，触发后效果消失并消耗灵力。",
+        "Cloak of the Fallen" to "被生命火花救回后获得的强力护盾，短时间内物理与魔法减伤大幅提升（75%）。",
+        "Heartseeker" to "强化近战物理攻击伤害与暴击倍率（25%）。",
+        "Arcane Focus" to "强化魔法伤害与法术暴击倍率（25%）。",
+        "Absorbing Ward" to "下次命中的魔法攻击将被 100% 吸收并部分转化为魔力值。",
+        "Infused Flames" to "你被火焰的力量环绕（火焰法术/抗性强化）。",
+        "Infused Frost" to "你周身充满冰霜的力量（冰冷法术/抗性强化）。",
+        "Infused Lightning" to "你被雷电的力量围绕（闪电法术/抗性强化）。",
+        "Infused Storm" to "你驾驭着暴风的力量（疾风法术/抗性强化）。",
+        "Infused Divinity" to "你蒙上了神圣的力量（神圣法术/抗性强化）。",
+        "Infused Darkness" to "你被黑暗的力量笼罩（黑暗法术/抗性强化）。",
+        "Energized" to "你正在产生额外的斗气和灵力。",
+        "Kicking Ass" to "攻击和魔法伤害提升 100%，必定命中且必定暴击。",
+        "Sleeper Imprint" to "物理/魔法伤害、命中、暴击与回避/抵抗大幅提升。",
+        "Imperiled" to "目标处于陷危状态：物理、魔法及元素减伤大幅降低。",
+        "Weakened" to "目标已被虚弱：伤害降低且无法造成暴击。",
+        "Slowed" to "目标已被减速：行动速度降低。",
+        "Magically Snared" to "目标被魔磁网束缚：大幅削减回避与法术抵抗。",
+        "Silenced" to "目标已被沉默：无法释放法术与特殊攻击。",
+        "Asleep" to "目标陷入沉眠：无法行动、受击必中且承伤提高，受击会惊醒。",
+        "Blinded" to "目标已致盲：大幅降低攻击与法术命中率。",
+        "Confused" to "目标陷入混乱：有几率转而攻击友军。",
+        "Spreading Poison" to "剧毒蔓延：持续受到毒素伤害并降低回避率。",
+        "Immobilized" to "目标已被固定：无法闪避且魔抗降低。",
+        "Searing Skin" to "皮肤焦灼：攻击力降低，冰冷抗性降低。",
+        "Freezing Limbs" to "肢体冰封：行动迟缓，疾风抗性降低。",
+        "Turbulent Air" to "空气湍流：命中率降低，闪电抗性降低。",
+        "Deep Burns" to "深层灼伤：回避与抵抗降低，火焰抗性降低。",
+        "Breached Defense" to "防御崩溃：承受更多伤害，黑暗抗性降低。",
+        "Blunted Attack" to "攻击钝化：造成伤害降低，神圣抗性降低。",
+        "Burning Soul" to "焚烧的灵魂：持续受到神圣灼烧伤害。",
+        "Ripened Soul" to "鲜美的灵魂：持续受到黑暗腐化伤害。",
+        "Vital Theft" to "生命吸窃：持续吸取目标生命值回复自身。",
+        "Ether Theft" to "魔力吸窃：持续吸取目标魔力值回复自身。",
+        "Spirit Theft" to "灵力吸窃：持续吸取目标灵力值回复自身。",
+        "Bleeding Wound" to "流血伤口：持续受到物理流血伤害。",
+        "Fury of the Sisters" to "世界之树的毁灭激怒了它的守护者，增加了她们的命中。",
+        "Lamentations of the Future" to "诗蔻蒂被击倒，消灭了“未来”，其他友军的攻击力被强化了。",
+        "Screams of the Past" to "兀儿德被击倒，消灭了“过去”，其他友军的防御力被强化了。",
+        "Wails of the Present" to "蓓儿丹娣被击倒，消灭了“现在”，其他友军的攻击速度被强化了。",
+    )
+
+    private val effectDescFragmentsZh: List<Pair<String, String>> = listOf(
+        "You have been blessed by the RiddleMaster. Your attack and magic damage are temporarily increased by" to "你已被御谜士祝福，你的攻击和魔法伤害暂时提升",
+        "Increases Action Speed by" to "行动速度提升",
+        "Absorbs all damage taken by" to "吸收所有伤害的",
+        "Increases evasion by" to "回避率提升",
+    )
 
     private fun translate(raw: String): String {
         if (raw.isBlank()) return raw

@@ -185,6 +185,10 @@
     <string name="sub_mm_prev_page">Prev</string>
     <string name="sub_mm_next_page">Next</string>
     <string name="sub_mm_no_mail">No messages in this folder.</string>
+    <string name="sub_mm_no_subject">(No Subject)</string>
+    <string name="sub_mm_local_archive">Archived</string>
+    <string name="sub_mm_copy_equip_link">Copy Link</string>
+    <string name="sub_mm_equip_link_copied">Equipment link copied</string>
     <string name="sub_mm_unread">Unread</string>
     <!-- Abilities extras -->
     <string name="sub_ab_slotted_badge">Equipped</string>

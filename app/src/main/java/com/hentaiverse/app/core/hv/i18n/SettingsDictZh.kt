@@ -74,6 +74,18 @@ object SettingsDictZh {
         }
     }
 
+    /** 难度对应的官方经验/收益倍率标签（Normal ×1 ~ PFUDOR ×20）。 */
+    fun challengeMultiplier(rawLabel: String): String = when (rawLabel.trim().lowercase()) {
+        "normal" -> "×1"
+        "hard" -> "×2"
+        "nightmare" -> "×3"
+        "hell" -> "×5"
+        "nintendo" -> "×10"
+        "iwbth" -> "×15"
+        "pfudor" -> "×20"
+        else -> ""
+    }
+
     /** 翻译顶栏警告文案（来自 `Hentaiverse 汉化.user.js`）。 */
     fun navbarWarning(raw: String, language: String): String {
         val trimmed = raw.trim()

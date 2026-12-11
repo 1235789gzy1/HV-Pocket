@@ -7,7 +7,9 @@ import com.hentaiverse.app.feature.bazaar.data.BazaarSubPagesParser
 import com.hentaiverse.app.feature.bazaar.data.MailAttachment
 import com.hentaiverse.app.feature.bazaar.data.MoogleMailComposePage
 import com.hentaiverse.app.feature.bazaar.data.MoogleMailDetailPage
+import com.hentaiverse.app.feature.bazaar.data.MoogleMailEntity
 import com.hentaiverse.app.feature.bazaar.data.MoogleMailListPage
+import com.hentaiverse.app.feature.bazaar.data.MoogleMailRepository
 import com.hentaiverse.app.feature.bazaar.data.MoogleMailSummary
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -52,6 +54,7 @@ data class BazaarMoogleMailUiState(
 class BazaarMoogleMailViewModel @Inject constructor(
     private val httpClient: HvHttpClient,
     private val parser: BazaarSubPagesParser,
+    private val mailRepository: MoogleMailRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BazaarMoogleMailUiState(isLoading = true))
@@ -94,13 +97,49 @@ class BazaarMoogleMailViewModel @Inject constructor(
 
     fun loadPageUrl(url: String) {
         val filter = TAB_FILTERS.getOrElse(_uiState.value.selectedTabIndex) { "inbox" }
-        loadUrl(url, isCompose = false, filter = filter)
+        loadUrl(url, isCompose = false, filter = filter, isFirstPage = false)
     }
 
-    private fun loadUrl(url: String, isCompose: Boolean, filter: String) {
+    private fun seedPreviewCacheFromEntities(entities: List<MoogleMailEntity>) {
+        entities.forEach { entity ->
+            if (entity.hasDetail) {
+                val attachments = mailRepository.decodeAttachments(entity.attachmentsJson)
+                previewCache[entity.mailId] = MailPreviewInfo(
+                    attachments = attachments,
+                    codAmount = entity.codAmount,
+                    hasActiveAttachments = attachments.any { !it.isRemovedHistory },
+                )
+            }
+        }
+    }
+
+    private fun loadUrl(url: String, isCompose: Boolean, filter: String, isFirstPage: Boolean = true) {
         previewJob?.cancel()
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            // 先立即从 Room 数据库加载该文件夹的持久化邮件（包含服务器已过期的历史记录），避免白屏
+            if (!isCompose) {
+                val cachedEntities = mailRepository.loadFolder(filter)
+                if (cachedEntities.isNotEmpty()) {
+                    seedPreviewCacheFromEntities(cachedEntities)
+                    _uiState.update {
+                        it.copy(
+                            isLoading = true,
+                            errorMessage = null,
+                            listPage = MoogleMailListPage(
+                                isLoggedIn = true,
+                                activeFilter = filter,
+                                messages = cachedEntities.map(mailRepository::toSummary),
+                            ),
+                            mailPreviews = previewCache.toMap(),
+                        )
+                    }
+                } else {
+                    _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+                }
+            } else {
+                _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            }
+
             val res = httpClient.get(url)
             if (!res.isSuccess) {
                 _uiState.update {
@@ -113,29 +152,40 @@ class BazaarMoogleMailViewModel @Inject constructor(
                 applyComposePage(parsed, overwriteFields = false, status = null)
             } else {
                 val parsed = parser.parseMoogleMailList(res.body, fallbackFilter = filter)
+                if (!parsed.isLoggedIn) {
+                    _uiState.update { it.copy(isLoading = false, listPage = parsed) }
+                    return@launch
+                }
+                val syncResult = mailRepository.syncServerList(
+                    folder = filter,
+                    serverMessages = parsed.messages,
+                    isFirstPage = isFirstPage,
+                )
+                seedPreviewCacheFromEntities(syncResult.mergedEntities)
+                val mergedMessages = syncResult.mergedEntities.map(mailRepository::toSummary)
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        listPage = parsed,
+                        listPage = parsed.copy(messages = mergedMessages),
                         mailPreviews = previewCache.toMap(),
                         statusMessage = parsed.serverMessage ?: it.statusMessage,
                     )
                 }
-                loadListAttachmentPreviews(parsed.messages)
+                loadListAttachmentPreviews(syncResult.mergedEntities, folder = filter)
             }
         }
     }
 
     /**
-     * Fetch each mail's detail page in the background (up to 3 concurrent requests, cached by mailId)
-     * so Inbox / Read / Sent lists display parsed attachment chips (Items / Equip / Credits / Hath / CoD),
-     * matching HV Utils' MoogleMail list behavior.
+     * 仅对「尚无本地正文/附件缓存」或「仍有未领取附件」的服务器在线邮件拉取详情并写入 Room，
+     * 已有完整本地缓存的历史邮件不再重复请求，同时保证服务器过期前正文与附件已落库存档。
      */
-    private fun loadListAttachmentPreviews(messages: List<MoogleMailSummary>) {
-        val toFetch = messages.filter { msg ->
-            msg.mailId.isNotBlank() &&
-                msg.detailUrl.isNotBlank() &&
-                !previewCache.containsKey(msg.mailId)
+    private fun loadListAttachmentPreviews(entities: List<MoogleMailEntity>, folder: String) {
+        val toFetch = entities.filter { entity ->
+            entity.isOnServer &&
+                entity.mailId.isNotBlank() &&
+                entity.detailUrl.isNotBlank() &&
+                (!entity.hasDetail || entity.canTakeAttachments)
         }
         if (toFetch.isEmpty()) return
 
@@ -144,19 +194,27 @@ class BazaarMoogleMailViewModel @Inject constructor(
             _uiState.update { it.copy(isLoadingPreviews = true) }
             val semaphore = Semaphore(3)
             try {
-                toFetch.map { msg ->
+                toFetch.map { entity ->
                     async {
                         semaphore.withPermit {
-                            val res = httpClient.get(msg.detailUrl)
+                            val res = httpClient.get(entity.detailUrl)
                             if (res.isSuccess) {
                                 val detail = parser.parseMoogleMailDetail(res.body)
-                                val info = MailPreviewInfo(
-                                    attachments = detail.attachments,
-                                    codAmount = detail.codAmount,
-                                    hasActiveAttachments = detail.attachments.any { !it.isRemovedHistory },
-                                )
-                                previewCache[msg.mailId] = info
-                                _uiState.update { it.copy(mailPreviews = previewCache.toMap()) }
+                                if (detail.isLoggedIn) {
+                                    val savedDetail = mailRepository.saveMailDetail(
+                                        mailId = entity.mailId,
+                                        folder = folder,
+                                        detailUrl = entity.detailUrl,
+                                        detail = detail,
+                                    )
+                                    val info = MailPreviewInfo(
+                                        attachments = savedDetail.attachments,
+                                        codAmount = savedDetail.codAmount,
+                                        hasActiveAttachments = savedDetail.attachments.any { !it.isRemovedHistory },
+                                    )
+                                    previewCache[entity.mailId] = info
+                                    _uiState.update { it.copy(mailPreviews = previewCache.toMap()) }
+                                }
                             }
                         }
                     }
@@ -168,31 +226,77 @@ class BazaarMoogleMailViewModel @Inject constructor(
     }
 
     fun openMail(url: String, mailId: String? = null) {
-        if (url.isBlank()) return
+        if (url.isBlank() && mailId.isNullOrBlank()) return
+        val activeFolder = TAB_FILTERS.getOrElse(_uiState.value.selectedTabIndex) { "inbox" }
         viewModelScope.launch {
+            val cached = mailId?.let { mailRepository.getMail(it) }
+            val cachedDetail = cached?.takeIf { it.hasDetail }?.let { mailRepository.toDetailPage(it) }
+
+            // 本地已有正文存档时秒开；若服务器已过期清理（!isOnServer）则直接离线展示，不发无意义请求
+            if (cachedDetail != null && cached.isOnServer.not()) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        openedMailUrl = url.ifBlank { cached.detailUrl },
+                        openedMailId = mailId,
+                        detailPage = cachedDetail,
+                        errorMessage = null,
+                    )
+                }
+                return@launch
+            }
+
             _uiState.update {
-                it.copy(isLoading = true, openedMailUrl = url, openedMailId = mailId, errorMessage = null)
+                it.copy(
+                    isLoading = true,
+                    openedMailUrl = url,
+                    openedMailId = mailId,
+                    detailPage = cachedDetail,
+                    errorMessage = null,
+                )
+            }
+            if (url.isBlank()) {
+                _uiState.update { it.copy(isLoading = false) }
+                return@launch
             }
             val res = httpClient.get(url)
             if (!res.isSuccess) {
                 _uiState.update {
-                    it.copy(isLoading = false, errorMessage = res.errorMessage ?: "HTTP ${res.statusCode}")
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = if (cachedDetail == null) (res.errorMessage ?: "HTTP ${res.statusCode}") else null,
+                    )
                 }
             } else {
                 val detail = parser.parseMoogleMailDetail(res.body)
-                if (!mailId.isNullOrBlank()) {
-                    previewCache[mailId] = MailPreviewInfo(
-                        attachments = detail.attachments,
-                        codAmount = detail.codAmount,
-                        hasActiveAttachments = detail.attachments.any { !it.isRemovedHistory },
+                val looksEmptyOrExpired = detail.subject.isBlank() && detail.body.isBlank() && detail.attachments.isEmpty()
+                if (looksEmptyOrExpired && cachedDetail != null) {
+                    // 服务器已过期移除，保留展示本地数据库中的完整存档
+                    _uiState.update { it.copy(isLoading = false, detailPage = cachedDetail) }
+                    return@launch
+                }
+                val finalDetail = if (!mailId.isNullOrBlank() && detail.isLoggedIn) {
+                    val savedDetail = mailRepository.saveMailDetail(
+                        mailId = mailId,
+                        folder = activeFolder,
+                        detailUrl = url,
+                        detail = detail,
                     )
+                    previewCache[mailId] = MailPreviewInfo(
+                        attachments = savedDetail.attachments,
+                        codAmount = savedDetail.codAmount,
+                        hasActiveAttachments = savedDetail.attachments.any { !it.isRemovedHistory },
+                    )
+                    savedDetail
+                } else {
+                    detail
                 }
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        detailPage = detail,
+                        detailPage = finalDetail,
                         mailPreviews = previewCache.toMap(),
-                        statusMessage = detail.serverMessage ?: it.statusMessage,
+                        statusMessage = finalDetail.serverMessage ?: it.statusMessage,
                     )
                 }
             }
@@ -248,19 +352,27 @@ class BazaarMoogleMailViewModel @Inject constructor(
                 }
             } else {
                 val updated = parser.parseMoogleMailDetail(res.body)
-                st.openedMailId?.let { id ->
-                    previewCache[id] = MailPreviewInfo(
-                        attachments = updated.attachments,
-                        codAmount = updated.codAmount,
-                        hasActiveAttachments = updated.attachments.any { !it.isRemovedHistory },
+                val activeFolder = TAB_FILTERS.getOrElse(st.selectedTabIndex) { "inbox" }
+                val finalUpdated = st.openedMailId?.let { id ->
+                    val saved = mailRepository.saveMailDetail(
+                        mailId = id,
+                        folder = activeFolder,
+                        detailUrl = url,
+                        detail = updated,
                     )
-                }
+                    previewCache[id] = MailPreviewInfo(
+                        attachments = saved.attachments,
+                        codAmount = saved.codAmount,
+                        hasActiveAttachments = saved.attachments.any { !it.isRemovedHistory },
+                    )
+                    saved
+                } ?: updated
                 _uiState.update {
                     it.copy(
                         isSubmitting = false,
-                        detailPage = updated,
+                        detailPage = finalUpdated,
                         mailPreviews = previewCache.toMap(),
-                        statusMessage = updated.serverMessage ?: "OK",
+                        statusMessage = finalUpdated.serverMessage ?: "OK",
                     )
                 }
             }
@@ -403,6 +515,14 @@ class BazaarMoogleMailViewModel @Inject constructor(
             } else {
                 val parsed = parser.parseMoogleMailCompose(res.body)
                 if (clearAfterSuccess) {
+                    val sendSucceeded = parsed.currentAttachments.isEmpty() && parsed.toName.isBlank()
+                    if (sendSucceeded && st.composePage.currentAttachments.isNotEmpty()) {
+                        mailRepository.recordSentMailEquipLinks(
+                            recipient = st.composeTo.trim(),
+                            subject = st.composeSubject.trim(),
+                            attachments = st.composePage.currentAttachments,
+                        )
+                    }
                     _uiState.update {
                         it.copy(
                             isSubmitting = false,

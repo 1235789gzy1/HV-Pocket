@@ -1,6 +1,7 @@
 ﻿package com.hentaiverse.app.feature.battle.presentation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.hentaiverse.app.R
 import java.util.Locale
@@ -51,7 +52,25 @@ private val lobbyTerms = mapOf(
     "free" to R.string.battle_lobby_term_free,
 )
 
+private val bloodTokenCostRegex = Regex("""^([\d,]+)\s+tokens?(?:\s+of\s+blood)?$""", RegexOption.IGNORE_CASE)
+private val cooldownWithDetailRegex = Regex("""^cooldown\s*(.*)$""", RegexOption.IGNORE_CASE)
+
 internal fun battleLobbyTermRes(text: String): Int? = lobbyTerms[text.trim().lowercase(Locale.ROOT)]
 
 @Composable
-internal fun battleLobbyTerm(text: String): String = battleLobbyTermRes(text)?.let { stringResource(it) } ?: text
+internal fun battleLobbyTerm(text: String): String {
+    val trimmed = text.trim()
+    battleLobbyTermRes(trimmed)?.let { return stringResource(it) }
+    bloodTokenCostRegex.matchEntire(trimmed)?.let { match ->
+        val count = match.groupValues[1].replace(",", "").toIntOrNull()
+        if (count != null) {
+            return pluralStringResource(R.plurals.battle_lobby_blood_token_cost, count, count)
+        }
+    }
+    cooldownWithDetailRegex.matchEntire(trimmed)?.let { match ->
+        val suffix = match.groupValues[1].trim()
+        val label = stringResource(R.string.battle_lobby_term_cooldown)
+        return if (suffix.isNotEmpty()) "$label $suffix" else label
+    }
+    return text
+}

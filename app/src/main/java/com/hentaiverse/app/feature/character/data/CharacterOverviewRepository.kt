@@ -3,6 +3,7 @@ package com.hentaiverse.app.feature.character.data
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
 import com.hentaiverse.app.core.network.HvHttpClient
 import com.hentaiverse.app.feature.battle.domain.BattleStateManager
 import kotlinx.coroutines.CancellationException
@@ -14,6 +15,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,6 +49,8 @@ class CharacterOverviewRepository @Inject constructor(
     private val characterParser: CharacterParser,
     private val currencyParser: CurrencyParser,
     private val battleStateManager: BattleStateManager,
+    private val preferencesRepository: AppPreferencesRepository,
+    private val homeCacheStore: HomeCacheStore,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -61,6 +65,9 @@ class CharacterOverviewRepository @Inject constructor(
 
     init {
         scope.launch {
+            hydrateFromCacheIfEmpty()
+        }
+        scope.launch {
             battleStateManager.inBattle.collect { inBattle ->
                 if (wasInBattle && !inBattle) {
                     needsRefresh = true
@@ -70,7 +77,21 @@ class CharacterOverviewRepository @Inject constructor(
         }
     }
 
+    suspend fun hydrateFromCacheIfEmpty(forceApply: Boolean = false) {
+        if (!forceApply && _state.value.page != null) return
+        val isIsekai = runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
+        val cached = homeCacheStore.loadOverview(isIsekai) ?: return
+        _state.update { cur ->
+            if (!forceApply && cur.page != null) cur
+            else cur.copy(
+                page = cached.page ?: cur.page,
+                currencies = if (cached.currencies.updatedAtMillis > 0L) cached.currencies else cur.currencies,
+            )
+        }
+    }
+
     suspend fun ensureLoadedIfNeeded() {
+        hydrateFromCacheIfEmpty(forceApply = false)
         val current = _state.value
         if (!needsRefresh || current.isLoadingCharacter || current.isLoadingCurrencies) return
         needsRefresh = false
@@ -94,6 +115,36 @@ class CharacterOverviewRepository @Inject constructor(
 
     suspend fun refreshCurrencies() {
         fetchCurrenciesInternal()
+    }
+
+    /**
+     * 供子页面（如 Hath 能力、货币交易、市场等）同步回写最新解析到的货币余额，
+     * 保持全应用货币展示统一继承主页余额，减少重复请求。
+     */
+    suspend fun updateCachedCurrencies(
+        credits: String? = null,
+        hath: String? = null,
+        gp: String? = null,
+        gpUnit: GpUnit? = null,
+    ) {
+        val cleanCredits = credits?.trim()?.takeIf { it.isNotBlank() && it != "-" }
+        val cleanHath = hath?.trim()?.takeIf { it.isNotBlank() && it != "-" }
+        val cleanGp = gp?.trim()?.takeIf { it.isNotBlank() && it != "-" }
+        if (cleanCredits == null && cleanHath == null && cleanGp == null) return
+
+        _state.update { cur ->
+            val updated = cur.currencies.copy(
+                credits = cleanCredits ?: cur.currencies.credits,
+                hath = cleanHath ?: cur.currencies.hath,
+                gp = cleanGp ?: cur.currencies.gp,
+                gpUnit = gpUnit ?: cur.currencies.gpUnit,
+                updatedAtMillis = System.currentTimeMillis(),
+            )
+            cur.copy(currencies = updated)
+        }
+        val isIsekai = preferencesRepository.prefs.first().isekaiMode
+        val latest = _state.value
+        homeCacheStore.saveOverview(isIsekai, latest.page, latest.currencies)
     }
 
     private suspend fun fetchCharacterOverviewInternal() {
@@ -141,6 +192,9 @@ class CharacterOverviewRepository @Inject constructor(
                     errorMessageRes = null,
                 )
             }
+            val latest = _state.value
+            val isIsekai = runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
+            homeCacheStore.saveOverview(isIsekai, latest.page, latest.currencies)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -208,6 +262,9 @@ class CharacterOverviewRepository @Inject constructor(
                     isLoadingCurrencies = false,
                 )
             }
+            val latest = _state.value
+            val isIsekai = runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
+            homeCacheStore.saveOverview(isIsekai, latest.page, latest.currencies)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -391,6 +448,106 @@ class CharacterOverviewRepository @Inject constructor(
             Timber.e(e, "Failed to switch persona")
             _state.update {
                 it.copy(isSubmittingAction = false, statusMessageRes = R.string.character_persona_switch_failed)
+            }
+        }
+    }
+
+    suspend fun renamePersona(newName: String) {
+        val current = _state.value
+        val page = current.page ?: return
+        if (current.isSubmittingAction) return
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty() || !trimmed.all { it.code in 0x20..0x7E }) return
+        val currentSelectedId = page.personas.firstOrNull { it.isSelected }?.id ?: return
+
+        _state.update { it.copy(isSubmittingAction = true, statusMessageRes = null) }
+        try {
+            val params = linkedMapOf<String, String>()
+            params.putAll(page.personaHiddenInputs)
+            params["persona_set"] = currentSelectedId
+            params["persona_rename"] = trimmed
+            params["persona_create"] = ""
+            val targetUrl = page.personaFormAction.ifBlank { CHARACTER_URL }
+            val res = httpClient.postForm(targetUrl, params)
+            if (!res.isSuccess) {
+                _state.update {
+                    it.copy(isSubmittingAction = false, statusMessageRes = R.string.character_persona_rename_failed)
+                }
+                return
+            }
+            val updated = characterParser.parse(res.body, res.finalUrl)
+            if (updated.isInBattle) {
+                needsRefresh = true
+                battleStateManager.markInBattle()
+                _state.update { it.copy(isSubmittingAction = false) }
+                return
+            }
+            _state.update { cur ->
+                cur.copy(
+                    page = updated,
+                    isSubmittingAction = false,
+                    statusMessageRes = R.string.character_persona_renamed,
+                )
+            }
+            val latest = _state.value
+            val isIsekai = runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
+            homeCacheStore.saveOverview(isIsekai, latest.page, latest.currencies)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to rename persona")
+            _state.update {
+                it.copy(isSubmittingAction = false, statusMessageRes = R.string.character_persona_rename_failed)
+            }
+        }
+    }
+
+    suspend fun createPersona(mode: String) {
+        val current = _state.value
+        val page = current.page ?: return
+        if (current.isSubmittingAction) return
+        if (mode != "clone" && mode != "blank") return
+        val currentSelectedId = page.personas.firstOrNull { it.isSelected }?.id ?: ""
+
+        _state.update { it.copy(isSubmittingAction = true, statusMessageRes = null) }
+        try {
+            val params = linkedMapOf<String, String>()
+            params.putAll(page.personaHiddenInputs)
+            if (currentSelectedId.isNotBlank()) params["persona_set"] = currentSelectedId
+            params["persona_rename"] = ""
+            params["persona_create"] = mode
+            val targetUrl = page.personaFormAction.ifBlank { CHARACTER_URL }
+            val res = httpClient.postForm(targetUrl, params)
+            if (!res.isSuccess) {
+                _state.update {
+                    it.copy(isSubmittingAction = false, statusMessageRes = R.string.character_persona_create_failed)
+                }
+                return
+            }
+            val updated = characterParser.parse(res.body, res.finalUrl)
+            if (updated.isInBattle) {
+                needsRefresh = true
+                battleStateManager.markInBattle()
+                _state.update { it.copy(isSubmittingAction = false) }
+                return
+            }
+            _state.update { cur ->
+                cur.copy(
+                    page = updated,
+                    pendingDeltas = emptyMap(),
+                    isSubmittingAction = false,
+                    statusMessageRes = R.string.character_persona_created,
+                )
+            }
+            val latest = _state.value
+            val isIsekai = runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
+            homeCacheStore.saveOverview(isIsekai, latest.page, latest.currencies)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to create persona")
+            _state.update {
+                it.copy(isSubmittingAction = false, statusMessageRes = R.string.character_persona_create_failed)
             }
         }
     }

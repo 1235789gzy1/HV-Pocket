@@ -1,5 +1,6 @@
 package com.hentaiverse.app.feature.bazaar.data
 
+import kotlinx.serialization.Serializable
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import javax.inject.Inject
@@ -56,6 +57,7 @@ data class MoogleMailSummary(
     val sentTime: String,
     val readState: String,
     val isUnread: Boolean,
+    val isArchivedLocally: Boolean = false,
 )
 
 data class MoogleMailListPage(
@@ -68,6 +70,7 @@ data class MoogleMailListPage(
     val serverMessage: String? = null,
 )
 
+@Serializable
 enum class MailAttachmentType {
     EQUIPMENT,
     ITEM,
@@ -75,15 +78,25 @@ enum class MailAttachmentType {
     HATH,
 }
 
+@Serializable
 data class MailAttachment(
     val type: MailAttachmentType,
     val name: String,
     val count: Long = 1L,
     val equipId: String? = null,
     val equipKey: String? = null,
+    val equipUrl: String? = null,
     val removeIndex: Int? = null,
     val isRemovedHistory: Boolean = false,
-)
+) {
+    fun resolvedEquipUrl(isIsekai: Boolean = false): String? {
+        if (!equipUrl.isNullOrBlank()) return equipUrl
+        val id = equipId?.takeIf { it.isNotBlank() } ?: return null
+        val key = equipKey?.takeIf { it.isNotBlank() } ?: return null
+        val base = if (isIsekai) "https://hentaiverse.org/isekai/equip" else "https://hentaiverse.org/equip"
+        return "$base/$id/$key"
+    }
+}
 
 data class MailAttachableItem(
     val itemId: String,
@@ -132,11 +145,13 @@ data class MoogleMailComposePage(
 
 // ─── Lottery Models (ss=lt / ss=la) ───────────────────────────────────────────
 
+@Serializable
 data class LotteryStatGroup(
     val title: String,
     val stats: List<Pair<String, String>>,
 )
 
+@Serializable
 data class BazaarLotteryPage(
     val isLoggedIn: Boolean = true,
     val isWeapon: Boolean = true,

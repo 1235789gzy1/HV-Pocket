@@ -141,6 +141,7 @@ data class ArmoryCharmOption(
     val isSelected: Boolean = false,
     val isDisabled: Boolean = false,
     val disabledReason: String = "",
+    val requiredMaterials: List<Pair<String, Int>> = emptyList(),
 )
 
 /** One pouch radio option inside `#eqselpouch`. */
@@ -151,6 +152,7 @@ data class ArmoryPouchOption(
     val isSelected: Boolean = false,
     val isDisabled: Boolean = false,
     val disabledReason: String = "",
+    val requiredMaterials: List<Pair<String, Int>> = emptyList(),
 )
 
 /** Parsed Charm Slot editor (`&charmslot=<n>`). */

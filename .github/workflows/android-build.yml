@@ -61,7 +61,19 @@ jobs:
         with:
           name: HentaiverseApp ${{ github.ref_name }}
           prerelease: ${{ contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') || contains(github.ref_name, 'rc') }}
-          body_path: RELEASE_NOTES.md
+          body: |
+            ## 0.3.0-beta3
+            - 可视化条件判断引擎与快捷宏：步骤编辑、长按排序、主动刷新饮剂。
+            - 战斗布局和结算体验改进，执行动作统一显示技能与物品图标。
+            - 28 个矢量物品图标，物品选择入口统一图标与名称，能力图标持久缓存。
+            - 货币兑换、Hath Perks、主页缓存及邮件、装备交互改进。
+            - 重写英文 README，新增中文文档及语言跳转。
+
+            Install app-debug.apk directly on Android 15+ ARM64 devices.
+            app-release-unsigned.apk requires signing before installation.
+            Debug signing keys may differ between local and CI builds.
+
+            [English documentation](https://github.com/1235789gzy1/HentaiverseAPP/blob/${{ github.ref_name }}/README.md) · [中文说明](https://github.com/1235789gzy1/HentaiverseAPP/blob/${{ github.ref_name }}/README.zh-CN.md)
           files: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk

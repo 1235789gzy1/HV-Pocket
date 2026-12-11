@@ -130,14 +130,7 @@ fun CharacterEquipmentScreen(navController: NavController) {
         },
     ) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            HvSubTabRow(
-                tabs = subTabs,
-                selectedIndex = 1,
-                onTabSelected = { index ->
-                    if (index != 1) navToCharacter(navController, index)
-                },
-                scrollable = true,
-            )
+            CharacterSubTabRow(navController, selectedLogicalIndex = 1)
 
             if (state.isLoading || state.isLoadingSlotPicker) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())

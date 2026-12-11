@@ -213,7 +213,7 @@ fun BazaarItemShopScreen(navController: NavController) {
                         }
                         ListItem(
                             modifier = Modifier.clickable(enabled = !state.isSubmitting) { selectedItem = item },
-                            headlineContent = { Text(translated) },
+                            headlineContent = { com.hentaiverse.app.core.ui.components.HvItemLabel(item.name, translated) },
                             supportingContent = {
                                 Column {
                                     if (translated != item.name) {
@@ -335,7 +335,7 @@ private fun ShopTransactionDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(translatedName) },
+        title = { com.hentaiverse.app.core.ui.components.HvItemLabel(item.name, translatedName, style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(

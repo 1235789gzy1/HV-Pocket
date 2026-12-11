@@ -108,36 +108,57 @@ class HvHttpClient @Inject constructor(
     }
 
     private suspend fun resolveWorldUrl(url: String): String {
-        val isIsekai = preferencesRepository.prefs.first().isekaiMode
-        return rewriteUrlForWorld(url, isIsekai)
+        val prefs = preferencesRepository.prefs.first()
+        cookieJar.setCustomHvBaseUrl(prefs.hvBaseUrl)
+        return rewriteUrlForWorld(url, prefs.isekaiMode, prefs.hvBaseUrl)
     }
 
     companion object {
         private val HV_HOST_REGEX = Regex("""^(https?://(?:alt\.)?hentaiverse\.org)(/.*)?$""", RegexOption.IGNORE_CASE)
 
         /**
-         * Rewrite HentaiVerse URLs between Persistent (`/`) and Isekai (`/isekai/`),
-         * leaving static `/y/` assets and external hosts (e.g. `e-hentai.org`) untouched.
+         * Rewrite HentaiVerse URLs to the configured HV base URL (e.g. `https://hentaiverse.org`,
+         * `https://alt.hentaiverse.org`, or a custom reverse proxy) AND between Persistent (`/`)
+         * and Isekai (`/isekai/`), leaving external hosts (e.g. `e-hentai.org`) untouched.
          */
-        fun rewriteUrlForWorld(url: String, isekaiMode: Boolean): String {
-            val match = HV_HOST_REGEX.matchEntire(url.trim()) ?: return url
-            val origin = match.groupValues[1]
-            val pathAndQuery = match.groupValues[2].ifEmpty { "/" }
-            if (pathAndQuery.startsWith("/y/", ignoreCase = true)) return url
+        fun rewriteUrlForWorld(
+            url: String,
+            isekaiMode: Boolean,
+            hvBaseUrl: String = com.hentaiverse.app.core.data.preferences.AppPreferences.DEFAULT_HV_BASE_URL,
+        ): String {
+            val trimmedUrl = url.trim()
+            val normalizedBase = com.hentaiverse.app.core.data.preferences.AppPreferences.normalizeHvBaseUrl(hvBaseUrl)
+            val match = HV_HOST_REGEX.matchEntire(trimmedUrl)
+            val pathAndQuery = when {
+                match != null -> match.groupValues[2].ifEmpty { "/" }
+                trimmedUrl.startsWith(normalizedBase, ignoreCase = true) -> {
+                    val rest = trimmedUrl.substring(normalizedBase.length)
+                    if (rest.isEmpty() || rest.startsWith("/") || rest.startsWith("?")) {
+                        rest.ifEmpty { "/" }
+                    } else {
+                        return url
+                    }
+                }
+                else -> return url
+            }
+
+            val normalizedPath = if (pathAndQuery.startsWith("/")) pathAndQuery else "/$pathAndQuery"
+            if (normalizedPath.startsWith("/y/", ignoreCase = true)) {
+                return "$normalizedBase$normalizedPath"
+            }
             return if (isekaiMode) {
-                if (pathAndQuery.startsWith("/isekai/", ignoreCase = true) || pathAndQuery.equals("/isekai", ignoreCase = true)) {
-                    url
+                if (normalizedPath.startsWith("/isekai/", ignoreCase = true) || normalizedPath.equals("/isekai", ignoreCase = true)) {
+                    "$normalizedBase$normalizedPath"
                 } else {
-                    val normalizedPath = if (pathAndQuery.startsWith("/")) pathAndQuery else "/$pathAndQuery"
-                    "$origin/isekai$normalizedPath"
+                    "$normalizedBase/isekai$normalizedPath"
                 }
             } else {
-                if (pathAndQuery.startsWith("/isekai/", ignoreCase = true)) {
-                    "$origin/${pathAndQuery.removePrefix("/isekai/")}"
-                } else if (pathAndQuery.equals("/isekai", ignoreCase = true)) {
-                    "$origin/"
+                if (normalizedPath.startsWith("/isekai/", ignoreCase = true)) {
+                    "$normalizedBase/${normalizedPath.removePrefix("/isekai/")}"
+                } else if (normalizedPath.equals("/isekai", ignoreCase = true)) {
+                    "$normalizedBase/"
                 } else {
-                    url
+                    "$normalizedBase$normalizedPath"
                 }
             }
         }

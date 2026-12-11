@@ -42,4 +42,25 @@
     <string name="settlement_next_round_prompt">准备好后可进入下一轮。</string>
     <string name="settlement_next_round">下一轮</string>
     <string name="settlement_riddle_prompt">请先在游戏官网完成谜语挑战，然后在此刷新。</string>
+    <string name="settlement_col_name">名称</string>
+    <string name="settlement_col_drop">掉落</string>
+    <string name="settlement_col_used">消耗</string>
+    <string name="settlement_col_net">结余</string>
+    <string name="settlement_col_price">单价</string>
+    <string name="settlement_col_value">收益</string>
+    <string name="settlement_col_type">类型</string>
+    <string name="settlement_col_dealt_phys">造成物理</string>
+    <string name="settlement_col_dealt_mag">造成魔法</string>
+    <string name="settlement_col_dealt_total">造成总计</string>
+    <string name="settlement_col_taken_total">受到总计</string>
+    <string name="settlement_hit_total">攻击结果合计</string>
+    <string name="settlement_used_section">已使用</string>
+    <string name="settlement_used_actions">行动</string>
+    <string name="settlement_used_items">物品</string>
+    <string name="settlement_used_skills">技能</string>
+    <string name="settlement_used_support">增益法术</string>
+    <string name="settlement_used_offense">伤害法术</string>
+    <string name="settlement_used_debuff">减益法术</string>
+    <string name="settlement_used_misc">杂项</string>
+    <string name="settlement_final_profit">最终收益</string>
 </resources>

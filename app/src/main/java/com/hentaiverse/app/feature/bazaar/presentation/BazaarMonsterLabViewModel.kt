@@ -9,6 +9,7 @@ import com.hentaiverse.app.core.hv.ItemPriceSnapshot
 import com.hentaiverse.app.core.network.HvHttpClient
 import com.hentaiverse.app.feature.bazaar.data.MonsterBatchProgress
 import com.hentaiverse.app.feature.bazaar.data.MonsterDetailPage
+import com.hentaiverse.app.feature.bazaar.data.MonsterGiftBatch
 import com.hentaiverse.app.feature.bazaar.data.MonsterLabCatalog
 import com.hentaiverse.app.feature.bazaar.data.MonsterLabParser
 import com.hentaiverse.app.feature.bazaar.data.MonsterLabPersistedData
@@ -17,6 +18,7 @@ import com.hentaiverse.app.feature.bazaar.data.MonsterUpgradeCalculator
 import com.hentaiverse.app.feature.bazaar.data.MonsterUpgradePreset
 import com.hentaiverse.app.feature.bazaar.data.ParsedMonsterCreatePage
 import com.hentaiverse.app.feature.character.data.CharacterSubPagesParser
+import com.hentaiverse.app.feature.character.data.HomeCacheStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -128,6 +131,13 @@ class BazaarMonsterLabViewModel @Inject constructor(
     private val _batchDraft = MutableStateFlow(BatchTemplateDraft())
     val batchDraft: StateFlow<BatchTemplateDraft> = _batchDraft.asStateFlow()
 
+    private val _giftPopupBatches = MutableStateFlow<List<MonsterGiftBatch>>(emptyList())
+    val giftPopupBatches: StateFlow<List<MonsterGiftBatch>> = _giftPopupBatches.asStateFlow()
+
+    fun dismissGiftPopup() {
+        _giftPopupBatches.value = emptyList()
+    }
+
     private var batchJob: Job? = null
     private var lastFeedAllFieldName: String = "food_action"
     private var lastUnlockSlotFieldName: String = "unlock_slot"
@@ -191,6 +201,27 @@ class BazaarMonsterLabViewModel @Inject constructor(
         const val PAGE_SIZE = 20
     }
 
+    /**
+     * 按 UTC 00:00 跨日边界决定是否自动刷新（与武器彩票刷新机制一致）：
+     * - 若已有缓存的怪物列表且上次刷新时间已晚于今日 UTC 00:00，则直接使用本地缓存，不再重复拉取；
+     * - 手动点击刷新或执行喂食/解锁/创建等操作时仍会立即请求最新页面。
+     */
+    fun ensureLoadedForUtcDay() {
+        if (loadingFlow.value) return
+        viewModelScope.launch {
+            val cached = repository.data.first()
+            val shouldRefresh = cached.monsters.isEmpty() ||
+                HomeCacheStore.shouldRefreshLottery(
+                    lastFetchedMillis = cached.lastFetchedAtMillis,
+                    nowMillis = System.currentTimeMillis(),
+                    isWeapon = true,
+                )
+            if (shouldRefresh) {
+                fetchMonsterLab()
+            }
+        }
+    }
+
     fun fetchMonsterLab() {
         if (loadingFlow.value) return
         viewModelScope.launch {
@@ -233,6 +264,9 @@ class BazaarMonsterLabViewModel @Inject constructor(
                     return@launch
                 }
                 val giftCount = parsed.giftBatches.sumOf { it.items.values.sum() }
+                if (parsed.giftBatches.isNotEmpty()) {
+                    _giftPopupBatches.value = parsed.giftBatches
+                }
                 messageFlow.value = if (giftCount > 0) {
                     MonsterLabStatus(R.string.monsterlab_refreshed_gifts, giftCount)
                 } else {
@@ -336,6 +370,9 @@ class BazaarMonsterLabViewModel @Inject constructor(
             )
         } else parsedRaw
         repository.applyParsedPage(parsed)
+        if (parsed.giftBatches.isNotEmpty()) {
+            _giftPopupBatches.value = parsed.giftBatches
+        }
         messageFlow.value = if (parsed.hasSlotList) successMsg
         else MonsterLabStatus(R.string.monsterlab_list_unavailable)
     }

@@ -404,7 +404,7 @@ fun BazaarShrineScreen(navController: NavController) {
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(translated, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                    com.hentaiverse.app.core.ui.components.HvItemLabel(item.name, translated, style = MaterialTheme.typography.bodyLarge)
                                     if (translated != item.name) {
                                         Text(
                                             item.name,

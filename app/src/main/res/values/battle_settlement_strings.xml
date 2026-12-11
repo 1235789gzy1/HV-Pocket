@@ -42,4 +42,25 @@
     <string name="settlement_next_round_prompt">Continue when you are ready for the next round.</string>
     <string name="settlement_next_round">Next round</string>
     <string name="settlement_riddle_prompt">Complete the Riddle Master challenge on the game website, then refresh here.</string>
+    <string name="settlement_col_name">Name</string>
+    <string name="settlement_col_drop">Drop</string>
+    <string name="settlement_col_used">Used</string>
+    <string name="settlement_col_net">Net</string>
+    <string name="settlement_col_price">Price</string>
+    <string name="settlement_col_value">Profit</string>
+    <string name="settlement_col_type">Type</string>
+    <string name="settlement_col_dealt_phys">Dealt Phys</string>
+    <string name="settlement_col_dealt_mag">Dealt Mag</string>
+    <string name="settlement_col_dealt_total">Dealt</string>
+    <string name="settlement_col_taken_total">Taken</string>
+    <string name="settlement_hit_total">Outcomes Total</string>
+    <string name="settlement_used_section">Used</string>
+    <string name="settlement_used_actions">Actions</string>
+    <string name="settlement_used_items">Items</string>
+    <string name="settlement_used_skills">Skills</string>
+    <string name="settlement_used_support">Support Magic</string>
+    <string name="settlement_used_offense">Offense Magic</string>
+    <string name="settlement_used_debuff">Deprecating</string>
+    <string name="settlement_used_misc">Misc</string>
+    <string name="settlement_final_profit">Final Net Profit</string>
 </resources>

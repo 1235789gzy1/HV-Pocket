@@ -106,7 +106,7 @@ fun CharacterInventoryScreen(navController: NavController) {
         },
     ) { ip ->
         Column(Modifier.fillMaxSize().padding(ip)) {
-            HvSubTabRow(characterSubTabs(), 4, { navToCharacter(navController, it) }, scrollable = true)
+            CharacterSubTabRow(navController, selectedLogicalIndex = 4)
             if (state.isLoading || state.isSubmitting) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
@@ -276,17 +276,11 @@ fun CharacterInventoryScreen(navController: NavController) {
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        Text(
-                                            text = displayName,
-                                            color = if (slot.isOccupied) {
-                                                MaterialTheme.colorScheme.onSurface
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false),
-                                        )
+                                        if (slot.isOccupied) {
+                                            com.hentaiverse.app.core.ui.components.HvItemLabel(slot.itemName, displayName, Modifier.weight(1f, fill = false))
+                                        } else {
+                                            Text(displayName, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f, fill = false))
+                                        }
                                         if (stock != null) {
                                             Text(
                                                 text = "x${numberFmt.format(stock)}",
@@ -426,10 +420,8 @@ fun CharacterInventoryScreen(navController: NavController) {
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
-                                            Text(
-                                                text = translated,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
+                                            com.hentaiverse.app.core.ui.components.HvItemLabel(
+                                                item.entry.name, translated,
                                                 modifier = Modifier.weight(1f, fill = false),
                                             )
                                             if (equippedSlots.isNotEmpty()) {
@@ -558,14 +550,11 @@ fun CharacterInventoryScreen(navController: NavController) {
                                 )
                             },
                             headlineContent = {
-                                Text(
-                                    currentName,
-                                    color = if (slot.isOccupied) {
-                                        MaterialTheme.colorScheme.onSurface
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                )
+                                if (slot.isOccupied) {
+                                    com.hentaiverse.app.core.ui.components.HvItemLabel(slot.itemName, currentName)
+                                } else {
+                                    Text(currentName, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             },
                             trailingContent = {
                                 when {
@@ -627,7 +616,7 @@ fun CharacterInventoryScreen(navController: NavController) {
                                     viewModel.equipItem(slotId = targetSlot.slotId, itemId = item.itemId)
                                     slotToEquipItem = null
                                 },
-                                headlineContent = { Text(translated) },
+                                headlineContent = { com.hentaiverse.app.core.ui.components.HvItemLabel(item.name, translated) },
                                 supportingContent = if (translated != item.name) {
                                     {
                                         Text(

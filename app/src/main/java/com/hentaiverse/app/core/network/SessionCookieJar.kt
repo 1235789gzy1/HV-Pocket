@@ -44,9 +44,22 @@ class SessionCookieJar @Inject constructor(
         context.getSharedPreferences("hv_cookies_prefs", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
     private val cookieStore = ConcurrentHashMap<String, MutableList<Cookie>>()
+    @Volatile
+    private var customHvHost: String? = null
 
     init {
         loadFromPrefs()
+    }
+
+    /** 记录当前配置的自定义 HV 通讯域名（含 alt.hentaiverse.org 或反代域名），使其共享主站登录 Cookie。 */
+    fun setCustomHvBaseUrl(baseUrl: String) {
+        val host = baseUrl.toHttpUrlOrNull()?.host?.lowercase()
+        customHvHost = if (host.isNullOrBlank() || host == "hentaiverse.org") null else host
+    }
+
+    private fun isHvMirrorHost(host: String): Boolean {
+        val h = host.lowercase()
+        return h == "alt.hentaiverse.org" || (customHvHost != null && h == customHvHost)
     }
 
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
@@ -58,6 +71,23 @@ class SessionCookieJar @Inject constructor(
                 existing.add(newCookie)
             }
         }
+        // 备用站/反代站下发的会话 Cookie 同步镜像到 hentaiverse.org，切换域名时不会掉登录态
+        if (isHvMirrorHost(host)) {
+            val hvList = cookieStore.getOrPut("hentaiverse.org") { mutableListOf() }
+            synchronized(hvList) {
+                cookies.forEach { c ->
+                    val mirrored = Cookie.Builder()
+                        .domain("hentaiverse.org")
+                        .path("/")
+                        .name(c.name)
+                        .value(c.value)
+                        .expiresAt(c.expiresAt)
+                        .build()
+                    hvList.removeAll { it.name == mirrored.name && it.domain == mirrored.domain }
+                    hvList.add(mirrored)
+                }
+            }
+        }
         persistToPrefs()
         Timber.d("Saved ${cookies.size} cookies for $host")
     }
@@ -66,12 +96,17 @@ class SessionCookieJar @Inject constructor(
         val now = System.currentTimeMillis()
         val matched = mutableListOf<Cookie>()
         val seenNames = mutableSetOf<String>()
+        val canonicalHvUrl = if (isHvMirrorHost(url.host)) {
+            "https://hentaiverse.org${url.encodedPath}".toHttpUrlOrNull()
+        } else null
 
         cookieStore.values.forEach { list ->
             synchronized(list) {
                 list.removeAll { it.expiresAt != Long.MAX_VALUE && it.expiresAt < now }
                 list.forEach { cookie ->
-                    if (cookie.matches(url) && seenNames.add("${cookie.domain}:${cookie.name}")) {
+                    val directMatch = cookie.matches(url)
+                    val mirroredMatch = !directMatch && canonicalHvUrl != null && cookie.matches(canonicalHvUrl)
+                    if ((directMatch || mirroredMatch) && seenNames.add(cookie.name)) {
                         matched.add(cookie)
                     }
                 }

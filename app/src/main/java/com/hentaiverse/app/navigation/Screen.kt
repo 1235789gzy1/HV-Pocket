@@ -59,6 +59,8 @@ sealed class Screen(val route: String) {
     data object CharacterTraining   : Screen("character/training")
     /** ss=it — Item inventory (consumables, materials, tokens, etc.) */
     data object CharacterInventory  : Screen("character/inventory")
+    /** E-Hentai Hath Perks (`https://e-hentai.org/hathperks.php`) */
+    data object CharacterHathPerks  : Screen("character/hath_perks")
     /** ss=se — Game settings (challenge level, font, vital bar style…) */
     data object CharacterSettings   : Screen("character/settings")
     /** Standalone Equipment Detail page (supports external deep links /equip/{eid}/{key}) */
@@ -87,6 +89,8 @@ sealed class Screen(val route: String) {
     data object BazaarWeaponLottery : Screen("bazaar/weaponlottery")
     /** ss=la — Armor Lottery */
     data object BazaarArmorLottery  : Screen("bazaar/armorlottery")
+    /** E-Hentai Currency Exchange (Hath <-> Credits & GP <-> Credits) */
+    data object BazaarCurrencyExchange : Screen("bazaar/exchange")
 
     // ══════════════════════════════════════════════════════════════════════════
     // TAB 3 — BATTLE  (s=Battle)
@@ -108,6 +112,7 @@ sealed class Screen(val route: String) {
     data object SettingsHome         : Screen("settings/home")
     data object SettingsProxy        : Screen("settings/proxy")
     data object SettingsAppearance   : Screen("settings/appearance")
+    data object SettingsUiLayout     : Screen("settings/ui_layout")
     data object SettingsLanguage     : Screen("settings/language")
     data object SettingsAccount      : Screen("settings/account")
     data object SettingsAbout        : Screen("settings/about")

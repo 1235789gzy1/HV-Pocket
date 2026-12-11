@@ -27,7 +27,7 @@
     <string name="battle_summary_damage">总伤害</string>
     <string name="battle_summary_hits">出手次数</string>
     <string name="battle_summary_exp">经验</string>
-    <string name="battle_summary_credits">信用点</string>
+    <string name="battle_summary_credits">Credits</string>
     <string name="battle_summary_separator">、</string>
     <string name="battle_summary_empty">本轮无可用统计（日志可能不完整）</string>
     <string name="battle_fetch_ended">战斗已结束</string>

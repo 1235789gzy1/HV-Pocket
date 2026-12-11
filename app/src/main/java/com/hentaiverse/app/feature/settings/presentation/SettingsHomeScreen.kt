@@ -3,6 +3,8 @@ package com.hentaiverse.app.feature.settings.presentation
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,13 +30,17 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Router
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -60,7 +66,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.data.preferences.BattleModuleSlot
 import com.hentaiverse.app.core.service.KeepAliveController
+import com.hentaiverse.app.feature.battle.presentation.BattleSettingsFullScreenHost
 import com.hentaiverse.app.feature.news.presentation.DawnRewardCard
 import com.hentaiverse.app.feature.news.presentation.EncounterCheckControls
 import com.hentaiverse.app.navigation.Screen
@@ -73,6 +81,12 @@ fun SettingsHomeScreen(
 ) {
     val prefs by viewModel.prefs.collectAsStateWithLifecycle()
     val newsState by viewModel.newsState.collectAsStateWithLifecycle()
+    val battleRules by viewModel.battleRules.collectAsStateWithLifecycle()
+    val battleMacros by viewModel.battleMacros.collectAsStateWithLifecycle()
+    val equippedWeapon by viewModel.equippedWeapon.collectAsStateWithLifecycle()
+    val carriedBattleItems by viewModel.carriedBattleItems.collectAsStateWithLifecycle()
+    val skillCatalog by viewModel.skillCatalog.collectAsStateWithLifecycle()
+    var showBattleSettingsPage by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var batteryWhitelisted by remember {
@@ -219,6 +233,33 @@ fun SettingsHomeScreen(
                 )
             }
 
+            // ══ 游戏与战斗 ════════════════════════════════════════════════════
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            SettingsGroupHeader(stringResource(R.string.settings_group_gameplay))
+
+            // Enemy buff display selector (icon / text / both)
+            SettingsInlineSection(title = stringResource(R.string.settings_buff_display), icon = Icons.Outlined.AutoAwesome) {
+                BuffDisplaySelector(
+                    current = prefs.battleBuffDisplay,
+                    onSelect = { viewModel.setBattleBuffDisplay(it) },
+                )
+            }
+
+            SettingsInlineSection(title = stringResource(R.string.settings_affix_display), icon = Icons.Outlined.AutoAwesome) {
+                EquipAffixDisplaySelector(
+                    current = prefs.equipAffixDisplay,
+                    onSelect = { viewModel.setEquipAffixDisplay(it) },
+                )
+            }
+
+            // 战斗界面布局、模块开关与战斗规则（独立全屏页，与战斗内右上角设置完全同步）
+            SettingsNavigationItem(
+                icon = Icons.Outlined.Tune,
+                title = stringResource(R.string.battle_settings_title),
+                subtitle = stringResource(R.string.settings_battle_rules_subtitle, battleRules.count { it.enabled }),
+                onClick = { showBattleSettingsPage = true },
+            )
+
             // ══ 外观 ══════════════════════════════════════════════════════════
             HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
             SettingsGroupHeader(stringResource(R.string.settings_group_appearance))
@@ -236,21 +277,6 @@ fun SettingsHomeScreen(
                 ThemeModeSelector(
                     current = prefs.themeMode,
                     onSelect = { viewModel.setThemeMode(it) },
-                )
-            }
-
-            // Enemy buff display selector (icon / text / both)
-            SettingsInlineSection(title = stringResource(R.string.settings_buff_display), icon = Icons.Outlined.AutoAwesome) {
-                BuffDisplaySelector(
-                    current = prefs.battleBuffDisplay,
-                    onSelect = { viewModel.setBattleBuffDisplay(it) },
-                )
-            }
-
-            SettingsInlineSection(title = stringResource(R.string.settings_affix_display), icon = Icons.Outlined.AutoAwesome) {
-                EquipAffixDisplaySelector(
-                    current = prefs.equipAffixDisplay,
-                    onSelect = { viewModel.setEquipAffixDisplay(it) },
                 )
             }
 
@@ -291,9 +317,25 @@ fun SettingsHomeScreen(
                 )
             }
 
+            // 自定义界面：排序二三级菜单、首页模块排序与开关
+            SettingsNavigationItem(
+                icon = Icons.Outlined.Tune,
+                title = "自定义界面",
+                subtitle = "排序二三级菜单顺序、自定义首页模块显示与排序",
+                onClick = { navController.navigate(Screen.SettingsUiLayout.route) },
+            )
+
             // ══ 网络 ══════════════════════════════════════════════════════════
             HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
             SettingsGroupHeader(stringResource(R.string.settings_group_network))
+
+            // HV 通讯地址（官方主站 / alt.hentaiverse.org / 自定义反代）
+            SettingsInlineSection(title = "HV 通讯地址", icon = Icons.Outlined.Language) {
+                HvEndpointSelector(
+                    currentUrl = prefs.hvBaseUrl,
+                    onSave = { viewModel.setHvBaseUrl(it) },
+                )
+            }
 
             // Proxy inline section
             SettingsInlineSection(title = stringResource(R.string.settings_proxy), icon = Icons.Outlined.Router) {
@@ -319,6 +361,43 @@ fun SettingsHomeScreen(
             Spacer(Modifier.height(24.dp))
         }
     }
+
+    BattleSettingsFullScreenHost(
+        visible = showBattleSettingsPage,
+        prefs = prefs,
+            rules = battleRules,
+            macros = battleMacros,
+            isInBattle = false,
+            equippedWeapon = equippedWeapon,
+            carriedItems = carriedBattleItems,
+            skillCatalog = skillCatalog,
+            onSetBuffDisplay = { viewModel.setBattleBuffDisplay(it) },
+            onSetShowHitEffects = { viewModel.setBattleShowHitEffects(it) },
+            onSetShowLogDrawer = { viewModel.setBattleShowLogDrawer(it) },
+            onSetShowSlot = { slot, enabled ->
+                when (slot) {
+                    BattleModuleSlot.STATUS_BAR -> viewModel.setBattleShowStatusBar(enabled)
+                    BattleModuleSlot.ENEMY_LIST -> viewModel.setBattleShowEnemyList(enabled)
+                    BattleModuleSlot.CUSTOM_BAR -> viewModel.setBattleShowCustomBar(enabled)
+                    BattleModuleSlot.QUICK_BAR -> viewModel.setBattleShowQuickBar(enabled)
+                    BattleModuleSlot.ACTION_BAR -> viewModel.setBattleShowActionBar(enabled)
+                }
+            },
+            onSetLayoutOrder = { viewModel.setBattleLayoutOrder(it) },
+            onToggleRule = { id, enabled -> viewModel.toggleBattleRule(id, enabled) },
+            onMoveRule = { id, delta -> viewModel.moveBattleRule(id, delta) },
+            onDeleteRule = { id -> viewModel.deleteBattleRule(id) },
+            onSaveRule = { rule -> viewModel.saveBattleRule(rule) },
+            onImportRules = { raw, cb -> viewModel.importBattleRules(raw, cb) },
+            onResetRules = { viewModel.resetBattleRules() },
+            onToggleMacro = { id, enabled -> viewModel.toggleBattleMacro(id, enabled) },
+            onMoveMacro = { id, delta -> viewModel.moveBattleMacro(id, delta) },
+            onDeleteMacro = { id -> viewModel.deleteBattleMacro(id) },
+            onSaveMacro = { macro -> viewModel.saveBattleMacro(macro) },
+            onImportMacros = { raw, cb -> viewModel.importBattleMacros(raw, cb) },
+        onResetMacros = { viewModel.resetBattleMacros() },
+        onClose = { showBattleSettingsPage = false },
+    )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -599,5 +678,40 @@ private fun SettingsInlineSection(
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
         }
         content()
+    }
+}
+
+@Composable
+private fun HvEndpointSelector(
+    currentUrl: String,
+    onSave: (String) -> Unit,
+) {
+    val normalizedCurrent = com.hentaiverse.app.core.data.preferences.AppPreferences.normalizeHvBaseUrl(currentUrl)
+    var draftUrl by remember(normalizedCurrent) { mutableStateOf(normalizedCurrent) }
+    val normalizedDraft = com.hentaiverse.app.core.data.preferences.AppPreferences.normalizeHvBaseUrl(draftUrl)
+    val isValid = Regex("""^https?://[A-Za-z0-9.\-]+(:\d+)?(/[^\s]*)?$""").matches(normalizedDraft)
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OutlinedTextField(
+            value = draftUrl,
+            onValueChange = { draftUrl = it },
+            placeholder = { Text("https://hentaiverse.org") },
+            isError = draftUrl.isNotBlank() && !isValid,
+            singleLine = true,
+            modifier = Modifier.weight(1f),
+        )
+        Button(
+            onClick = {
+                onSave(normalizedDraft)
+                draftUrl = normalizedDraft
+            },
+            enabled = draftUrl.isNotBlank() && isValid && !normalizedDraft.equals(normalizedCurrent, ignoreCase = true),
+        ) {
+            Text(stringResource(R.string.common_save))
+        }
     }
 }

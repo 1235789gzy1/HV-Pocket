@@ -69,7 +69,11 @@ data class BattleItem(
     val isScroll: Boolean = false,
     val isAvailable: Boolean = true,
     val cooldownTurns: Int? = null,
-)
+) {
+    /** 是否为战斗中随机拾取的宝石/特殊消耗品槽位（#ikey_p，不进入背包，立即可用）。 */
+    val isBattleGem: Boolean
+        get() = ikey.equals("ikey_p", ignoreCase = true) || skillId == 999
+}
 
 /** 角色或敌人身上的状态效果（buff / debuff）。 */
 data class BattleEffect(
@@ -77,7 +81,35 @@ data class BattleEffect(
     val iconUrl: String = "",   // 官方图标 /y/e/xxx.png
     val durationTurns: Int? = null,
     val stacks: Int? = null,
-)
+    val isAutocast: Boolean = false,
+    val description: String = "",
+) {
+    /** 是否为引导（Channeling）减魔耗/强化施法 Buff。 */
+    val isChanneling: Boolean
+        get() = name.equals("Channeling", ignoreCase = true) ||
+            iconUrl.contains("channeling", ignoreCase = true)
+
+    /** 是否为药水/魔药/恢复剂类效果（与技能法术 Buff 分行显示）。 */
+    val isPotionEffect: Boolean
+        get() {
+            val n = name.trim().lowercase()
+            val u = iconUrl.trim().lowercase()
+            return n == "regeneration" ||
+                n == "replenishment" ||
+                n == "refreshment" ||
+                n.contains("infusion") ||
+                n.contains("draught") ||
+                n.contains("potion") ||
+                n.contains("elixir") ||
+                n.contains("restorative") ||
+                u.contains("healthpot") ||
+                u.contains("manapot") ||
+                u.contains("spiritpot") ||
+                u.contains("infusion") ||
+                u.contains("draught") ||
+                u.contains("elixir")
+        }
+}
 
 /** 敌人。 */
 data class BattleEnemy(
@@ -101,6 +133,9 @@ data class Spell(
     val name: String,
     val iconUrl: String = "",       // 官方图标 /y/a/xxx.png（相对路径）
     val school: MagicSchool = MagicSchool.OTHER,
+    val isAvailable: Boolean = true,
+    val isFriendly: Boolean = false,
+    val actionMode: String = "magic",
 )
 
 /** 小马验证（Riddlemaster）单个多选选项。 */

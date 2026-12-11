@@ -166,7 +166,9 @@ internal class BattleLogLedger {
     private fun List<BattleTurn>.correspondsTo(other: List<BattleTurn>): Boolean {
         val observed = flatMap { turn -> turn.lines.map(BattleLogLine::text) }
         val action = other.flatMap { turn -> turn.lines.map(BattleLogLine::text) }
-        return action.isNotEmpty() && observed.windowed(action.size).any { it == action }
+        if (action.isEmpty()) return false
+        val reversed = action.asReversed()
+        return observed.windowed(action.size).any { it == action || it == reversed }
     }
 
     fun merge(snapshot: BattleSnapshot) {

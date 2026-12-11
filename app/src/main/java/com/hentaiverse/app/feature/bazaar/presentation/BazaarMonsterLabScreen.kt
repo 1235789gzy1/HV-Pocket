@@ -37,6 +37,7 @@ import com.hentaiverse.app.R
 import com.hentaiverse.app.core.hv.HvDictionary
 import com.hentaiverse.app.core.ui.components.HvSubTabRow
 import com.hentaiverse.app.core.ui.theme.HvColors
+import com.hentaiverse.app.feature.bazaar.data.MonsterGiftBatch
 import com.hentaiverse.app.feature.bazaar.data.MonsterLabParser
 import com.hentaiverse.app.feature.bazaar.data.MonsterLabCatalog
 import com.hentaiverse.app.feature.bazaar.data.MonsterLabPersistedData
@@ -87,13 +88,14 @@ fun BazaarMonsterLabScreen(
     val batchProgress by viewModel.batchProgress.collectAsStateWithLifecycle()
     val singleDrafts by viewModel.singleDrafts.collectAsStateWithLifecycle()
     val batchDraft by viewModel.batchDraft.collectAsStateWithLifecycle()
+    val giftPopupBatches by viewModel.giftPopupBatches.collectAsStateWithLifecycle()
     val priceSnapshot by viewModel.itemPrices.collectAsStateWithLifecycle()
     val prices = priceSnapshot.prices
     val data = state.data
 
-    // 先显示缓存，再刷新。非空旧缓存也可能缺少最近解锁的槽位。
+    // 与彩票刷新机制一致：仅在跨过 UTC 00:00（或尚无本地缓存）时自动刷新，避免重复请求；手动刷新按钮仍可随时触发。
     LaunchedEffect(viewModel) {
-        viewModel.fetchMonsterLab()
+        viewModel.ensureLoadedForUtcDay()
     }
 
     var showSummaryDialog by remember { mutableStateOf(false) }
@@ -147,6 +149,114 @@ fun BazaarMonsterLabScreen(
     val totalPages = page.totalPages
     val safePage = page.currentPage
     val displayedMonsters = page.slots
+
+    // ── Monster Gift Popup Dialog ─────────────────────────────────────────────
+    if (giftPopupBatches.isNotEmpty()) {
+        val totalMobs = giftPopupBatches.size
+        val totalItems = giftPopupBatches.sumOf { it.items.values.sum() }
+        val totalEstCredits = remember(giftPopupBatches, prices) {
+            giftPopupBatches.sumOf { batch ->
+                batch.items.entries.sumOf { (itemName, count) ->
+                    val unitPrice = prices[itemName] ?: prices[itemName.lowercase()] ?: 0.0
+                    unitPrice * count
+                }
+            }.roundToLong()
+        }
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissGiftPopup() },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.CardGiftcard,
+                    contentDescription = null,
+                    tint = Color(0xFFFFD54F),
+                )
+            },
+            title = { Text(stringResource(R.string.monsterlab_gift_popup_title)) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.monsterlab_gift_popup_subtitle, totalMobs, totalItems),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (totalEstCredits > 0L) {
+                        Text(
+                            text = stringResource(
+                                R.string.monsterlab_gift_popup_est_value,
+                                String.format(locale, "%,d", totalEstCredits),
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFFFFD54F),
+                        )
+                    }
+                    HorizontalDivider()
+                    giftPopupBatches.forEach { batch ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Text(
+                                    text = batch.monsterName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                batch.items.forEach { (itemName, count) ->
+                                    val displayItem = HvDictionary.item(itemName, language)
+                                    val unitPrice = prices[itemName] ?: prices[itemName.lowercase()] ?: 0.0
+                                    val estVal = (unitPrice * count).roundToLong()
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "$displayItem ×$count",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (estVal > 0L) {
+                                            Text(
+                                                text = "~${String.format(locale, "%,d", estVal)} C",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.dismissGiftPopup() }) {
+                    Text(stringResource(R.string.common_ok))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.dismissGiftPopup()
+                        showSummaryDialog = true
+                    },
+                ) {
+                    Text(stringResource(R.string.monsterlab_gift_popup_view_summary))
+                }
+            },
+        )
+    }
 
     // ── Summary & Reward Log Dialog ───────────────────────────────────────────
     if (showSummaryDialog) {
@@ -1638,28 +1748,47 @@ internal fun BazaarSubTabRow(
     navController: NavController,
     selectedIndex: Int,
 ) {
-    val bazaarSubTabs = listOf(
-        stringResource(R.string.bazaar_tab_monsterlab),
-        stringResource(R.string.bazaar_tab_itemshop),
-        stringResource(R.string.bazaar_tab_shrine),
-        stringResource(R.string.bazaar_tab_market),
-        stringResource(R.string.bazaar_tab_armory),
-        stringResource(R.string.bazaar_tab_mail),
-        stringResource(R.string.bazaar_tab_lottery),
+    val logicalKeys = listOf(
+        com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_MONSTER_LAB,
+        com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_ITEM_SHOP,
+        com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_SHRINE,
+        com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_MARKET,
+        com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_ARMORY,
+        com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_MAIL,
+        com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_LOTTERY,
+        com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_EXCHANGE,
     )
+    val orderedKeys = com.hentaiverse.app.core.data.preferences.LocalUiLayoutConfig.current.normalizedBazaarTabs()
+    val currentKey = logicalKeys.getOrElse(selectedIndex) { logicalKeys.first() }
+    val displaySelected = orderedKeys.indexOf(currentKey).coerceAtLeast(0)
+    val bazaarSubTabs = orderedKeys.map { key ->
+        when (key) {
+            com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_MONSTER_LAB -> stringResource(R.string.bazaar_tab_monsterlab)
+            com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_ITEM_SHOP -> stringResource(R.string.bazaar_tab_itemshop)
+            com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_SHRINE -> stringResource(R.string.bazaar_tab_shrine)
+            com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_MARKET -> stringResource(R.string.bazaar_tab_market)
+            com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_ARMORY -> stringResource(R.string.bazaar_tab_armory)
+            com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_MAIL -> stringResource(R.string.bazaar_tab_mail)
+            com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_LOTTERY -> stringResource(R.string.bazaar_tab_lottery)
+            com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_EXCHANGE -> stringResource(R.string.bazaar_tab_exchange)
+            else -> key
+        }
+    }
     HvSubTabRow(
         tabs = bazaarSubTabs,
-        selectedIndex = selectedIndex,
-        onTabSelected = { idx ->
-            if (idx == selectedIndex) return@HvSubTabRow
-            val route = when (idx) {
-                0 -> Screen.BazaarMonsterLab.route
-                1 -> Screen.BazaarItemShop.route
-                2 -> Screen.BazaarShrine.route
-                3 -> Screen.BazaarMarket.route
-                4 -> Screen.BazaarArmory.route
-                5 -> Screen.BazaarMoogleMail.route
-                6 -> Screen.BazaarWeaponLottery.route
+        selectedIndex = displaySelected,
+        onTabSelected = { displayIdx ->
+            val targetKey = orderedKeys.getOrNull(displayIdx) ?: return@HvSubTabRow
+            if (targetKey == currentKey) return@HvSubTabRow
+            val route = when (targetKey) {
+                com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_MONSTER_LAB -> Screen.BazaarMonsterLab.route
+                com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_ITEM_SHOP -> Screen.BazaarItemShop.route
+                com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_SHRINE -> Screen.BazaarShrine.route
+                com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_MARKET -> Screen.BazaarMarket.route
+                com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_ARMORY -> Screen.BazaarArmory.route
+                com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_MAIL -> Screen.BazaarMoogleMail.route
+                com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_LOTTERY -> Screen.BazaarWeaponLottery.route
+                com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_EXCHANGE -> Screen.BazaarCurrencyExchange.route
                 else -> Screen.BazaarMonsterLab.route
             }
             navController.navigate(route) {

@@ -1,7 +1,9 @@
 package com.hentaiverse.app.feature.character.data
 
 import androidx.compose.runtime.Immutable
+import kotlinx.serialization.Serializable
 
+@Serializable
 @Immutable
 data class PersonaOption(
     val id: String,
@@ -9,6 +11,7 @@ data class PersonaOption(
     val isSelected: Boolean,
 )
 
+@Serializable
 @Immutable
 data class PrimaryAttributeItem(
     val key: String,            // "str", "dex", "agi", "end", "int", "wis"
@@ -22,23 +25,27 @@ data class PrimaryAttributeItem(
     val pendingDelta: Int = 0,
 )
 
+@Serializable
 @Immutable
 data class StatEntry(
     val label: String,
     val value: String,
 )
 
+@Serializable
 @Immutable
 data class StatGroup(
     val title: String,
     val entries: List<StatEntry>,
 )
 
+@Serializable
 enum class GpUnit {
     GP,
     KGP,
 }
 
+@Serializable
 @Immutable
 data class CurrencyBalances(
     val credits: String = "-",
@@ -60,6 +67,7 @@ data class LevelProgressInfo(
     val progressPercent: Double,
 )
 
+@Serializable
 @Immutable
 data class CharacterOverviewPage(
     val isLoggedIn: Boolean,
@@ -79,6 +87,8 @@ data class CharacterOverviewPage(
     val worldSeasonText: String = "",
     val personas: List<PersonaOption> = emptyList(),
     val personaSlotsText: String = "",
+    val canCreatePersonaClone: Boolean = false,
+    val canCreatePersonaBlank: Boolean = false,
     val personaFormAction: String = "https://hentaiverse.org/?s=Character&ss=ch",
     val personaHiddenInputs: Map<String, String> = emptyMap(),
     val attributes: List<PrimaryAttributeItem> = emptyList(),
@@ -95,6 +105,8 @@ data class CharacterOverviewPage(
     val equipmentProficiencies: List<StatEntry> = emptyList(),
     val magicProficiencies: List<StatEntry> = emptyList(),
     val combatStatGroups: List<StatGroup> = emptyList(),
+    /** True when HV navbar/page shows unread MoogleMail (`ygm.png` / "You Got Mail"). */
+    val hasUnreadMail: Boolean = false,
 ) {
     /** True when stamina has low-riddle-accuracy drain penalty or is Exhausted. */
     val hasStaminaAbnormal: Boolean

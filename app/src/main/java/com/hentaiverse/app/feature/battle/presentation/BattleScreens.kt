@@ -37,9 +37,21 @@ import com.hentaiverse.app.navigation.Screen
 
 @Composable
 internal fun BattleSubTabRow(navController: NavController, selected: Battlefield) {
-    val tabs = Battlefield.entries.map { stringResource(it.labelRes) }
-    HvSubTabRow(tabs, selected.ordinal, scrollable = true, onTabSelected = { index ->
-        selected.destinationAt(index)?.let { destination ->
+    val orderedKeys = com.hentaiverse.app.core.data.preferences.LocalUiLayoutConfig.current.normalizedBattleTabs()
+    val orderedFields = orderedKeys.map { key ->
+        when (key) {
+            com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BATTLE_ROB -> Battlefield.RING_OF_BLOOD
+            com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BATTLE_GRINDFEST -> Battlefield.GRINDFEST
+            com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BATTLE_ITEM_WORLD -> Battlefield.ITEM_WORLD
+            else -> Battlefield.ARENA
+        }
+    }
+    val tabs = orderedFields.map { stringResource(it.labelRes) }
+    val displaySelected = orderedFields.indexOf(selected).coerceAtLeast(0)
+    HvSubTabRow(tabs, displaySelected, scrollable = false, onTabSelected = { displayIndex ->
+        val targetField = orderedFields.getOrNull(displayIndex) ?: return@HvSubTabRow
+        if (targetField == selected) return@HvSubTabRow
+        selected.destinationAt(targetField.ordinal)?.let { destination ->
             if (navController.currentDestination?.route != selected.screen.route) return@let
             if (!navController.popBackStack(destination.route, inclusive = false)) {
                 navController.navigate(destination.route) {

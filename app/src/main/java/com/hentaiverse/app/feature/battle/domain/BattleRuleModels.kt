@@ -1,0 +1,367 @@
+package com.hentaiverse.app.feature.battle.domain
+
+import com.hentaiverse.app.feature.battle.data.BattleEffect
+import com.hentaiverse.app.feature.battle.data.BattleEnemy
+import com.hentaiverse.app.feature.battle.data.BattleItem
+import com.hentaiverse.app.feature.battle.data.BattleVitals
+import com.hentaiverse.app.feature.battle.data.QuickSkill
+import com.hentaiverse.app.feature.battle.data.Spell
+import com.hentaiverse.app.feature.character.data.EquippedWeaponSnapshot
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/**
+ * 战斗条件判断引擎的统一信息接口（可扩展）。
+ *
+ * 涵盖了当前装备、玩家三围/Buff/火花、选中怪物状态/血量/精英、战场存活数、可用技能与道具。
+ */
+data class BattleRuleContext(
+    val equippedWeapon: EquippedWeaponSnapshot = EquippedWeaponSnapshot(),
+    val equippedOffHand: EquippedWeaponSnapshot = EquippedWeaponSnapshot(),
+    val playerVitals: BattleVitals = BattleVitals(),
+    val playerEffects: List<BattleEffect> = emptyList(),
+    val sparkTriggered: Boolean = false,
+    val selectedEnemy: BattleEnemy? = null,
+    val allEnemies: List<BattleEnemy> = emptyList(),
+    val quickSkills: List<QuickSkill> = emptyList(),
+    val spells: List<Spell> = emptyList(),
+    val items: List<BattleItem> = emptyList(),
+    val roundNumber: Int = 1,
+)
+
+@Serializable
+enum class ConditionLogic {
+    /** 且（全部满足） */
+    ALL,
+    /** 或（任一满足） */
+    ANY,
+}
+
+@Serializable
+enum class CompareOp(val symbol: String) {
+    LT("<"),
+    LTE("<="),
+    GT(">"),
+    GTE(">="),
+    EQ("="),
+    ;
+
+    fun evaluate(actual: Int, threshold: Int): Boolean = when (this) {
+        LT -> actual < threshold
+        LTE -> actual <= threshold
+        GT -> actual > threshold
+        GTE -> actual >= threshold
+        EQ -> actual == threshold
+    }
+}
+
+@Serializable
+enum class VitalKind {
+    HP,
+    MP,
+    SP,
+    OVERCHARGE,
+}
+
+@Serializable
+enum class GuiAlertSeverity {
+    INFO,
+    WARNING,
+    CRITICAL,
+}
+
+/**
+ * 条件条目（支持取反 `negated = true` 表示“否”）。
+ */
+@Serializable
+sealed interface RuleCondition {
+    val negated: Boolean
+
+    /** 当前装备类型 是/否（如 STAFF / 法杖、ONE_HANDED / 单手、TWO_HANDED / 双手） */
+    @Serializable
+    @SerialName("weapon_category")
+    data class WeaponCategoryIs(
+        val category: String,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 当前装备前缀 是/否（支持中文如“疾风”或英文如“Tempestuous”） */
+    @Serializable
+    @SerialName("weapon_prefix")
+    data class WeaponPrefixIs(
+        val prefix: String,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 当前装备后缀 是/否（支持中文如“毁灭”或英文如“Destruction”） */
+    @Serializable
+    @SerialName("weapon_suffix")
+    data class WeaponSuffixIs(
+        val suffix: String,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 副手装备类型 是/否（如 SHIELD / 盾牌、ONE_HANDED / 单手武器（二天一流双持）、EMPTY / 空手/无） */
+    @Serializable
+    @SerialName("offhand_category")
+    data class OffHandCategoryIs(
+        val category: String,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 副手装备前缀 是/否（如“盾化”、“残暴”或英文前缀） */
+    @Serializable
+    @SerialName("offhand_prefix")
+    data class OffHandPrefixIs(
+        val prefix: String,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 副手装备后缀 是/否（如“屠戮”、“格挡”或英文后缀） */
+    @Serializable
+    @SerialName("offhand_suffix")
+    data class OffHandSuffixIs(
+        val suffix: String,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 选中怪物 是/否 拥有指定状态（支持中文如“陷危”或英文如“Imperiled”/“Imperil”） */
+    @Serializable
+    @SerialName("target_effect")
+    data class TargetHasEffect(
+        val effectName: String,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 选中怪物血量百分比比较 */
+    @Serializable
+    @SerialName("target_hp")
+    data class TargetHpCompare(
+        val op: CompareOp,
+        val percent: Int,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 选中怪物是否精英/Boss */
+    @Serializable
+    @SerialName("target_elite")
+    data class TargetIsElite(
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 自身 是/否 拥有指定状态（如“再生”、“加速”、“生命火花”） */
+    @Serializable
+    @SerialName("player_effect")
+    data class PlayerHasEffect(
+        val effectName: String,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 自身三围/斗气百分比比较（如 HP < 30%） */
+    @Serializable
+    @SerialName("player_vital")
+    data class PlayerVitalCompare(
+        val vital: VitalKind,
+        val op: CompareOp,
+        val percent: Int,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 生命火花是否已触发 */
+    @Serializable
+    @SerialName("player_spark")
+    data class PlayerSparkTriggered(
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 存活怪物数量比较 */
+    @Serializable
+    @SerialName("enemy_count")
+    data class EnemyCountCompare(
+        val op: CompareOp,
+        val count: Int,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 指定技能/法术当前是否可用且未在冷却（支持 T3/T2/T1 别名） */
+    @Serializable
+    @SerialName("skill_ready")
+    data class SkillReady(
+        val skillQuery: String,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 场上所有存活怪物 是/否 都拥有指定状态（例如：所有怪物 否 陷危 = 场上至少有一只怪还没挂陷危） */
+    @Serializable
+    @SerialName("all_enemies_effect")
+    data class AllEnemiesHaveEffect(
+        val effectName: String,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 自身指定效果的倒计时剩余回合数比较（如 生命饮剂 剩余 <= 3 回合；仅在该效果激活且有倒计时时判定） */
+    @Serializable
+    @SerialName("player_effect_duration")
+    data class PlayerEffectDurationCompare(
+        val effectName: String,
+        val op: CompareOp,
+        val turns: Int,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 选中怪物指定效果的倒计时剩余回合数比较（如 陷危 剩余 <= 3 回合） */
+    @Serializable
+    @SerialName("target_effect_duration")
+    data class TargetEffectDurationCompare(
+        val effectName: String,
+        val op: CompareOp,
+        val turns: Int,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+}
+
+/**
+ * 动作目标怪物选择器（可选）：为空时默认作用于当前点击/选中的怪物；
+ * 指定后自动从场上存活怪物中锁定第一个满足条件的目标（例如：选择没有「陷危」的怪物）。
+ */
+@Serializable
+sealed interface RuleTargetFilter {
+    @Serializable
+    @SerialName("effect")
+    data class ByEffect(
+        val effectName: String,
+        val negated: Boolean = true,
+    ) : RuleTargetFilter
+
+    @Serializable
+    @SerialName("lowest_hp")
+    data object LowestHp : RuleTargetFilter
+
+    @Serializable
+    @SerialName("highest_hp")
+    data object HighestHp : RuleTargetFilter
+
+    @Serializable
+    @SerialName("elite")
+    data object Elite : RuleTargetFilter
+}
+
+/**
+ * 规则触发后执行的动作（涵盖战斗释放与预留 GUI 交互接口）。
+ */
+@Serializable
+sealed interface RuleAction {
+    /** 释放单个技能/法术（支持中文名如“陷危”、英文名如“Imperil”或“T3/T2/T1”；可选 [targetFilter] 指定特定目标怪物） */
+    @Serializable
+    @SerialName("cast_skill")
+    data class CastSkill(
+        val skillQuery: String,
+        val targetFilter: RuleTargetFilter? = null,
+    ) : RuleAction
+
+    /** 顺序使用多个技能或物品（如 `{T3, T2, T1}`）：自动选取第一个可用且未冷却的条目执行；可选 [targetFilter] 指定特定目标怪物 */
+    @Serializable
+    @SerialName("cast_sequence")
+    data class CastSequence(
+        val skillQueries: List<String>,
+        val targetFilter: RuleTargetFilter? = null,
+    ) : RuleAction
+
+    /**
+     * 使用指定战斗物品（支持中英文名，如“生命药水”/“Health Draught”）。
+     * [slotKey] 可选（如 `ikey_1`、`ikey_s2`），本地记录用于检测槽位变动提醒；
+     * 导出分享时自动剔除 [slotKey]，导入时仅凭 [itemQuery] 也能正常匹配执行。
+     */
+    @Serializable
+    @SerialName("use_item")
+    data class UseItem(
+        val itemQuery: String,
+        val slotKey: String? = null,
+    ) : RuleAction
+
+    /** 执行基础动作：attack / spirit / defend / focus */
+    @Serializable
+    @SerialName("basic_action")
+    data class BasicAction(val mode: String) : RuleAction
+
+    /** 预留 GUI 接口：弹出提醒对话框（例如血量过低时弹窗警告并暂停自动操作） */
+    @Serializable
+    @SerialName("gui_alert")
+    data class GuiAlert(
+        val title: String,
+        val message: String,
+        val severity: GuiAlertSeverity = GuiAlertSeverity.WARNING,
+    ) : RuleAction
+
+    /** 预留 GUI 接口：轻量提示条 */
+    @Serializable
+    @SerialName("gui_toast")
+    data class GuiToast(val message: String) : RuleAction
+
+    /** 暂停当前长按连击模式（并可选给出提示，方便玩家手动补 Buff / 吃药 / 调整策略） */
+    @Serializable
+    @SerialName("pause_hold")
+    data class PauseHoldAttack(val message: String = "") : RuleAction
+}
+
+/**
+ * 可嵌套的条件判断规则节点：
+ * 当 [conditions] 按 [logic] 满足时，优先按顺序评估 [childRules]；
+ * 若子规则均未命中可执行动作，则回退执行本节点的 [action]。
+ */
+@Serializable
+data class BattleRule(
+    val id: String,
+    val name: String,
+    val enabled: Boolean = true,
+    val logic: ConditionLogic = ConditionLogic.ALL,
+    val conditions: List<RuleCondition> = emptyList(),
+    val childRules: List<BattleRule> = emptyList(),
+    val action: RuleAction? = null,
+)
+
+/**
+ * 规则引擎求值输出：清晰区分“战斗执行指令”和“GUI 提醒指令”。
+ */
+sealed interface BattleRuleDecision {
+    data class CastQuickSkill(
+        val ruleName: String,
+        val skill: QuickSkill,
+        val target: BattleEnemy?,
+    ) : BattleRuleDecision
+
+    data class CastSpellBook(
+        val ruleName: String,
+        val spell: Spell,
+        val target: BattleEnemy?,
+    ) : BattleRuleDecision
+
+    data class UseBattleItem(
+        val ruleName: String,
+        val item: BattleItem,
+        val warning: String? = null,
+    ) : BattleRuleDecision
+
+    data class RunBasicAction(
+        val ruleName: String,
+        val mode: String,
+        val target: BattleEnemy?,
+    ) : BattleRuleDecision
+
+    data class ShowGuiAlert(
+        val ruleName: String,
+        val title: String,
+        val message: String,
+        val severity: GuiAlertSeverity,
+    ) : BattleRuleDecision
+
+    data class ShowGuiToast(
+        val ruleName: String,
+        val message: String,
+    ) : BattleRuleDecision
+
+    data class PauseHoldAttack(
+        val ruleName: String,
+        val message: String,
+    ) : BattleRuleDecision
+}

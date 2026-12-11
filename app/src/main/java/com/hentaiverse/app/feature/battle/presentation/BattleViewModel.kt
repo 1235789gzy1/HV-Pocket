@@ -2,27 +2,47 @@ package com.hentaiverse.app.feature.battle.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.hentaiverse.app.core.data.preferences.AppPreferences
 import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
+import com.hentaiverse.app.core.data.preferences.BattleModuleSlot
 import com.hentaiverse.app.core.hv.ItemPriceRepository
 import com.hentaiverse.app.core.hv.ItemPriceSnapshot
 import com.hentaiverse.app.core.network.HvHttpClient
 import com.hentaiverse.app.feature.battle.data.BattleCooldowns
+import com.hentaiverse.app.feature.battle.data.BattleDamagePopup
 import com.hentaiverse.app.feature.battle.data.BattleEffect
 import com.hentaiverse.app.feature.battle.data.BattleEnemy
+import com.hentaiverse.app.feature.battle.data.BattleHitEffectParser
 import com.hentaiverse.app.feature.battle.data.BattleItem
 import com.hentaiverse.app.feature.battle.data.BattleLogEntry
 import com.hentaiverse.app.feature.battle.data.BattleLogLedger
+import com.hentaiverse.app.feature.battle.data.BattleMacroRepository
 import com.hentaiverse.app.feature.battle.data.BattleOutcome
 import com.hentaiverse.app.feature.battle.data.BattlePage
 import com.hentaiverse.app.feature.battle.data.BattleRiddleData
+import com.hentaiverse.app.feature.battle.data.BattleRound
+import com.hentaiverse.app.feature.battle.data.BattleRuleRepository
 import com.hentaiverse.app.feature.battle.data.BattleSettlement
 import com.hentaiverse.app.feature.battle.data.BattleSettlementStats
 import com.hentaiverse.app.feature.battle.data.BattleSnapshot
 import com.hentaiverse.app.feature.battle.data.BattleParser
 import com.hentaiverse.app.feature.battle.data.BattleVitals
+import com.hentaiverse.app.feature.battle.data.CarriedBattleItem
+import com.hentaiverse.app.feature.battle.data.EquippedBattleItemsCache
 import com.hentaiverse.app.feature.battle.data.QuickSkill
+import com.hentaiverse.app.feature.battle.data.RuleSkillCatalogEntry
 import com.hentaiverse.app.feature.battle.data.Spell
+import com.hentaiverse.app.feature.battle.domain.BattleMacro
+import com.hentaiverse.app.feature.battle.domain.BattleMacroDecision
+import com.hentaiverse.app.feature.battle.domain.BattleMacroEngine
+import com.hentaiverse.app.feature.battle.domain.BattleRule
+import com.hentaiverse.app.feature.battle.domain.MacroTriggerMode
+import com.hentaiverse.app.feature.battle.domain.BattleRuleContext
+import com.hentaiverse.app.feature.battle.domain.BattleRuleDecision
+import com.hentaiverse.app.feature.battle.domain.BattleRuleEngine
 import com.hentaiverse.app.feature.battle.domain.BattleStateManager
+import com.hentaiverse.app.feature.character.data.EquippedGearCache
+import com.hentaiverse.app.feature.character.data.EquippedWeaponSnapshot
 import com.hentaiverse.app.feature.news.domain.NewsMonitorManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -46,6 +66,7 @@ internal data class BattleUiState(
     val isSubmitting: Boolean = false,
     val log: List<BattleLogEntry> = emptyList(),
     val actionsPerSecond: Float = 0f,
+    val round: BattleRound? = null,
     val settlement: BattleSettlement? = null,
     val canAdvanceRound: Boolean = false,
     val isRiddle: Boolean = false,
@@ -54,6 +75,10 @@ internal data class BattleUiState(
     val isRiddleSubmitting: Boolean = false,
     val isFinished: Boolean = false,
     val showSparkAlert: Boolean = false,
+    val latestHitPopups: List<BattleDamagePopup> = emptyList(),
+    val ruleAlert: BattleRuleDecision.ShowGuiAlert? = null,
+    val ruleToast: String? = null,
+    val pauseHoldSignal: Long = 0L,
 )
 
 /**
@@ -73,6 +98,10 @@ class BattleViewModel @Inject constructor(
     private val itemPriceRepository: ItemPriceRepository,
     private val appPreferencesRepository: AppPreferencesRepository,
     private val newsMonitorManager: NewsMonitorManager,
+    private val battleRuleRepository: BattleRuleRepository,
+    private val battleMacroRepository: BattleMacroRepository,
+    private val equippedGearCache: EquippedGearCache,
+    private val equippedBattleItemsCache: EquippedBattleItemsCache,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BattleUiState())
@@ -84,10 +113,285 @@ class BattleViewModel @Inject constructor(
         .map { it.battleLogHeightFraction }
         .stateIn(viewModelScope, SharingStarted.Eagerly, BATTLE_LOG_DEFAULT_FRACTION)
 
+    val appPrefs: StateFlow<AppPreferences> = appPreferencesRepository.prefs
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppPreferences())
+
+    val battleRules: StateFlow<List<BattleRule>> = battleRuleRepository.rules
+        .stateIn(viewModelScope, SharingStarted.Eagerly, BattleRuleEngine.defaultPresets())
+
+    val battleMacros: StateFlow<List<BattleMacro>> = battleMacroRepository.macros
+        .stateIn(viewModelScope, SharingStarted.Eagerly, BattleMacroEngine.defaultMacros())
+
+    val equippedWeapon: StateFlow<EquippedWeaponSnapshot> = equippedGearCache.mainHand
+    val equippedOffHand: StateFlow<EquippedWeaponSnapshot> = equippedGearCache.offHand
+    val carriedBattleItems: StateFlow<List<CarriedBattleItem>> = equippedBattleItemsCache.carriedItems
+    val skillCatalog: StateFlow<List<RuleSkillCatalogEntry>> = equippedBattleItemsCache.skillCatalog
+
     fun setBattleLogHeightFraction(fraction: Float) {
         viewModelScope.launch {
             appPreferencesRepository.setBattleLogHeightFraction(fraction.coerceIn(0f, 1f))
         }
+    }
+
+    fun setBattleBuffDisplay(mode: String) = viewModelScope.launch { appPreferencesRepository.setBattleBuffDisplay(mode) }
+    fun setBattleShowHitEffects(enabled: Boolean) = viewModelScope.launch { appPreferencesRepository.setBattleShowHitEffects(enabled) }
+    fun setBattleShowStatusBar(enabled: Boolean) = viewModelScope.launch { appPreferencesRepository.setBattleShowStatusBar(enabled) }
+    fun setBattleShowEnemyList(enabled: Boolean) = viewModelScope.launch { appPreferencesRepository.setBattleShowEnemyList(enabled) }
+    fun setBattleShowQuickBar(enabled: Boolean) = viewModelScope.launch { appPreferencesRepository.setBattleShowQuickBar(enabled) }
+    fun setBattleShowActionBar(enabled: Boolean) = viewModelScope.launch { appPreferencesRepository.setBattleShowActionBar(enabled) }
+    fun setBattleShowLogDrawer(enabled: Boolean) = viewModelScope.launch { appPreferencesRepository.setBattleShowLogDrawer(enabled) }
+    fun setBattleShowCustomBar(enabled: Boolean) = viewModelScope.launch { appPreferencesRepository.setBattleShowCustomBar(enabled) }
+    fun setBattleLayoutOrder(order: List<BattleModuleSlot>) = viewModelScope.launch { appPreferencesRepository.setBattleLayoutOrder(order) }
+
+    fun toggleBattleRule(id: String, enabled: Boolean) = viewModelScope.launch { battleRuleRepository.toggleRule(id, enabled) }
+    fun moveBattleRule(id: String, delta: Int) = viewModelScope.launch { battleRuleRepository.moveRule(id, delta) }
+    fun deleteBattleRule(id: String) = viewModelScope.launch { battleRuleRepository.deleteRule(id) }
+    fun saveBattleRule(rule: BattleRule) = viewModelScope.launch { battleRuleRepository.updateRule(rule) }
+    fun importBattleRules(rawJson: String, onResult: (Result<Int>) -> Unit) = viewModelScope.launch {
+        onResult(battleRuleRepository.importFromJson(rawJson))
+    }
+    fun resetBattleRules() = viewModelScope.launch { battleRuleRepository.resetDefaults() }
+    fun toggleBattleMacro(id: String, enabled: Boolean) = viewModelScope.launch { battleMacroRepository.toggleMacro(id, enabled) }
+    fun moveBattleMacro(id: String, delta: Int) = viewModelScope.launch { battleMacroRepository.moveMacro(id, delta) }
+    fun deleteBattleMacro(id: String) = viewModelScope.launch { battleMacroRepository.deleteMacro(id) }
+    fun saveBattleMacro(macro: BattleMacro) = viewModelScope.launch { battleMacroRepository.updateMacro(macro) }
+    fun importBattleMacros(rawJson: String, onResult: (Result<Int>) -> Unit) = viewModelScope.launch {
+        onResult(battleMacroRepository.importFromJson(rawJson))
+    }
+    fun resetBattleMacros() = viewModelScope.launch { battleMacroRepository.resetDefaults() }
+
+    /**
+     * 执行自定义快捷宏（严格仅限对自身生效的物品/卷轴与治疗增益魔法）：
+     * - [MacroTriggerMode.SEQUENTIAL]：顺序触发，每次点按执行第一个未冷却、未重复挂 Buff 的步骤；
+     * - [MacroTriggerMode.BATCH_ALL]：同时触发，点按一次自动依次连发所有当前可用步骤（遇冷却/未携带/已生效跳过，遇战局结束/小马/爆火花立即中止）。
+     */
+    fun executeCustomMacro(macro: BattleMacro) {
+        val state = _uiState.value
+        val page = state.page ?: return
+        if (state.isSubmitting || state.isLoading || state.settlement != null || state.isRiddle || state.isFinished) return
+
+        if (macro.triggerMode == MacroTriggerMode.SEQUENTIAL) {
+            when (val decision = BattleMacroEngine.evaluate(macro, page)) {
+                is BattleMacroDecision.UseBattleItem -> {
+                    if (!decision.warning.isNullOrBlank()) {
+                        _uiState.value = _uiState.value.copy(ruleToast = decision.warning)
+                    }
+                    useItem(decision.item)
+                }
+                is BattleMacroDecision.CastFriendlySkill -> {
+                    castSkill(decision.skill, null)
+                }
+                is BattleMacroDecision.NothingToDo -> {
+                    _uiState.value = _uiState.value.copy(ruleToast = decision.message)
+                }
+            }
+            return
+        }
+
+        // 同时触发（一键连发所有可用步骤，每步最多触发一次）
+        viewModelScope.launch {
+            val executedSteps = mutableSetOf<Int>()
+            var executedCount = 0
+            for (attempt in macro.steps.indices) {
+                val curState = _uiState.value
+                val curPage = curState.page ?: break
+                if (curState.settlement != null || curState.isRiddle || curState.isFinished ||
+                    curState.canAdvanceRound || curState.showSparkAlert
+                ) break
+
+                when (val decision = BattleMacroEngine.evaluate(macro, curPage, executedSteps)) {
+                    is BattleMacroDecision.UseBattleItem -> {
+                        executedSteps += decision.stepIndex
+                        if (!decision.warning.isNullOrBlank()) {
+                            _uiState.value = _uiState.value.copy(ruleToast = decision.warning)
+                        }
+                        val ok = submitActionAndWait(
+                            mode = "items",
+                            target = 0,
+                            skillStr = decision.item.skillId.toString(),
+                        )
+                        if (!ok) break
+                        executedCount++
+                        kotlinx.coroutines.delay(120L)
+                    }
+                    is BattleMacroDecision.CastFriendlySkill -> {
+                        executedSteps += decision.stepIndex
+                        val ok = submitActionAndWait(
+                            mode = decision.skill.actionMode.ifBlank { "magic" },
+                            target = 0,
+                            skillInt = decision.skill.skillId,
+                        )
+                        if (!ok) break
+                        executedCount++
+                        kotlinx.coroutines.delay(120L)
+                    }
+                    is BattleMacroDecision.NothingToDo -> {
+                        if (executedCount == 0) {
+                            _uiState.value = _uiState.value.copy(ruleToast = decision.message)
+                        }
+                        break
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissRuleAlert() { _uiState.value = _uiState.value.copy(ruleAlert = null) }
+    fun dismissRuleToast() { _uiState.value = _uiState.value.copy(ruleToast = null) }
+
+    /**
+     * 按当前已启用的条件判断规则执行一步半自动操作（类 MB 单击推进）。
+     * 当 [fallbackBasicAttack] 为 true（单纯点击怪物时）：若无规则命中，自动退回普通攻击/法杖敲击（与原版网页一致）。
+     */
+    fun executeRuleStep(selectedTargetIndex: Int?, fallbackBasicAttack: Boolean = false) {
+        val state = _uiState.value
+        val page = state.page ?: return
+        if (state.isSubmitting || state.isLoading || state.settlement != null || state.isRiddle || state.isFinished) return
+
+        val target = page.enemies.firstOrNull { it.targetIndex == selectedTargetIndex }
+            ?: page.enemies.firstOrNull()
+        val context = BattleRuleContext(
+            equippedWeapon = equippedGearCache.mainHand.value,
+            equippedOffHand = equippedGearCache.offHand.value,
+            playerVitals = page.vitals,
+            playerEffects = page.playerEffects,
+            sparkTriggered = page.sparkTriggered,
+            selectedEnemy = target,
+            allEnemies = page.enemies,
+            quickSkills = page.quickSkills,
+            spells = page.spells,
+            items = page.items,
+            roundNumber = ledger.round?.current ?: 1,
+        )
+
+        when (val decision = BattleRuleEngine.evaluate(battleRules.value, context)) {
+            is BattleRuleDecision.CastQuickSkill -> castSkill(decision.skill, decision.target)
+            is BattleRuleDecision.CastSpellBook -> castSkill(
+                QuickSkill(
+                    skillId = decision.spell.skillId,
+                    name = decision.spell.name,
+                    iconUrl = decision.spell.iconUrl,
+                    isFriendly = decision.spell.isFriendly,
+                    actionMode = decision.spell.actionMode,
+                ),
+                if (decision.spell.isFriendly) null else decision.target,
+            )
+            is BattleRuleDecision.UseBattleItem -> {
+                if (!decision.warning.isNullOrBlank()) {
+                    _uiState.value = _uiState.value.copy(ruleToast = decision.warning)
+                }
+                useItem(decision.item)
+            }
+            is BattleRuleDecision.RunBasicAction -> {
+                when (decision.mode.lowercase()) {
+                    "attack" -> decision.target?.let { attack(it) }
+                    "spirit", "defend", "focus" -> doAction(decision.mode.lowercase())
+                }
+            }
+            is BattleRuleDecision.ShowGuiAlert -> {
+                _uiState.value = _uiState.value.copy(
+                    ruleAlert = decision,
+                    pauseHoldSignal = System.currentTimeMillis(),
+                )
+            }
+            is BattleRuleDecision.ShowGuiToast -> {
+                _uiState.value = _uiState.value.copy(ruleToast = decision.message)
+            }
+            is BattleRuleDecision.PauseHoldAttack -> {
+                _uiState.value = _uiState.value.copy(
+                    pauseHoldSignal = System.currentTimeMillis(),
+                    ruleToast = decision.message.ifBlank { "已暂停长按连击（${decision.ruleName}）" },
+                )
+            }
+            null -> {
+                if (fallbackBasicAttack && target != null) {
+                    if (!equippedGearCache.mainHand.value.isKnown &&
+                        battleRules.value.any { it.enabled && BattleRuleEngine.usesWeaponCondition(it) } &&
+                        !warnedUnknownWeapon
+                    ) {
+                        warnedUnknownWeapon = true
+                        _uiState.value = _uiState.value.copy(
+                            ruleToast = "尚未同步主手武器（本回合退回普攻），返回主页或装备页后将自动识别",
+                        )
+                    }
+                    attack(target)
+                } else {
+                    _uiState.value = _uiState.value.copy(ruleToast = "")
+                }
+            }
+        }
+    }
+
+    /** 自定义栏宏 1：依次补齐三种长效药水（生命饮剂 / 魔力饮剂 / 灵力饮剂），每次点击自动使用下一个未生效的饮剂。 */
+    fun applyNextLongDraught() {
+        val page = _uiState.value.page ?: return
+        val pairs = listOf(
+            "Regeneration" to "Health Draught",
+            "Replenishment" to "Mana Draught",
+            "Refreshment" to "Spirit Draught",
+        )
+        val activeNames = page.playerEffects.map { it.name.lowercase() }.toSet()
+        for ((effectName, itemName) in pairs) {
+            if (effectName.lowercase() in activeNames) continue
+            val item = page.items.firstOrNull {
+                it.name.equals(itemName, ignoreCase = true) && it.isAvailable && (it.cooldownTurns == null || it.cooldownTurns <= 0)
+            }
+            if (item != null) {
+                useItem(item)
+                return
+            }
+        }
+        _uiState.value = _uiState.value.copy(ruleToast = "三种长效饮剂已齐或暂无可用饮剂")
+    }
+
+    /** 自定义栏宏 2：顺序治疗（生命药水 -> 生命秘药 -> 终极秘药 -> 治愈术/完全治疗术）。 */
+    fun executeSequentialHeal() {
+        val page = _uiState.value.page ?: return
+        val itemOrder = listOf("Health Potion", "Health Elixir", "Last Elixir")
+        for (name in itemOrder) {
+            val item = page.items.firstOrNull {
+                it.name.equals(name, ignoreCase = true) && it.isAvailable && (it.cooldownTurns == null || it.cooldownTurns <= 0)
+            }
+            if (item != null) {
+                useItem(item)
+                return
+            }
+        }
+        val healSkill = listOf(313, 311).firstNotNullOfOrNull { id ->
+            page.quickSkills.firstOrNull { it.skillId == id && it.isAvailable }
+                ?: page.spells.firstOrNull { it.skillId == id }?.let { sp ->
+                    QuickSkill(skillId = sp.skillId, name = sp.name, iconUrl = sp.iconUrl, isFriendly = true, isAvailable = true)
+                }
+        }
+        if (healSkill != null) {
+            castSkill(healSkill, null)
+        } else {
+            _uiState.value = _uiState.value.copy(ruleToast = "暂无可用的治疗药水或治疗法术")
+        }
+    }
+
+    /** 自定义栏宏 3：按顺序补齐常用卷轴（加速/保护/影纱/吸收/生命/神之卷轴）。 */
+    fun applyNextMissingScroll() {
+        val page = _uiState.value.page ?: return
+        val scrollChecks = listOf(
+            "Hastened" to "Scroll of Swiftness",
+            "Protection" to "Scroll of Protection",
+            "Shadow Veil" to "Scroll of Shadows",
+            "Absorbing Ward" to "Scroll of Absorption",
+            "Spark of Life" to "Scroll of Life",
+        )
+        val activeNames = page.playerEffects.map { it.name.lowercase() }.toSet()
+        for ((effectName, scrollName) in scrollChecks) {
+            if (activeNames.any { it.contains(effectName.lowercase()) }) continue
+            val item = page.items.firstOrNull {
+                it.name.equals(scrollName, ignoreCase = true) && it.isAvailable && (it.cooldownTurns == null || it.cooldownTurns <= 0)
+            }
+            if (item != null) {
+                useItem(item)
+                return
+            }
+        }
+        _uiState.value = _uiState.value.copy(ruleToast = "常用卷轴 Buff 已齐或未携带对应卷轴")
     }
 
     private val ledger = BattleLogLedger()
@@ -97,12 +401,16 @@ class BattleViewModel @Inject constructor(
     private var lastBattleUrl = BATTLE_URL
     private var isDebugTestMode = false
     private var wasSparkTriggered = false
+    private var warnedUnknownWeapon = false
+    private var lastHitTurnSignature = ""
+    private var hitPopupClearJob: kotlinx.coroutines.Job? = null
     // 对齐 Monsterbation.user.js 的 timelog.turn / timelog.action / timelog.lastuse：
     // 技能冷却按真实消耗回合动作（actionTurnCounter）计算；物品冷却按总行动数（totalActionCounter，41 行动冷却）计算。
     private var actionTurnCounter = 0
     private var totalActionCounter = 0
     private val skillLastUsedTurn = mutableMapOf<String, Int>()
     private val itemLastUsedAction = mutableMapOf<String, Int>()
+    private val trackedItemsUsed = linkedMapOf<String, Int>()
 
     fun dismissSparkAlert() {
         _uiState.value = _uiState.value.copy(showSparkAlert = false)
@@ -416,37 +724,85 @@ class BattleViewModel @Inject constructor(
                     } else skill
                 },
                 items = page.items.map { item ->
-                    val key = item.name.trim().lowercase(java.util.Locale.ROOT)
-                    if (item.isAvailable) {
-                        itemLastUsedAction.remove(key)
+                    if (item.isBattleGem) {
                         item.copy(cooldownTurns = null)
                     } else {
-                        // 对齐 Monsterbation：物品冷却 = 41 - timelog.action + used
-                        val lastUsed = itemLastUsedAction[key]
-                        val cd = lastUsed?.let { (ITEM_COOLDOWN_ACTIONS - (totalActionCounter - it)).takeIf { rem -> rem > 0 } }
-                        item.copy(cooldownTurns = cd)
+                        val key = item.name.trim().lowercase(java.util.Locale.ROOT)
+                        if (item.isAvailable) {
+                            itemLastUsedAction.remove(key)
+                            item.copy(cooldownTurns = null)
+                        } else {
+                            // 对齐 Monsterbation：物品冷却 = 41 - timelog.action + used
+                            val lastUsed = itemLastUsedAction[key]
+                            val cd = lastUsed?.let { (ITEM_COOLDOWN_ACTIONS - (totalActionCounter - it)).takeIf { rem -> rem > 0 } }
+                            item.copy(cooldownTurns = cd)
+                        }
                     }
                 },
             )
             val newlySparked = enrichedPage.sparkTriggered && !wasSparkTriggered
             wasSparkTriggered = enrichedPage.sparkTriggered
+            equippedBattleItemsCache.updateFromBattleItems(enrichedPage.items)
+            equippedBattleItemsCache.updateSkillsFromBattle(enrichedPage.quickSkills, enrichedPage.spells)
+            // 仅在真正执行战斗动作返回结果（actionSnapshot != null）的瞬间解析一次跳字；
+            // 优先从动作 JSON 响应解析，若 JSON 未带日志则回退到紧随其后拉取的 HTML 最新一回合日志，
+            // 并用回合签名去重，确保后台刷新或非出伤动作（喝药/加 Buff）绝不重复播放。
+            val hitPopups = if (actionSnapshot != null) {
+                val isIsekaiBattle = res.finalUrl.contains("/isekai/", ignoreCase = true)
+                val actionLines = actionSnapshot.turns.lastOrNull()?.lines.orEmpty().map { it.text }
+                val htmlLines = snapshot.turns.lastOrNull()?.lines.orEmpty().map { it.text }
+                val fromAction = BattleHitEffectParser.parseTurnHits(actionLines, isIsekai = isIsekaiBattle)
+                val candidateLines = if (fromAction.isNotEmpty()) actionLines else htmlLines
+                val signature = "${ledger.turns.size}|${candidateLines.joinToString("\n")}"
+                if (candidateLines.isNotEmpty() && signature != lastHitTurnSignature) {
+                    lastHitTurnSignature = signature
+                    if (fromAction.isNotEmpty()) {
+                        fromAction
+                    } else {
+                        BattleHitEffectParser.parseTurnHits(htmlLines, isIsekai = isIsekaiBattle)
+                    }
+                } else {
+                    emptyList()
+                }
+            } else {
+                emptyList()
+            }
+            val nextHitPopups = if (hitPopups.isNotEmpty()) {
+                hitPopupClearJob?.cancel()
+                hitPopupClearJob = viewModelScope.launch {
+                    kotlinx.coroutines.delay(1100L)
+                    _uiState.value = _uiState.value.copy(latestHitPopups = emptyList())
+                }
+                hitPopups
+            } else {
+                _uiState.value.latestHitPopups
+            }
             _uiState.value = _uiState.value.copy(
                 page = if (enrichedPage.isInBattle) enrichedPage else (_uiState.value.page ?: enrichedPage),
                 isLoading = false,
                 log = visibleLog(),
                 actionsPerSecond = currentRate(),
+                round = ledger.round,
                 canAdvanceRound = snapshot.nextRound,
                 isRiddle = isRiddlePage,
                 riddle = riddleData,
                 riddleImageBytes = riddleBytes,
                 showSparkAlert = if (newlySparked) true else _uiState.value.showSparkAlert,
+                latestHitPopups = nextHitPopups,
             )
         }
     }
 
     private fun showSettlement(outcome: BattleOutcome?) {
         val elapsed = startedAtMillis?.let { (android.os.SystemClock.elapsedRealtime() - it).coerceAtLeast(0) }
-        val stats = BattleSettlementStats.compute(ledger.turns, outcome ?: BattleOutcome.Unknown, ledger.round, elapsed)
+        val rawStats = BattleSettlementStats.compute(ledger.turns, outcome ?: BattleOutcome.Unknown, ledger.round, elapsed)
+        val mergedItems = linkedMapOf<String, Int>()
+        rawStats.items.forEach { (name, count) -> mergedItems[name] = count }
+        trackedItemsUsed.forEach { (name, trackedCount) ->
+            val existingKey = mergedItems.keys.firstOrNull { it.equals(name, ignoreCase = true) } ?: name
+            mergedItems[existingKey] = maxOf(mergedItems[existingKey] ?: 0, trackedCount)
+        }
+        val stats = if (mergedItems == rawStats.items) rawStats else rawStats.copy(items = mergedItems.toMap())
         _uiState.value = _uiState.value.copy(
             isLoading = false, settlement = stats, canAdvanceRound = false, log = visibleLog(),
         )
@@ -475,9 +831,10 @@ class BattleViewModel @Inject constructor(
         submitAction(mode = skill.actionMode.ifBlank { "magic" }, target = targetIdx, skillInt = skill.skillId)
     }
 
-    /** 使用战斗物品（对自己使用，无需目标）。 */
+    /** 使用战斗物品（对自己使用，无需目标；HV 协议 mode 必须为复数 "items"）。 */
     fun useItem(item: BattleItem) {
-        submitAction(mode = "item", target = 0, skillStr = item.skillId.toString())
+        if (!item.isAvailable || item.skillId <= 0) return
+        submitAction(mode = "items", target = 0, skillStr = item.skillId.toString())
     }
 
     /** spirit / defend / focus 等无需目标的动作。 */
@@ -486,63 +843,79 @@ class BattleViewModel @Inject constructor(
     }
 
     private fun submitAction(mode: String, target: Int, skillInt: Int? = null, skillStr: String? = null) {
+        viewModelScope.launch {
+            submitActionAndWait(mode = mode, target = target, skillInt = skillInt, skillStr = skillStr)
+        }
+    }
+
+    private suspend fun submitActionAndWait(
+        mode: String,
+        target: Int,
+        skillInt: Int? = null,
+        skillStr: String? = null,
+    ): Boolean {
         val state = _uiState.value
-        val page = state.page ?: return
+        val page = state.page ?: return false
         if (isDebugTestMode) {
             simulateDebugAction(mode, target, skillInt)
-            return
+            return true
         }
         if (page.battleToken.isBlank() || state.isSubmitting || state.isLoading || state.canAdvanceRound ||
-            state.settlement != null || state.isRiddle || state.isFinished) return
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isSubmitting = true)
-            try {
-                val body = buildJsonObject {
-                    put("type", "battle")
-                    put("method", "action")
-                    put("token", page.battleToken)
-                    put("mode", mode)
-                    put("target", target)
-                    when {
-                        skillInt != null -> put("skill", JsonPrimitive(skillInt))
-                        skillStr != null -> put("skill", JsonPrimitive(skillStr))
-                        else -> put("skill", JsonPrimitive(0))
-                    }
+            state.settlement != null || state.isRiddle || state.isFinished) return false
+        _uiState.value = _uiState.value.copy(isSubmitting = true)
+        return try {
+            val body = buildJsonObject {
+                put("type", "battle")
+                put("method", "action")
+                put("token", page.battleToken)
+                put("mode", mode)
+                put("target", target)
+                when {
+                    skillInt != null -> put("skill", JsonPrimitive(skillInt))
+                    skillStr != null -> put("skill", JsonPrimitive(skillStr))
+                    else -> put("skill", JsonPrimitive(0))
                 }
-                val submittedSkillName = if (mode == "magic" || mode == "skill") {
-                    page.quickSkills.firstOrNull { it.skillId == skillInt }?.name
-                        ?: page.spells.firstOrNull { it.skillId == skillInt }?.name
-                        ?: skillInt?.let { com.hentaiverse.app.feature.battle.data.SKILL_NAMES[it] }
-                } else null
-                val submittedItemName = if (mode == "item") {
-                    page.items.firstOrNull { it.skillId.toString() == skillStr }?.name
-                } else null
-                recordAction()
-                val res = httpClient.postJson(JSON_URL, body.toString())
-                Timber.d("Battle action $mode target=$target -> HTTP ${res.statusCode}")
-                if (res.isSuccess) {
-                    totalActionCounter++
-                    if (mode == "item" && !submittedItemName.isNullOrBlank()) {
-                        itemLastUsedAction[submittedItemName.trim().lowercase(java.util.Locale.ROOT)] = totalActionCounter
-                    }
-                    if (mode == "attack" || mode == "defend" || mode == "focus" || mode == "magic" || mode == "skill") {
-                        actionTurnCounter++
-                        if ((mode == "magic" || mode == "skill") && !submittedSkillName.isNullOrBlank()) {
-                            skillLastUsedTurn[submittedSkillName.trim().lowercase(java.util.Locale.ROOT)] = actionTurnCounter
-                        }
-                    }
-                    doFetchBattle(BattleSnapshot.fromActionResponse(res.body))
-                } else {
-                    _uiState.value = _uiState.value.copy(message = BattleMessage.requestFailure(res.statusCode))
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Timber.e(e, "Battle action failed")
-                _uiState.value = _uiState.value.copy(message = BattleMessage.LoadFailure)
-            } finally {
-                _uiState.value = _uiState.value.copy(isSubmitting = false)
             }
+            val submittedSkillName = if (mode == "magic" || mode == "skill") {
+                page.quickSkills.firstOrNull { it.skillId == skillInt }?.name
+                    ?: page.spells.firstOrNull { it.skillId == skillInt }?.name
+                    ?: skillInt?.let { com.hentaiverse.app.feature.battle.data.SKILL_NAMES[it] }
+            } else null
+            val submittedItemName = if (mode == "items") {
+                page.items.firstOrNull { it.skillId.toString() == skillStr }?.name
+            } else null
+            recordAction()
+            val res = httpClient.postJson(JSON_URL, body.toString())
+            Timber.d("Battle action $mode target=$target -> HTTP ${res.statusCode}")
+            if (res.isSuccess) {
+                totalActionCounter++
+                if (mode == "items" && !submittedItemName.isNullOrBlank() &&
+                    !res.body.contains("\"error\"", ignoreCase = true)
+                ) {
+                    val cleanName = submittedItemName.trim()
+                    itemLastUsedAction[cleanName.lowercase(java.util.Locale.ROOT)] = totalActionCounter
+                    trackedItemsUsed[cleanName] = (trackedItemsUsed[cleanName] ?: 0) + 1
+                }
+                if (mode == "attack" || mode == "defend" || mode == "focus" || mode == "magic" || mode == "skill") {
+                    actionTurnCounter++
+                    if ((mode == "magic" || mode == "skill") && !submittedSkillName.isNullOrBlank()) {
+                        skillLastUsedTurn[submittedSkillName.trim().lowercase(java.util.Locale.ROOT)] = actionTurnCounter
+                    }
+                }
+                doFetchBattle(BattleSnapshot.fromActionResponse(res.body))
+                true
+            } else {
+                _uiState.value = _uiState.value.copy(message = BattleMessage.requestFailure(res.statusCode))
+                false
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Battle action failed")
+            _uiState.value = _uiState.value.copy(message = BattleMessage.LoadFailure)
+            false
+        } finally {
+            _uiState.value = _uiState.value.copy(isSubmitting = false)
         }
     }
 
@@ -578,7 +951,7 @@ class BattleViewModel @Inject constructor(
                     "Your $skillName hits $enemyName for 6,950 wind damage."
                 }
             }
-            "item" -> "You use Health Elixir."
+            "items" -> "You use Health Elixir."
             "defend" -> "You are Defending."
             "focus" -> {
                 val orbs = (page.vitals.overchargeOrbs + 1f).coerceAtMost(10f)
@@ -589,7 +962,7 @@ class BattleViewModel @Inject constructor(
         }
         val nextLogs = (cur.log + BattleLogEntry(appendedLog)).takeLast(MAX_LOG_ENTRIES)
         // 沙盒模式下每次非物品行动让冷却中的技能倒数 1 回合
-        val updatedSkills = if (mode != "item") {
+        val updatedSkills = if (mode != "items") {
             page.quickSkills.map { qs ->
                 val cd = qs.cooldownTurns
                 if (cd != null && cd > 1) {
@@ -599,9 +972,21 @@ class BattleViewModel @Inject constructor(
                 } else qs
             }
         } else page.quickSkills
+        val debugHits = BattleHitEffectParser.parseTurnHits(listOf(appendedLog), isIsekai = false)
+        val nextHitPopups = if (debugHits.isNotEmpty()) {
+            hitPopupClearJob?.cancel()
+            hitPopupClearJob = viewModelScope.launch {
+                kotlinx.coroutines.delay(1100L)
+                _uiState.value = _uiState.value.copy(latestHitPopups = emptyList())
+            }
+            debugHits
+        } else {
+            cur.latestHitPopups
+        }
         _uiState.value = cur.copy(
             page = page.copy(vitals = nextVitals, enemies = nextEnemies, quickSkills = updatedSkills, log = nextLogs),
             log = nextLogs,
+            latestHitPopups = nextHitPopups,
             actionsPerSecond = currentRate(),
         )
     }

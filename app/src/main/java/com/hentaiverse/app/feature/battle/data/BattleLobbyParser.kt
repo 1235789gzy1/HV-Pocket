@@ -35,8 +35,12 @@ class BattleLobbyParser @Inject constructor() {
             "img[onclick], img[src*=startgrindfest], input[type=submit], input[type=image], button"
         )
         val form = trigger?.closest("form")
-            ?: container?.selectFirst("form")
-            ?: doc.select("form").firstOrNull { !it.id().equals("persona_form", ignoreCase = true) }
+            ?: doc.selectFirst("#initform")
+            ?: container?.selectFirst("form:not(#recoverform):not(#persona_form)")
+            ?: doc.select("form").firstOrNull {
+                !it.id().equals("persona_form", ignoreCase = true) &&
+                    !it.id().equals("recoverform", ignoreCase = true)
+            }
 
         val imgSrc = trigger?.attr("src").orEmpty()
         val disabled = imgSrc.contains("_d.") || trigger?.hasAttr("disabled") == true
@@ -204,8 +208,14 @@ class BattleLobbyParser @Inject constructor() {
                 val disabled = imgSrc.contains("_d.") || trigger?.hasAttr("disabled") == true
                 val form = trigger?.closest("form")
                     ?: table.closest("form")
-                    ?: doc.select("#arena_outer form, #rob_outer form").firstOrNull()
-                    ?: doc.select("form").firstOrNull { !it.id().equals("persona_form", ignoreCase = true) }
+                    ?: doc.selectFirst("#initform")
+                    ?: doc.select("#arena_outer form, #rob_outer form").firstOrNull {
+                        !it.id().equals("recoverform", ignoreCase = true)
+                    }
+                    ?: doc.select("form").firstOrNull {
+                        !it.id().equals("persona_form", ignoreCase = true) &&
+                            !it.id().equals("recoverform", ignoreCase = true)
+                    }
 
                 val entryAction = if (!disabled && trigger != null) {
                     extractEntryAction(trigger, form, doc, baseUri)
@@ -264,10 +274,19 @@ class BattleLobbyParser @Inject constructor() {
                 return BattleEntryAction(actionUrl = resolved, isPost = false)
             }
 
+            // Expand onclick function calls using inline <script>
+            val scriptText = doc.select("script").joinToString("\n") { it.data() }
+            val resolvedCode = expandOnclickCalls(onclick, scriptText)
+
+            // 若脚本明确提交指定表单（如 e("initform").submit()），优先以该表单为准，避免误取顶部 #recoverform
+            val submittedFormId = Regex("""(?:document\.getElementById|\be)\(\s*['"]([^'"]+)['"]\s*\)\.submit\s*\(""")
+                .find(resolvedCode)?.groupValues?.getOrNull(1)
+            val resolvedForm = submittedFormId?.let { doc.getElementById(it) } ?: form
+
             val params = linkedMapOf<String, String>()
             val idToName = linkedMapOf<String, String>()
 
-            form?.select("input[name], select[name]")?.forEach { el ->
+            resolvedForm?.select("input[name], select[name]")?.forEach { el ->
                 val name = el.attr("name")
                 val id = el.id()
                 if (id.isNotBlank() && name.isNotBlank()) idToName[id] = name
@@ -300,10 +319,6 @@ class BattleLobbyParser @Inject constructor() {
                 }
             }
 
-            // Expand onclick function calls using inline <script>
-            val scriptText = doc.select("script").joinToString("\n") { it.data() }
-            val resolvedCode = expandOnclickCalls(onclick, scriptText)
-
             // Parse assignments like e("startchallenge").value = "42" or document.getElementById('foo').value = 1
             Regex("""(?:document\.getElementById|\be)\(\s*['"]([^'"]+)['"]\s*\)\.value\s*=\s*['"]?([^'";)\s]+)['"]?""")
                 .findAll(resolvedCode)
@@ -314,12 +329,12 @@ class BattleLobbyParser @Inject constructor() {
                     params[fieldName] = value
                 }
 
-            val actionUrl = form?.absUrl("action")?.ifBlank { baseUri }
-                ?: form?.attr("action")?.takeIf { it.isNotBlank() }?.let { resolveRelativeUrl(baseUri, it) }
+            val actionUrl = resolvedForm?.absUrl("action")?.ifBlank { baseUri }
+                ?: resolvedForm?.attr("action")?.takeIf { it.isNotBlank() }?.let { resolveRelativeUrl(baseUri, it) }
                 ?: baseUri
-            val isPost = !(form?.attr("method")?.equals("get", ignoreCase = true) ?: false)
+            val isPost = !(resolvedForm?.attr("method")?.equals("get", ignoreCase = true) ?: false)
 
-            if (form == null && params.isEmpty() && onclick.isBlank()) return null
+            if (resolvedForm == null && params.isEmpty() && onclick.isBlank()) return null
             return BattleEntryAction(actionUrl = actionUrl, isPost = isPost, params = params)
         }
 

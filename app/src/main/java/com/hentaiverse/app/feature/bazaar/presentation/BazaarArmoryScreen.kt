@@ -92,6 +92,60 @@ import java.text.NumberFormat
 import java.util.Locale
 
 // ─── The Armory (`?s=Bazaar&ss=am`) ───────────────────────────────────────────
+
+@Composable
+private fun ArmoryTabIntroBanner(screen: ArmoryScreenTab) {
+    val introRes = when (screen) {
+        ArmoryScreenTab.ORGANIZE -> R.string.armory_intro_organize
+        ArmoryScreenTab.MODIFY -> R.string.armory_intro_modify
+        ArmoryScreenTab.REPAIR -> R.string.armory_intro_repair
+        ArmoryScreenTab.SOULBIND -> R.string.armory_intro_soulbind
+        ArmoryScreenTab.PURCHASE -> R.string.armory_intro_purchase
+        ArmoryScreenTab.SELL -> R.string.armory_intro_sell
+        ArmoryScreenTab.SALVAGE -> R.string.armory_intro_salvage
+    }
+    var expanded by remember(screen) { mutableStateOf(false) }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .clickable { expanded = !expanded },
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp).padding(top = 2.dp),
+                )
+                Text(
+                    text = stringResource(introRes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (expanded) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Text(
+                text = stringResource(if (expanded) R.string.armory_intro_collapse else R.string.armory_intro_expand),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.align(Alignment.End),
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BazaarArmoryScreen(navController: NavController) {
@@ -115,15 +169,18 @@ fun BazaarArmoryScreen(navController: NavController) {
         }
     }
 
-    val screenTabs = listOf(
-        ArmoryScreenTab.ORGANIZE to stringResource(R.string.armory_organize),
-        ArmoryScreenTab.MODIFY to stringResource(R.string.armory_modify),
-        ArmoryScreenTab.REPAIR to stringResource(R.string.armory_repair),
-        ArmoryScreenTab.SOULBIND to stringResource(R.string.armory_soulbind),
-        ArmoryScreenTab.PURCHASE to stringResource(R.string.armory_purchase),
-        ArmoryScreenTab.SELL to stringResource(R.string.armory_sell),
-        ArmoryScreenTab.SALVAGE to stringResource(R.string.armory_salvage),
+    val screenTabByKey = mapOf(
+        "organize" to (ArmoryScreenTab.ORGANIZE to stringResource(R.string.armory_organize)),
+        "modify" to (ArmoryScreenTab.MODIFY to stringResource(R.string.armory_modify)),
+        "repair" to (ArmoryScreenTab.REPAIR to stringResource(R.string.armory_repair)),
+        "soulbind" to (ArmoryScreenTab.SOULBIND to stringResource(R.string.armory_soulbind)),
+        "purchase" to (ArmoryScreenTab.PURCHASE to stringResource(R.string.armory_purchase)),
+        "sell" to (ArmoryScreenTab.SELL to stringResource(R.string.armory_sell)),
+        "salvage" to (ArmoryScreenTab.SALVAGE to stringResource(R.string.armory_salvage)),
     )
+    val screenTabs = com.hentaiverse.app.core.data.preferences.LocalUiLayoutConfig.current
+        .normalizedArmoryTabs()
+        .mapNotNull { screenTabByKey[it] }
 
     val allFilters = listOf(
         ArmoryFilter.EQUIPPED to stringResource(R.string.eqa_armory_type_equipped),
@@ -326,6 +383,7 @@ fun BazaarArmoryScreen(navController: NavController) {
 
             // Header info bar (Capacity / Balance / Soul Fragment Stock)
             val soulFragmentStock = page.itemStock["Soul Fragment"]
+            ArmoryTabIntroBanner(screen = page.screen)
             if (page.inventoryUsed != null || page.creditBalance != null || (page.screen == ArmoryScreenTab.SOULBIND && soulFragmentStock != null)) {
                 Row(
                     modifier = Modifier
@@ -667,6 +725,7 @@ fun BazaarArmoryScreen(navController: NavController) {
     state.charmEdit?.let { edit ->
         CharmEditDialog(
             editState = edit,
+            itemStock = state.page?.itemStock.orEmpty(),
             language = language,
             isSubmitting = state.isLoadingCharmEdit,
             onDismiss = { viewModel.closeCharmSlot() },
@@ -1084,7 +1143,7 @@ private fun ArmoryModifyDetailContent(
                     )
                     HorizontalDivider()
                     modifyPage.charmSlots.forEach { slot ->
-                        val charmLabel = slot.charmName?.let { HvDictionary.equipTerm(it, language) }
+                        val charmLabel = slot.charmName?.let { translateCharmOrPouchName(it, language) }
                             ?: stringResource(R.string.eqa_empty_slot)
                         Surface(
                             shape = RoundedCornerShape(8.dp),
@@ -1120,7 +1179,7 @@ private fun ArmoryModifyDetailContent(
                                 }
                                 val meta = listOfNotNull(
                                     slot.conditionText,
-                                    slot.pouchName?.let { HvDictionary.item(it, language) },
+                                    slot.pouchName?.let { translateCharmOrPouchName(it, language) },
                                 ).joinToString(" · ")
                                 if (meta.isNotEmpty()) {
                                     Text(
@@ -1315,6 +1374,14 @@ private fun ArmoryModifyDetailContent(
 private fun localizeModifyDisabledReason(raw: String, isZh: Boolean): String {
     if (!isZh || raw.isBlank()) return raw
     return when {
+        raw.contains("only upgrade soulbound", ignoreCase = true) ->
+            "只有灵魂绑定的装备才能进行升级。"
+        raw.contains("only enter the item world of soulbound", ignoreCase = true) ->
+            "只有灵魂绑定的装备才能进入道具界。"
+        raw.contains("only fuse soulbound", ignoreCase = true) ->
+            "只有灵魂绑定的装备才能进行属性融合。"
+        raw.contains("missing the required materials", ignoreCase = true) ->
+            "缺少升级装备所需的材料或 Credits。"
         raw.contains("clear an additional floor in the Item World", ignoreCase = true) ->
             "需要先在道具界通关更多层数才能继续升级。"
         raw.contains("already at maximum", ignoreCase = true) ->
@@ -1327,9 +1394,86 @@ private fun localizeModifyDisabledReason(raw: String, isZh: Boolean): String {
     }
 }
 
+private val CHARM_TIER_SUFFIX_REGEX = Regex("""^(.+?)\s*\((Lesser|Greater)\)$""", RegexOption.IGNORE_CASE)
+private val CHARM_MISSING_ITEM_REGEX = Regex("""^Missing\s+(?:(\d+)\s*x\s+)?(.+)$""", RegexOption.IGNORE_CASE)
+private val CHARM_CONFLICT_SLOT_REGEX = Regex("""cannot be attached due to the charm in Slot\s+(\d+)""", RegexOption.IGNORE_CASE)
+private val CHARM_ALREADY_SLOT_REGEX = Regex("""already attached in Slot\s+(\d+)""", RegexOption.IGNORE_CASE)
+
+private fun translateCharmOrPouchName(raw: String, language: String): String {
+    if (!HvDictionary.isZh(language)) return raw
+    val trimmed = raw.trim()
+    if (trimmed.equals("No Charm", ignoreCase = true) || trimmed.equals("(none)", ignoreCase = true)) return "无护符"
+    if (trimmed.equals("No Pouch", ignoreCase = true) || trimmed.equals("None", ignoreCase = true)) return "无护符袋"
+
+    // 匹配 HV #eqselcharm 格式："Featherweight (Lesser)" -> "Lesser Featherweight Charm"
+    CHARM_TIER_SUFFIX_REGEX.matchEntire(trimmed)?.let { m ->
+        val base = m.groupValues[1].trim()
+        val tier = m.groupValues[2].trim()
+        val canonical = "$tier $base Charm"
+        val zh = HvDictionary.item(canonical, language)
+        if (zh != canonical) return zh
+    }
+
+    val itemZh = HvDictionary.item(trimmed, language)
+    if (itemZh != trimmed) return itemZh
+    val withCharm = HvDictionary.item("$trimmed Charm", language)
+    if (withCharm != "$trimmed Charm") return withCharm
+    val withPouch = HvDictionary.item(trimmed.replace("Pouch", "Charm Pouch", ignoreCase = true), language)
+    if (withPouch != trimmed.replace("Pouch", "Charm Pouch", ignoreCase = true)) return withPouch
+    val termZh = HvDictionary.equipTerm(trimmed, language)
+    if (termZh != trimmed) return termZh
+    return HvDictionary.translateEmbeddedItems(trimmed, language)
+}
+
+private fun translateCharmDisabledReason(reason: String, language: String): String {
+    if (!HvDictionary.isZh(language) || reason.isBlank()) return reason
+    val trimmed = reason.trim()
+    CHARM_MISSING_ITEM_REGEX.matchEntire(trimmed)?.let { m ->
+        val qty = m.groupValues[1].takeIf { it.isNotBlank() }?.let { "${it}× " }.orEmpty()
+        val itemName = m.groupValues[2].trim().removeSuffix(".")
+        return "缺少 $qty${translateCharmOrPouchName(itemName, language)}"
+    }
+    CHARM_CONFLICT_SLOT_REGEX.find(trimmed)?.let { m ->
+        return "与护符槽 #${m.groupValues[1]} 中的护符冲突，无法装备"
+    }
+    CHARM_ALREADY_SLOT_REGEX.find(trimmed)?.let { m ->
+        return "护符槽 #${m.groupValues[1]} 已装备此护符"
+    }
+    return when {
+        trimmed.contains("not enough charm points", ignoreCase = true) -> "护符点数不足"
+        trimmed.contains("do not have any", ignoreCase = true) ||
+            trimmed.contains("none in inventory", ignoreCase = true) -> "背包中无库存"
+        trimmed.contains("already attached", ignoreCase = true) ||
+            trimmed.contains("duplicate", ignoreCase = true) -> "已装备同类护符"
+        trimmed.contains("incompatible", ignoreCase = true) ||
+            trimmed.contains("cannot be attached", ignoreCase = true) -> "该部位无法装备此护符"
+        else -> HvDictionary.translateEmbeddedItems(trimmed, language)
+    }
+}
+
+private fun formatCharmMaterialsSummary(
+    mats: List<Pair<String, Int>>,
+    itemStock: Map<String, Long>,
+    language: String,
+): String {
+    if (mats.isEmpty()) return ""
+    val isZh = HvDictionary.isZh(language)
+    val parts = mats.map { (nameEn, qty) ->
+        val disp = translateCharmOrPouchName(nameEn, language)
+        val stock = itemStock[nameEn]
+        if (stock != null) {
+            if (isZh) "${qty}× $disp（库存 $stock）" else "${qty}x $disp (Have $stock)"
+        } else {
+            if (isZh) "${qty}× $disp" else "${qty}x $disp"
+        }
+    }
+    return (if (isZh) "消耗：" else "Req: ") + parts.joinToString(" + ")
+}
+
 @Composable
 private fun CharmEditDialog(
     editState: ArmoryCharmEditState,
+    itemStock: Map<String, Long> = emptyMap(),
     language: String,
     isSubmitting: Boolean,
     onDismiss: () -> Unit,
@@ -1339,10 +1483,18 @@ private fun CharmEditDialog(
         mutableStateOf(editState.charms.firstOrNull { it.isSelected }?.value ?: "0")
     }
     var selectedPouch by remember(editState) {
-        mutableStateOf(editState.pouches.firstOrNull { it.isSelected }?.value ?: "0")
+        mutableStateOf(
+            editState.pouches.firstOrNull { it.isSelected }?.value
+                ?: editState.pouches.firstOrNull { !it.isDisabled }?.value
+                ?: "0"
+        )
     }
+    val selectedPouchOpt = editState.pouches.firstOrNull { it.value == selectedPouch }
+    val needsPouch = selectedCharm != "0" && editState.pouches.isNotEmpty()
+    val hasValidPouch = !needsPouch || (selectedPouchOpt != null && !selectedPouchOpt.isDisabled)
+
     val charmCp = editState.charms.firstOrNull { it.value == selectedCharm }?.cpCost ?: 0
-    val pouchCp = if (selectedCharm == "0") 0 else (editState.pouches.firstOrNull { it.value == selectedPouch }?.cpCost ?: 0)
+    val pouchCp = if (selectedCharm == "0") 0 else (selectedPouchOpt?.cpCost ?: 0)
     val totalCp = editState.otherSlotsCp + charmCp + pouchCp
     val overCp = editState.maxCp > 0 && totalCp > editState.maxCp
 
@@ -1353,7 +1505,7 @@ private fun CharmEditDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 420.dp)
+                    .heightIn(max = 460.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -1366,51 +1518,20 @@ private fun CharmEditDialog(
                     )
                 }
 
-                Text(
-                    text = stringResource(R.string.eqa_modify_charm_select_charm),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                editState.charms.forEach { opt ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = !opt.isDisabled) { selectedCharm = opt.value }
-                            .padding(vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
-                            selected = selectedCharm == opt.value,
-                            onClick = { if (!opt.isDisabled) selectedCharm = opt.value },
-                            enabled = !opt.isDisabled,
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = HvDictionary.equipTerm(opt.name, language),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (opt.isDisabled) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f) else MaterialTheme.colorScheme.onSurface,
-                            )
-                            if (opt.isDisabled && opt.disabledReason.isNotBlank()) {
-                                Text(
-                                    text = opt.disabledReason,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
-                                )
-                            }
-                        }
-                        if (opt.cpCost > 0) {
-                            Text("${opt.cpCost} CP", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
-                        }
-                    }
-                }
-
-                if (editState.pouches.isNotEmpty() && selectedCharm != "0") {
-                    HorizontalDivider()
+                // 1. 始终先展示护符袋选择（丝绸 T1 / 凯夫拉 T2 / 秘银 T3），方便直观看到不同品质护符袋与 CP 消耗
+                if (editState.pouches.isNotEmpty()) {
                     Text(
                         text = stringResource(R.string.eqa_modify_charm_select_pouch),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                     )
+                    if (HvDictionary.isZh(language)) {
+                        Text(
+                            text = "需搭配护符袋装备护符（总护符点数不可超上限；丝绸 T1 / 凯夫拉 T2 / 秘银 T3 保护等级递增，秘银护符袋耐久最高且战败不毁）。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     editState.pouches.forEach { opt ->
                         Row(
                             modifier = Modifier
@@ -1426,13 +1547,21 @@ private fun CharmEditDialog(
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = HvDictionary.item(opt.name, language),
+                                    text = translateCharmOrPouchName(opt.name, language),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (opt.isDisabled) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f) else MaterialTheme.colorScheme.onSurface,
                                 )
+                                val matSummary = formatCharmMaterialsSummary(opt.requiredMaterials, itemStock, language)
+                                if (matSummary.isNotBlank()) {
+                                    Text(
+                                        text = matSummary,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                                 if (opt.isDisabled && opt.disabledReason.isNotBlank()) {
                                     Text(
-                                        text = opt.disabledReason,
+                                        text = translateCharmDisabledReason(opt.disabledReason, language),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
                                     )
@@ -1441,13 +1570,81 @@ private fun CharmEditDialog(
                             Text("${opt.cpCost} CP", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                         }
                     }
+                    HorizontalDivider()
+                }
+
+                // 2. 护符选择（全部走物品词典翻译）
+                Text(
+                    text = stringResource(R.string.eqa_modify_charm_select_charm),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                editState.charms.forEach { opt ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !opt.isDisabled) {
+                                selectedCharm = opt.value
+                                if (opt.value != "0" && (selectedPouchOpt == null || selectedPouchOpt.isDisabled)) {
+                                    editState.pouches.firstOrNull { !it.isDisabled }?.let { selectedPouch = it.value }
+                                }
+                            }
+                            .padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = selectedCharm == opt.value,
+                            onClick = {
+                                if (!opt.isDisabled) {
+                                    selectedCharm = opt.value
+                                    if (opt.value != "0" && (selectedPouchOpt == null || selectedPouchOpt.isDisabled)) {
+                                        editState.pouches.firstOrNull { !it.isDisabled }?.let { selectedPouch = it.value }
+                                    }
+                                }
+                            },
+                            enabled = !opt.isDisabled,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = translateCharmOrPouchName(opt.name, language),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (opt.isDisabled) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f) else MaterialTheme.colorScheme.onSurface,
+                            )
+                            val charmMatSummary = formatCharmMaterialsSummary(opt.requiredMaterials, itemStock, language)
+                            if (charmMatSummary.isNotBlank()) {
+                                Text(
+                                    text = charmMatSummary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (opt.isDisabled && opt.disabledReason.isNotBlank()) {
+                                Text(
+                                    text = translateCharmDisabledReason(opt.disabledReason, language),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
+                                )
+                            }
+                        }
+                        if (opt.cpCost > 0) {
+                            Text("${opt.cpCost} CP", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                        }
+                    }
+                }
+
+                if (needsPouch && !hasValidPouch) {
+                    Text(
+                        text = if (HvDictionary.isZh(language)) "请先选择一个可用的护符袋（背包无库存时无法装备护符）" else "Select an available Charm Pouch first.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
             }
         },
         confirmButton = {
             Button(
                 onClick = { onApply(selectedCharm, selectedPouch) },
-                enabled = !isSubmitting && !overCp,
+                enabled = !isSubmitting && !overCp && hasValidPouch,
             ) {
                 Text(stringResource(R.string.eqa_modify_charm_apply))
             }

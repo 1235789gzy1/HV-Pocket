@@ -38,18 +38,35 @@ object PrefKeys {
     val FULLSCREEN_MODE = booleanPreferencesKey("fullscreen_mode")
 
     // ── Battle & Display ──────────────────────────────────────────────────────
-    /** "icon" | "text" | "both" — 敌人 buff 显示方式（默认 icon） */
+    /** "icon" | "text" | "both" — 敌人/玩家 buff 显示方式（默认 icon） */
     val BATTLE_BUFF_DISPLAY = stringPreferencesKey("battle_buff_display")
     /** 0f..1f — 战斗日志抽屉高度比例（0=收起，1=全展开，默认 0.44f） */
     val BATTLE_LOG_HEIGHT_FRACTION = floatPreferencesKey("battle_log_height_fraction")
+    val BATTLE_SHOW_HIT_EFFECTS = booleanPreferencesKey("battle_show_hit_effects")
+    val BATTLE_SHOW_STATUS_BAR = booleanPreferencesKey("battle_show_status_bar")
+    val BATTLE_SHOW_ENEMY_LIST = booleanPreferencesKey("battle_show_enemy_list")
+    val BATTLE_SHOW_QUICK_BAR = booleanPreferencesKey("battle_show_quick_bar")
+    val BATTLE_SHOW_ACTION_BAR = booleanPreferencesKey("battle_show_action_bar")
+    val BATTLE_SHOW_LOG_DRAWER = booleanPreferencesKey("battle_show_log_drawer")
+    val BATTLE_SHOW_CUSTOM_BAR = booleanPreferencesKey("battle_show_custom_bar")
+    /** 逗号分隔的 BattleModuleSlot.key 顺序 */
+    val BATTLE_LAYOUT_ORDER = stringPreferencesKey("battle_layout_order")
     /** "name" | "effect" | "both" — 装备前/后缀展示方式（默认 both: 名称(效果)） */
     val EQUIP_AFFIX_DISPLAY = stringPreferencesKey("equip_affix_display")
+    /** 最近一次同步的主手与副手装备英文原名与分类提示，供战斗规则引擎跨重启持久化读取 */
+    val LAST_MAIN_HAND_NAME = stringPreferencesKey("last_main_hand_name")
+    val LAST_MAIN_HAND_CATEGORY = stringPreferencesKey("last_main_hand_category")
+    val LAST_OFF_HAND_NAME = stringPreferencesKey("last_off_hand_name")
+    val LAST_OFF_HAND_CATEGORY = stringPreferencesKey("last_off_hand_category")
 
     // ── Background Keep-Alive ────────────────────────────────────────────────
     val KEEP_ALIVE_ENABLED = booleanPreferencesKey("keep_alive_enabled")
 
     // ── World (Persistent vs Isekai) ─────────────────────────────────────────
     val ISEKAI_MODE = booleanPreferencesKey("isekai_mode")
+
+    // ── Custom HV Endpoint ───────────────────────────────────────────────────
+    val HV_BASE_URL = stringPreferencesKey("hv_base_url")
 
     // ── Proxy ─────────────────────────────────────────────────────────────────
     val PROXY_ENABLED = booleanPreferencesKey("proxy_enabled")
@@ -59,6 +76,34 @@ object PrefKeys {
     val PROXY_PORT    = intPreferencesKey("proxy_port")
     val PROXY_USER    = stringPreferencesKey("proxy_username")
     val PROXY_PASS    = stringPreferencesKey("proxy_password")
+}
+
+/** 战斗界面可自由排序的五大模块槽位。 */
+enum class BattleModuleSlot(val key: String) {
+    STATUS_BAR("status_bar"),
+    ENEMY_LIST("enemy_list"),
+    CUSTOM_BAR("custom_bar"),
+    QUICK_BAR("quick_bar"),
+    ACTION_BAR("action_bar"),
+    ;
+
+    companion object {
+        val DEFAULT_ORDER: List<BattleModuleSlot> = listOf(
+            STATUS_BAR, ENEMY_LIST, CUSTOM_BAR, QUICK_BAR, ACTION_BAR,
+        )
+
+        fun parseOrder(raw: String?): List<BattleModuleSlot> {
+            if (raw.isNullOrBlank()) return DEFAULT_ORDER
+            val parsed = raw.split(",")
+                .mapNotNull { token -> entries.firstOrNull { it.key == token.trim() } }
+                .distinct()
+            val missing = DEFAULT_ORDER.filter { it !in parsed }
+            return parsed + missing
+        }
+
+        fun serializeOrder(order: List<BattleModuleSlot>): String =
+            order.distinct().joinToString(",") { it.key }
+    }
 }
 
 /** Typed snapshot of all app preferences. */
@@ -71,16 +116,44 @@ data class AppPreferences(
     val fullscreenMode: Boolean = false,
     val battleBuffDisplay: String = "icon",
     val battleLogHeightFraction: Float = 0.44f,
+    val battleShowHitEffects: Boolean = true,
+    val battleShowStatusBar: Boolean = true,
+    val battleShowEnemyList: Boolean = true,
+    val battleShowQuickBar: Boolean = true,
+    val battleShowActionBar: Boolean = true,
+    val battleShowLogDrawer: Boolean = true,
+    val battleShowCustomBar: Boolean = false,
+    val battleLayoutOrder: List<BattleModuleSlot> = BattleModuleSlot.DEFAULT_ORDER,
     val equipAffixDisplay: String = "both",
+    val lastMainHandName: String = "",
+    val lastMainHandCategory: String = "",
+    val lastOffHandName: String = "",
+    val lastOffHandCategory: String = "",
     val keepAliveEnabled: Boolean = false,
     val isekaiMode: Boolean = false,
+    val hvBaseUrl: String = DEFAULT_HV_BASE_URL,
     val proxyEnabled: Boolean = false,
     val proxyType: String   = "http",
     val proxyHost: String   = "",
     val proxyPort: Int      = 7890,
     val proxyUser: String   = "",
     val proxyPass: String   = "",
-)
+) {
+    companion object {
+        const val DEFAULT_HV_BASE_URL = "https://hentaiverse.org"
+        const val ALT_HV_BASE_URL = "https://alt.hentaiverse.org"
+
+        fun normalizeHvBaseUrl(raw: String?): String {
+            val trimmed = raw?.trim().orEmpty().trimEnd('/')
+            if (trimmed.isBlank()) return DEFAULT_HV_BASE_URL
+            return if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+                trimmed
+            } else {
+                "https://$trimmed"
+            }
+        }
+    }
+}
 
 @Singleton
 class AppPreferencesRepository @Inject constructor(
@@ -96,9 +169,22 @@ class AppPreferencesRepository @Inject constructor(
             fullscreenMode = p[PrefKeys.FULLSCREEN_MODE] ?: false,
             battleBuffDisplay = p[PrefKeys.BATTLE_BUFF_DISPLAY] ?: "icon",
             battleLogHeightFraction = (p[PrefKeys.BATTLE_LOG_HEIGHT_FRACTION] ?: 0.44f).coerceIn(0f, 1f),
+            battleShowHitEffects = p[PrefKeys.BATTLE_SHOW_HIT_EFFECTS] ?: true,
+            battleShowStatusBar = p[PrefKeys.BATTLE_SHOW_STATUS_BAR] ?: true,
+            battleShowEnemyList = p[PrefKeys.BATTLE_SHOW_ENEMY_LIST] ?: true,
+            battleShowQuickBar = p[PrefKeys.BATTLE_SHOW_QUICK_BAR] ?: true,
+            battleShowActionBar = p[PrefKeys.BATTLE_SHOW_ACTION_BAR] ?: true,
+            battleShowLogDrawer = p[PrefKeys.BATTLE_SHOW_LOG_DRAWER] ?: true,
+            battleShowCustomBar = p[PrefKeys.BATTLE_SHOW_CUSTOM_BAR] ?: false,
+            battleLayoutOrder = BattleModuleSlot.parseOrder(p[PrefKeys.BATTLE_LAYOUT_ORDER]),
             equipAffixDisplay = p[PrefKeys.EQUIP_AFFIX_DISPLAY] ?: "both",
+            lastMainHandName = p[PrefKeys.LAST_MAIN_HAND_NAME] ?: "",
+            lastMainHandCategory = p[PrefKeys.LAST_MAIN_HAND_CATEGORY] ?: "",
+            lastOffHandName = p[PrefKeys.LAST_OFF_HAND_NAME] ?: "",
+            lastOffHandCategory = p[PrefKeys.LAST_OFF_HAND_CATEGORY] ?: "",
             keepAliveEnabled = p[PrefKeys.KEEP_ALIVE_ENABLED] ?: false,
             isekaiMode   = p[PrefKeys.ISEKAI_MODE]   ?: false,
+            hvBaseUrl    = AppPreferences.normalizeHvBaseUrl(p[PrefKeys.HV_BASE_URL]),
             proxyEnabled = p[PrefKeys.PROXY_ENABLED] ?: false,
             proxyType    = p[PrefKeys.PROXY_TYPE]    ?: "http",
             proxyHost    = p[PrefKeys.PROXY_HOST]    ?: "",
@@ -119,9 +205,36 @@ class AppPreferencesRepository @Inject constructor(
     suspend fun setBattleBuffDisplay(mode: String) = context.dataStore.edit { it[PrefKeys.BATTLE_BUFF_DISPLAY] = mode }
     suspend fun setBattleLogHeightFraction(fraction: Float) =
         context.dataStore.edit { it[PrefKeys.BATTLE_LOG_HEIGHT_FRACTION] = fraction.coerceIn(0f, 1f) }
+    suspend fun setBattleShowHitEffects(enabled: Boolean) =
+        context.dataStore.edit { it[PrefKeys.BATTLE_SHOW_HIT_EFFECTS] = enabled }
+    suspend fun setBattleShowStatusBar(enabled: Boolean) =
+        context.dataStore.edit { it[PrefKeys.BATTLE_SHOW_STATUS_BAR] = enabled }
+    suspend fun setBattleShowEnemyList(enabled: Boolean) =
+        context.dataStore.edit { it[PrefKeys.BATTLE_SHOW_ENEMY_LIST] = enabled }
+    suspend fun setBattleShowQuickBar(enabled: Boolean) =
+        context.dataStore.edit { it[PrefKeys.BATTLE_SHOW_QUICK_BAR] = enabled }
+    suspend fun setBattleShowActionBar(enabled: Boolean) =
+        context.dataStore.edit { it[PrefKeys.BATTLE_SHOW_ACTION_BAR] = enabled }
+    suspend fun setBattleShowLogDrawer(enabled: Boolean) =
+        context.dataStore.edit { it[PrefKeys.BATTLE_SHOW_LOG_DRAWER] = enabled }
+    suspend fun setBattleShowCustomBar(enabled: Boolean) =
+        context.dataStore.edit { it[PrefKeys.BATTLE_SHOW_CUSTOM_BAR] = enabled }
+    suspend fun setBattleLayoutOrder(order: List<BattleModuleSlot>) =
+        context.dataStore.edit { it[PrefKeys.BATTLE_LAYOUT_ORDER] = BattleModuleSlot.serializeOrder(order) }
     suspend fun setEquipAffixDisplay(mode: String) = context.dataStore.edit { it[PrefKeys.EQUIP_AFFIX_DISPLAY] = mode }
+    suspend fun saveLastMainHand(rawName: String, categoryHint: String) = context.dataStore.edit {
+        it[PrefKeys.LAST_MAIN_HAND_NAME] = rawName
+        it[PrefKeys.LAST_MAIN_HAND_CATEGORY] = categoryHint
+    }
+    suspend fun saveLastOffHand(rawName: String, categoryHint: String) = context.dataStore.edit {
+        it[PrefKeys.LAST_OFF_HAND_NAME] = rawName
+        it[PrefKeys.LAST_OFF_HAND_CATEGORY] = categoryHint
+    }
     suspend fun setKeepAliveEnabled(enabled: Boolean) = context.dataStore.edit { it[PrefKeys.KEEP_ALIVE_ENABLED] = enabled }
     suspend fun setIsekaiMode(enabled: Boolean) = context.dataStore.edit { it[PrefKeys.ISEKAI_MODE] = enabled }
+    suspend fun setHvBaseUrl(url: String) = context.dataStore.edit {
+        it[PrefKeys.HV_BASE_URL] = AppPreferences.normalizeHvBaseUrl(url)
+    }
 
     suspend fun saveProxy(
         enabled: Boolean, type: String, host: String, port: Int,

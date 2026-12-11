@@ -377,6 +377,8 @@ class ArmoryParser @Inject constructor(
 
         val maxCp = Regex("""const\s+max_cp\s*=\s*(\d+)""").find(html)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
         val otherCp = Regex("""let\s+exl_cp\s*=\s*(\d+)""").find(html)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+        val charmMatsMap = parseCharmMaterialsJson(html, "charm_mats")
+        val pouchMatsMap = parseCharmMaterialsJson(html, "pouch_mats")
 
         val charms = doc.select("#eqselcharm tr").mapNotNull { tr ->
             val inp = tr.selectFirst("input[name=charmtype]") ?: return@mapNotNull null
@@ -392,6 +394,7 @@ class ArmoryParser @Inject constructor(
                 isSelected = inp.hasAttr("checked"),
                 isDisabled = isDisabled,
                 disabledReason = disabledReason,
+                requiredMaterials = charmMatsMap[value].orEmpty(),
             )
         }
 
@@ -409,6 +412,7 @@ class ArmoryParser @Inject constructor(
                 isSelected = inp.hasAttr("checked"),
                 isDisabled = isDisabled,
                 disabledReason = disabledReason,
+                requiredMaterials = pouchMatsMap[value].orEmpty(),
             )
         }
 
@@ -422,6 +426,25 @@ class ArmoryParser @Inject constructor(
             formAction = form?.attr("action")?.takeIf { it.isNotBlank() },
             hiddenInputs = hidden,
         )
+    }
+
+    /** 解析 `let charm_mats = {...};` 或 `let pouch_mats = {...};` 为 `optionValue -> List<(itemName, count)>`。 */
+    private fun parseCharmMaterialsJson(html: String, varName: String): Map<String, List<Pair<String, Int>>> {
+        val raw = Regex("""(?:let|var|const)\s+$varName\s*=\s*(\{[\s\S]*?\})\s*;""").find(html)
+            ?.groupValues?.getOrNull(1) ?: return emptyMap()
+        val obj = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return emptyMap()
+        val result = linkedMapOf<String, List<Pair<String, Int>>>()
+        obj.forEach { (optionKey, elem) ->
+            val matsObj = runCatching { elem.jsonObject }.getOrNull() ?: return@forEach
+            val list = matsObj.values.mapNotNull { matEl ->
+                val m = runCatching { matEl.jsonObject }.getOrNull() ?: return@mapNotNull null
+                val name = (m["n"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                val count = (m["c"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0
+                if (name.isNotBlank() && count > 0) name to count else null
+            }
+            if (list.isNotEmpty()) result[optionKey] = list
+        }
+        return result
     }
 
     /** Parse Stat Fusion donor selection page (`?s=Bazaar&ss=am&screen=statfuse&upgrade_eqid=<id>`). */

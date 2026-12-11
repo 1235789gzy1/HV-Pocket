@@ -181,6 +181,7 @@ class BattleParser @Inject constructor() {
     private val quickSkillId = Regex("""['"](magic|skill)['"]\s*,\s*['"]?(\d+)['"]?""", RegexOption.IGNORE_CASE)
     private val quickSkillFallbackId = Regex("""set_(?:friendly|hostile)_skill\(\s*['"]?(\d+)['"]?\s*\)""", RegexOption.IGNORE_CASE)
     private val effectTooltipName = Regex("""set_infopane_effect\(\s*['"]([^'"]+)['"]""")
+    private val effectTooltipDesc = Regex("""set_infopane_effect\(\s*['"][^'"]+['"]\s*,\s*'((?:\\'|[^'])*)'""")
     private val effectDuration = Regex("""(?:\(x(\d+)\))?[^(]*,\s*(\d+)\s*\)""")
     private val sparkTriggerLogRegex = Regex("""Spark of Life.*(?:brink|restores|saves|revive|triggered)""", RegexOption.IGNORE_CASE)
     private val itemId = Regex("""set_friendly_skill\(\s*['"]?(\d+)['"]?\s*\)""")
@@ -288,8 +289,25 @@ class BattleParser @Inject constructor() {
                 ?: spellIcon.find(tooltip)?.groupValues?.get(1)?.let { "/y/a/$it.png" }
                 ?: quickIconById[skillId]
                 ?: ""
+            val onclick = el.attr("onclick").trim()
+            val modeAndIdMatch = quickSkillId.find(onclick)
+            val isAvailable = onclick.isNotBlank() &&
+                (modeAndIdMatch != null || quickSkillFallbackId.containsMatchIn(onclick))
+            val actionMode = modeAndIdMatch?.groupValues?.get(1)?.lowercase()
+                ?: if (onclick.contains("'skill'") || onclick.contains("\"skill\"")) "skill" else "magic"
             val school = SKILL_SCHOOL[skillId] ?: MagicSchool.OTHER
-            Spell(skillId = skillId, name = name, iconUrl = iconUrl, school = school)
+            val isFriendly = onclick.contains("set_friendly_skill") ||
+                school == MagicSchool.CURATIVE ||
+                school == MagicSchool.SUPPORT
+            Spell(
+                skillId = skillId,
+                name = name,
+                iconUrl = iconUrl,
+                school = school,
+                isAvailable = isAvailable,
+                isFriendly = isFriendly,
+                actionMode = actionMode,
+            )
         }.distinctBy { it.skillId }
     }
 
@@ -319,11 +337,17 @@ class BattleParser @Inject constructor() {
             val durMatch = effectDuration.find(hover)
             val stacks = durMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
             val duration = durMatch?.groupValues?.getOrNull(2)?.toIntOrNull()
+            val isAutocast = hover.contains("'autocast'", ignoreCase = true) ||
+                hover.contains("\"autocast\"", ignoreCase = true)
+            val description = effectTooltipDesc.find(hover)?.groupValues?.getOrNull(1)
+                ?.replace("\\'", "'")?.trim().orEmpty()
             BattleEffect(
                 name = effName,
                 iconUrl = src,
                 durationTurns = duration,
                 stacks = stacks,
+                isAutocast = isAutocast,
+                description = description,
             )
         }
     }

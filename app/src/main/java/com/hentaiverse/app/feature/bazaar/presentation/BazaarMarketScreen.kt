@@ -117,7 +117,7 @@ fun BazaarMarketScreen(navController: NavController) {
     LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage ?: return@LaunchedEffect
         val text = when (msg) {
-            is MarketStatusMessage.Plain -> msg.text
+            is MarketStatusMessage.Plain -> translateMarketServerMessage(msg.text, language)
             is MarketStatusMessage.Resource -> if (msg.args.isEmpty()) {
                 context.getString(msg.resId)
             } else {
@@ -182,10 +182,26 @@ fun BazaarMarketScreen(navController: NavController) {
                 onOpenEditor = { showRefPriceEditorDialog = true },
             )
 
+            val orderedMarketTabs = com.hentaiverse.app.core.data.preferences.LocalUiLayoutConfig.current
+                .normalizedMarketTabs()
+                .mapNotNull { key ->
+                    when (key) {
+                        "browse" -> MarketScreenTab.BROWSE
+                        "buy_orders" -> MarketScreenTab.MY_BUY_ORDERS
+                        "sell_orders" -> MarketScreenTab.MY_SELL_ORDERS
+                        "account_log" -> MarketScreenTab.ACCOUNT_LOG
+                        "trade_log" -> MarketScreenTab.TRADE_LOG
+                        else -> null
+                    }
+                }
+            val orderedSubTabs = orderedMarketTabs.map { tab -> subTabs[tab.ordinal] }
+            val displayMarketTabIdx = orderedMarketTabs.indexOf(state.selectedTab).coerceAtLeast(0)
             HvSubTabRow(
-                tabs = subTabs,
-                selectedIndex = state.selectedTab.ordinal,
-                onTabSelected = { idx -> viewModel.selectTab(MarketScreenTab.entries[idx]) },
+                tabs = orderedSubTabs,
+                selectedIndex = displayMarketTabIdx,
+                onTabSelected = { displayIdx ->
+                    orderedMarketTabs.getOrNull(displayIdx)?.let { viewModel.selectTab(it) }
+                },
                 scrollable = true,
             )
 
@@ -230,6 +246,7 @@ fun BazaarMarketScreen(navController: NavController) {
                     MarketLogContent(
                         page = state.currentLogPage,
                         isLoading = state.isLoading,
+                        language = language,
                     )
                 }
             }
@@ -626,13 +643,7 @@ private fun MarketBrowseRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = displayName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                com.hentaiverse.app.core.ui.components.HvItemLabel(item.name, displayName)
                 if (showSubtitle) {
                     Text(
                         text = item.name,
@@ -724,7 +735,8 @@ private fun MarketOrdersContent(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = page?.emptyMessage ?: stringResource(R.string.mk_empty_orders),
+                text = page?.emptyMessage?.let { translateMarketOrderMessage(it, language) }
+                    ?: stringResource(R.string.mk_empty_orders),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -774,8 +786,14 @@ private fun MarketOrdersContent(
                     order.labeledCells.chunked(2).forEach { pair ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             pair.forEach { (label, value) ->
+                                val displayLabel = remember(label, language) {
+                                    translateMarketLogHeader(label, language)
+                                }
+                                val displayValue = remember(label, value, language) {
+                                    translateMarketLogCell(label, value, language)
+                                }
                                 Text(
-                                    text = if (label.isNotBlank()) "$label: $value" else value,
+                                    text = if (displayLabel.isNotBlank()) "$displayLabel: $displayValue" else displayValue,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f),
@@ -813,6 +831,7 @@ private fun MarketOrdersContent(
 private fun MarketLogContent(
     page: MarketLogPage?,
     isLoading: Boolean,
+    language: String,
 ) {
     val entries = page?.entries.orEmpty()
     if (entries.isEmpty() && !isLoading) {
@@ -823,7 +842,8 @@ private fun MarketLogContent(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = page?.emptyMessage ?: stringResource(R.string.mk_empty_logs),
+                text = page?.emptyMessage?.let { translateMarketLogMessage(it, language) }
+                    ?: stringResource(R.string.mk_empty_logs),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -841,19 +861,26 @@ private fun MarketLogContent(
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     entry.labeledColumns.forEach { (header, value) ->
                         if (value.isNotBlank()) {
+                            val displayHeader = remember(header, language) {
+                                translateMarketLogHeader(header, language)
+                            }
+                            val displayValue = remember(header, value, language) {
+                                translateMarketLogCell(header, value, language)
+                            }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                if (header.isNotBlank()) {
+                                if (displayHeader.isNotBlank()) {
                                     Text(
-                                        text = header,
+                                        text = displayHeader,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                                 Text(
-                                    text = value,
+                                    text = displayValue,
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Medium,
                                     textAlign = TextAlign.End,
+                                    modifier = Modifier.padding(start = 8.dp),
                                 )
                             }
                         }
@@ -862,6 +889,257 @@ private fun MarketLogContent(
             }
         }
     }
+}
+
+private val MARKET_LOG_HEADERS_ZH = mapOf(
+    "time" to "时间",
+    "date" to "时间",
+    "timestamp" to "时间",
+    "amount" to "数额",
+    "balance" to "余额",
+    "info" to "详情",
+    "details" to "详情",
+    "description" to "详情",
+    "event" to "事件",
+    "type" to "类型",
+    "seller" to "卖家",
+    "buyer" to "买家",
+    "item" to "物品",
+    "count" to "数量",
+    "qty" to "数量",
+    "quantity" to "数量",
+    "batches" to "组数",
+    "batch size" to "每组数量",
+    "batch price" to "每组价格",
+    "price" to "单价",
+    "unit price" to "单价",
+    "total" to "总计",
+    "total price" to "总价",
+    "order" to "订单",
+    "order count" to "挂单数量",
+    "order qty" to "挂单数量",
+    "order total" to "挂单总价",
+    "your stock" to "你的库存",
+    "your bid" to "你的买价",
+    "your ask" to "你的卖价",
+    "your price" to "你的报价",
+    "bid price" to "买价",
+    "ask price" to "卖价",
+    "market bid" to "市场买价",
+    "market ask" to "市场卖价",
+    "market stock" to "市场库存",
+    "stock" to "库存",
+    "available" to "可用",
+    "status" to "状态",
+)
+
+private val MARKET_LOG_PURCHASE_REGEX = Regex(
+    """^(?:Purchased|Bought)\s+(?:(\d[\d,]*)\s*(?:x\s+)?)?(.+?)(?:\s+from\s+(.+?))?(?:\s+(?:for|at|@)\s+([\d,]+(?:\s*Credits?|\s*C)?))?\.?$""",
+    RegexOption.IGNORE_CASE,
+)
+private val MARKET_LOG_SOLD_REGEX = Regex(
+    """^Sold\s+(?:(\d[\d,]*)\s*(?:x\s+)?)?(.+?)(?:\s+to\s+(.+?))?(?:\s+(?:for|at|@)\s+([\d,]+(?:\s*Credits?|\s*C)?))?\.?$""",
+    RegexOption.IGNORE_CASE,
+)
+private val MARKET_LOG_ORDER_ID_REGEX = Regex(
+    """^Order\s+#?(\d+)\s*(?:[-–:]\s*)?(.*)$""",
+    RegexOption.IGNORE_CASE,
+)
+private val MARKET_LOG_BUY_ORDER_REGEX = Regex(
+    """^(?:Placed\s+)?Buy\s+Order(?:\s+for)?\s+(?:(\d[\d,]*)\s*(?:x\s+)?)?(.+)$""",
+    RegexOption.IGNORE_CASE,
+)
+private val MARKET_LOG_SELL_ORDER_REGEX = Regex(
+    """^(?:Placed\s+)?Sell\s+Order(?:\s+for)?\s+(?:(\d[\d,]*)\s*(?:x\s+)?)?(.+)$""",
+    RegexOption.IGNORE_CASE,
+)
+private val MARKET_LOG_REFUND_ORDER_REGEX = Regex(
+    """^(Cancelled|Canceled|Refund(?:ed)?|Expired)\s+(?:(Buy|Sell)\s+)?Order(?:\s+#?(\d+))?(?:\s*[-–:]?\s*(.*))?$""",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun translateMarketLogHeader(header: String, language: String): String {
+    if (!language.startsWith("zh", ignoreCase = true)) return header
+    val key = header.trim().trimEnd(':').lowercase()
+    return MARKET_LOG_HEADERS_ZH[key] ?: header
+}
+
+private fun translateMarketOrderMessage(message: String, language: String): String {
+    if (!language.startsWith("zh", ignoreCase = true)) return message
+    return when {
+        message.contains("no buy orders", ignoreCase = true) -> "当前分类没有挂出的买单"
+        message.contains("no sell orders", ignoreCase = true) -> "当前分类没有挂出的卖单"
+        message.contains("no orders for", ignoreCase = true) ||
+            message.contains("no active orders", ignoreCase = true) ||
+            message.contains("no orders found", ignoreCase = true) -> "当前分类没有挂单"
+        else -> translateMarketLogMessage(message, language)
+    }
+}
+
+private val MARKET_INFO_BATCH_REGEX = Regex(
+    """This item is traded in batches of (\d+)\.(?:\s*You have ([\d,]+) available\.)?""",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun translateMarketItemInfoText(infoText: String, language: String): String {
+    if (!language.startsWith("zh", ignoreCase = true)) return infoText
+    val trimmed = infoText.trim()
+    MARKET_INFO_BATCH_REGEX.find(trimmed)?.let { m ->
+        val batch = m.groupValues[1]
+        val avail = m.groupValues[2]
+        return if (avail.isNotBlank()) {
+            "该物品以每组 $batch 个进行交易，当前可用 $avail 个。"
+        } else {
+            "该物品以每组 $batch 个进行交易。"
+        }
+    }
+    return HvDictionary.translateEmbeddedItems(trimmed, language)
+}
+
+private fun translateMarketServerMessage(message: String, language: String): String {
+    if (!language.startsWith("zh", ignoreCase = true)) return message
+    val trimmed = message.trim()
+    return when {
+        trimmed.contains("buy order", ignoreCase = true) &&
+            (trimmed.contains("placed", ignoreCase = true) || trimmed.contains("created", ignoreCase = true) || trimmed.contains("updated", ignoreCase = true)) ->
+            "买单已提交"
+        trimmed.contains("sell order", ignoreCase = true) &&
+            (trimmed.contains("placed", ignoreCase = true) || trimmed.contains("created", ignoreCase = true) || trimmed.contains("updated", ignoreCase = true)) ->
+            "卖单已提交"
+        trimmed.contains("buy order", ignoreCase = true) &&
+            (trimmed.contains("cancel", ignoreCase = true) || trimmed.contains("removed", ignoreCase = true)) ->
+            "买单已取消"
+        trimmed.contains("sell order", ignoreCase = true) &&
+            (trimmed.contains("cancel", ignoreCase = true) || trimmed.contains("removed", ignoreCase = true)) ->
+            "卖单已取消"
+        trimmed.contains("insufficient", ignoreCase = true) && trimmed.contains("credit", ignoreCase = true) ->
+            "市场账户余额不足"
+        trimmed.contains("insufficient", ignoreCase = true) ->
+            "库存或余额不足"
+        else -> translateMarketLogCell("info", trimmed, language)
+    }
+}
+
+private fun translateMarketLogMessage(message: String, language: String): String {
+    if (!language.startsWith("zh", ignoreCase = true)) return message
+    return when {
+        message.contains("no recent market events", ignoreCase = true) -> "最近没有市场活动"
+        message.contains("no recent trades", ignoreCase = true) ||
+            message.contains("no trades found", ignoreCase = true) -> "最近无交易记录"
+        else -> message
+    }
+}
+
+internal fun translateMarketLogCell(header: String, value: String, language: String): String {
+    if (!language.startsWith("zh", ignoreCase = true)) return value
+    val trimmed = value.trim()
+    val headerKey = header.trim().trimEnd(':').lowercase()
+
+    // 物品列直接查词典
+    if (headerKey == "item") {
+        return HvDictionary.item(trimmed, language)
+    }
+    // 卖家/买家列处理系统商店
+    if (headerKey == "seller" || headerKey == "buyer") {
+        return if (trimmed.equals("Itemshop", ignoreCase = true)) "道具商店" else trimmed
+    }
+
+    // 账户记录常见固定条目
+    when {
+        trimmed.equals("Deposit from credit balance", ignoreCase = true) -> return "从个人账户存款至市场账户"
+        trimmed.equals("Withdrawal to credit balance", ignoreCase = true) -> return "提款至个人账户"
+        trimmed.equals("Itemshop", ignoreCase = true) -> return "道具商店"
+        trimmed.equals("Deposit", ignoreCase = true) -> return "存款"
+        trimmed.equals("Withdrawal", ignoreCase = true) -> return "提款"
+        trimmed.equals("Refund", ignoreCase = true) -> return "退款"
+    }
+
+    // 购买条目：Purchased 10x Health Draught / Purchased Health Draught for 50,000 Credits
+    MARKET_LOG_PURCHASE_REGEX.matchEntire(trimmed)?.let { m ->
+        val qty = m.groupValues[1].takeIf { it.isNotBlank() }?.let { "${it}× " }.orEmpty()
+        val rawItem = m.groupValues[2].trim().trim('[', ']').removeSuffix(".")
+        val itemZh = HvDictionary.translateEmbeddedItems(HvDictionary.item(rawItem, language), language)
+        val seller = m.groupValues[3].trim()
+        val sellerPart = if (seller.isNotEmpty()) {
+            "（卖家：${if (seller.equals("Itemshop", ignoreCase = true)) "道具商店" else seller}）"
+        } else ""
+        val price = m.groupValues[4].trim()
+        val pricePart = if (price.isNotEmpty()) "（$price）" else ""
+        return "购买 $qty$itemZh$sellerPart$pricePart"
+    }
+
+    // 出售条目：Sold 10x Health Draught / Sold Health Draught to xxx for 50,000 Credits
+    MARKET_LOG_SOLD_REGEX.matchEntire(trimmed)?.let { m ->
+        val qty = m.groupValues[1].takeIf { it.isNotBlank() }?.let { "${it}× " }.orEmpty()
+        val rawItem = m.groupValues[2].trim().trim('[', ']').removeSuffix(".")
+        val itemZh = HvDictionary.translateEmbeddedItems(HvDictionary.item(rawItem, language), language)
+        val buyer = m.groupValues[3].trim()
+        val buyerPart = if (buyer.isNotEmpty()) {
+            "（买家：${if (buyer.equals("Itemshop", ignoreCase = true)) "道具商店" else buyer}）"
+        } else ""
+        val price = m.groupValues[4].trim()
+        val pricePart = if (price.isNotEmpty()) "（$price）" else ""
+        return "出售 $qty$itemZh$buyerPart$pricePart"
+    }
+
+    // 订单号条目：Order 12345 - ... / Order 12345 (Health Draught)
+    MARKET_LOG_ORDER_ID_REGEX.matchEntire(trimmed)?.let { m ->
+        val orderId = m.groupValues[1]
+        val rest = m.groupValues[2].trim()
+        return if (rest.isEmpty()) "订单 #$orderId"
+        else "订单 #$orderId ${translateMarketLogCell("info", rest, language)}"
+    }
+
+    // 取消/退回/过期订单
+    MARKET_LOG_REFUND_ORDER_REGEX.matchEntire(trimmed)?.let { m ->
+        val verb = when (m.groupValues[1].lowercase()) {
+            "cancelled", "canceled" -> "取消"
+            "expired" -> "过期退回"
+            else -> "退回"
+        }
+        val side = when (m.groupValues[2].lowercase()) {
+            "buy" -> "买单"
+            "sell" -> "卖单"
+            else -> "订单"
+        }
+        val idPart = m.groupValues[3].takeIf { it.isNotBlank() }?.let { " #$it" }.orEmpty()
+        val rest = m.groupValues[4].trim()
+        val restZh = if (rest.isNotEmpty()) " ${HvDictionary.translateEmbeddedItems(HvDictionary.item(rest, language), language)}" else ""
+        return "$verb$side$idPart$restZh"
+    }
+
+    // 投放买单 / 卖单
+    MARKET_LOG_BUY_ORDER_REGEX.matchEntire(trimmed)?.let { m ->
+        val qty = m.groupValues[1].takeIf { it.isNotBlank() }?.let { "${it}× " }.orEmpty()
+        val rawItem = m.groupValues[2].trim().removeSuffix(".")
+        val itemZh = HvDictionary.translateEmbeddedItems(HvDictionary.item(rawItem, language), language)
+        return "投放买单 $qty$itemZh"
+    }
+    MARKET_LOG_SELL_ORDER_REGEX.matchEntire(trimmed)?.let { m ->
+        val qty = m.groupValues[1].takeIf { it.isNotBlank() }?.let { "${it}× " }.orEmpty()
+        val rawItem = m.groupValues[2].trim().removeSuffix(".")
+        val itemZh = HvDictionary.translateEmbeddedItems(HvDictionary.item(rawItem, language), language)
+        return "投放卖单 $qty$itemZh"
+    }
+
+    // 兜底：先精确查物品词典，再翻译句子中任意内嵌的物品名与市场通用术语
+    val itemDirect = HvDictionary.item(trimmed, language)
+    if (itemDirect != trimmed) return itemDirect
+
+    val withItems = HvDictionary.translateEmbeddedItems(trimmed, language)
+    return withItems
+        .replace(Regex("""\bDeposit from credit balance\b""", RegexOption.IGNORE_CASE), "从个人账户存款至市场账户")
+        .replace(Regex("""\bWithdrawal to credit balance\b""", RegexOption.IGNORE_CASE), "提款至个人账户")
+        .replace(Regex("""\bMarket Fee\b""", RegexOption.IGNORE_CASE), "市场手续费")
+        .replace(Regex("""\bBackorder\b""", RegexOption.IGNORE_CASE), "商店进货")
+        .replace(Regex("""\bItemshop\b""", RegexOption.IGNORE_CASE), "道具商店")
+        .replace(Regex("""\bBuy Order\b""", RegexOption.IGNORE_CASE), "买单")
+        .replace(Regex("""\bSell Order\b""", RegexOption.IGNORE_CASE), "卖单")
+        .replace(Regex("""\bOrder\b""", RegexOption.IGNORE_CASE), "订单")
+        .replace(Regex("""\bPurchased\b|\bBought\b""", RegexOption.IGNORE_CASE), "购买")
+        .replace(Regex("""\bSold\b""", RegexOption.IGNORE_CASE), "出售")
+        .replace(Regex("""\bRefund(?:ed)?\b""", RegexOption.IGNORE_CASE), "退款")
+        .replace(Regex("""\bCancelled\b|\bCanceled\b""", RegexOption.IGNORE_CASE), "已取消")
 }
 
 // ─── Item Order Book Bottom Sheet ─────────────────────────────────────────────
@@ -967,7 +1245,7 @@ private fun MarketItemDetailSheetContent(
         if (detail.infoText.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
             Text(
-                text = detail.infoText,
+                text = translateMarketItemInfoText(detail.infoText, language),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1455,7 +1733,7 @@ private fun ReferencePriceEditorDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(displayName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                                    com.hentaiverse.app.core.ui.components.HvItemLabel(name, displayName, style = MaterialTheme.typography.bodySmall)
                                     if (quote != null && (quote.bid > 0 || quote.ask > 0)) {
                                         Text(
                                             text = "Bid ${formatPrice(quote.bid)} / Ask ${formatPrice(quote.ask)}",

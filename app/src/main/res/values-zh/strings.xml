@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">HentaiverseApp</string>
 
@@ -30,11 +30,16 @@
     <string name="character_tab_abilities">技能</string>
     <string name="character_tab_training">训练</string>
     <string name="character_tab_inventory">物品</string>
+    <string name="character_tab_hath_perks">Hath 能力</string>
     <string name="character_tab_settings">游戏设置</string>
 
     <!-- Character screen -->
     <string name="character_persona">当前人格</string>
     <string name="character_persona_slots">人格槽位: %1$d / %2$d</string>
+    <string name="character_persona_renamed">人格重命名成功</string>
+    <string name="character_persona_rename_failed">人格重命名失败</string>
+    <string name="character_persona_created">已创建新人格</string>
+    <string name="character_persona_create_failed">创建新人格失败</string>
     <string name="character_primary_attrs">主要属性</string>
     <string name="character_proficiency">熟练度</string>
     <string name="character_combat_stats">战斗属性</string>
@@ -87,6 +92,7 @@
     <string name="bazaar_tab_armory">军械库</string>
     <string name="bazaar_tab_mail">莫古力邮局</string>
     <string name="bazaar_tab_lottery">彩票</string>
+    <string name="bazaar_tab_exchange">货币交易</string>
 
     <!-- Monster Lab -->
     <string name="monsterlab_daily_reward_title">🎁 今日每日奖励已记录</string>
@@ -163,6 +169,15 @@
     <string name="armory_purchase">购买</string>
     <string name="armory_sell">出售</string>
     <string name="armory_salvage">分解</string>
+    <string name="armory_intro_organize">此页面允许你管理装备。\n• 收藏的装备在各类装备列表中总会优先排在前面。\n• 受保护的装备在出售、分解、邮寄或属性融合时需要额外确认，避免误操作。\n• 锁定的装备根本不会出现在出售、分解、邮寄或属性融合页面，但仍可自由修理、强化与修改护符（不可同时锁定与保护）。\n• 存仓的装备会隐藏于其余列表且不占用常规装备上限（仓库溢出除外）；装备中的装备无法存仓。</string>
+    <string name="armory_intro_modify" formatted="false">在这里你可以改装装备，包括强化升级、安装护符与属性融合，所有改装均需先完成灵魂绑定。\n• 升级装备每级增加 1 点护符点数并提升基础属性（全属性 +1%，武器伤害 +2%），上限受品质与道具界通关层数限制。\n• 护符可强化属性或附加特效，可通过祭坛献祭奖杯或在交易市场获取。\n• 属性融合可消耗另一件传奇+装备与材料提升基础属性（仅限主世界）。</string>
+    <string name="armory_intro_repair">所有装备均有耐久度，战败或随战斗回合推进都会消耗，修理需对应种类的废料（可由分解低级装备、道具店或市场获取）。\n• 魔导装备及附带护符的装备还消耗电量，需使用能量电池及对应维护材料充能。\n• 护符耐久受损取决于护符袋类型，若护符袋损坏且护符受损将被撕裂，可用背包中的备用护符与护符袋替换。</string>
+    <string name="armory_intro_soulbind">灵魂绑定将把装备永久绑定给你并始终随你的等级缩放，同时解锁道具界、强化升级、护符与属性融合。\n• 魂绑后的装备永久不可交易、不可分解，且在任何情况下都无法解除绑定（仍可在装备店出售且他人无法买走）。\n• 无法灵魂绑定高于当前等级 100 级以上的装备，所需灵魂碎片取决于装备品质与等级差。</string>
+    <string name="armory_intro_purchase">在这里你可以购买其他玩家出售的可交易装备；商店库存会定期清理，看到心仪装备建议及时入手。\n• 你也可以在有限时间内回购自己之前出售的魂绑、已分解或不可交易装备（含手动分解时出售的残骸），他人无法购买。\n• 战斗中自动出售或自动分解的装备无法回购。</string>
+    <string name="armory_intro_sell">在这里你可以出售不再需要的装备换取 Credits，出售的可交易装备可被其他玩家购买。\n• 若出售魂绑、已分解或不可交易的装备，其他人无法购买，但你仍可在有限时间内以较高溢价自行回购。</string>
+    <string name="armory_intro_salvage">分解不再需要的装备可提取用于升级或修理其他装备的材料，同时原装备会变为分解残骸（可保留或直接出售换取少量 Credits）。\n• 分解残骸仅列在「已分解」分类下，需修复至满耐久与满电量后才能重新装备或改装（需返还分解所得全部材料及常规修复材料）。\n• 分解已强化装备会返还 90% 的基础与稀有升级材料，但不会返还核心、Credits 或属性融合材料。</string>
+    <string name="armory_intro_expand">展开说明</string>
+    <string name="armory_intro_collapse">收起</string>
 
     <!-- MoogleMail -->
     <string name="mail_inbox">收件箱</string>
@@ -183,6 +198,7 @@
     <!-- Settings groups -->
     <string name="settings_group_account">账号</string>
     <string name="settings_group_network">网络</string>
+    <string name="settings_group_gameplay">游戏与战斗</string>
     <string name="settings_group_appearance">外观</string>
     <string name="settings_group_about">关于</string>
 
@@ -201,7 +217,7 @@
     <string name="settings_theme_mode">主题模式</string>
     <string name="settings_dynamic_color">Material You 动态配色</string>
     <string name="settings_dynamic_color_subtitle">根据壁纸自动生成颜色（Android 12+）</string>
-    <string name="settings_buff_display">敌人状态效果显示方式</string>
+    <string name="settings_buff_display">状态效果显示方式</string>
     <string name="settings_buff_icon">图标</string>
     <string name="settings_buff_text">文字</string>
     <string name="settings_buff_both">图标+文字</string>
@@ -277,12 +293,14 @@
     <string name="notif_training_plan_done_title">训练计划已全部完成！</string>
     <string name="notif_training_plan_done_body">以下训练计划均已达到目标等级：%1$s</string>
     <string name="notif_training_plan_paused_title">训练计划已暂停</string>
-    <string name="notif_training_plan_paused_body">无法自动开始「%1$s」（可能信用点不足或当前不可训练），已暂停自动续跑。</string>
+    <string name="notif_training_plan_paused_body">无法自动开始「%1$s」（可能 Credits 不足或当前不可训练），已暂停自动续跑。</string>
     <string name="notif_channel_dawn_desc">UTC 0 点后首次访问 e-hentai.org/news.php 获取的新的一天奖励</string>
     <string name="notif_channel_encounter_name">遭遇战提醒</string>
     <string name="notif_channel_encounter_desc">发现新的随机遭遇战链接时推送高优先级通知</string>
     <string name="notif_dawn_title">新的一天奖励已领取</string>
     <string name="notif_encounter_title">发现随机遭遇战！</string>
+    <string name="encounter_title">随机遭遇战</string>
+    <string name="encounter_prebattle_details">进入遭遇战前可先检查装备耐久与携带战斗物品</string>
     <string name="notif_encounter_body">点击返回应用进入遭遇战 (Key: %1$s)</string>
     <string name="dawn_banner_title">新的一天奖励 (%1$s UTC)</string>
     <string name="encounter_active_title">发现新的随机遭遇战！</string>
@@ -333,8 +351,8 @@
     <string name="abilities_more_hint">完整技能目录待从 API 加载</string>
 
     <!-- Training -->
-    <string name="training_credits">信用点: %1$s</string>
-    <string name="training_desc">在这里消耗信用点进行各种 Henjutsu 训练。训练实时进行，一次只能训练一项。</string>
+    <string name="training_credits">Credits: %1$s</string>
+    <string name="training_desc">在这里消耗 Credits 进行各种 Henjutsu 训练。训练实时进行，一次只能训练一项。</string>
     <string name="training_meta">消耗 %1$s · 耗时 %2$s</string>
 
     <!-- Inventory categories -->
@@ -452,4 +470,52 @@
     <string name="settings_battery_badge_on">已开启</string>
     <string name="settings_battery_badge_off">未开启</string>
     <string name="settings_keep_alive_oem_tip">提示：在 ColorOS / 小米 / vivo 等系统上，建议同时在系统「应用信息 → 耗电管理」开启「允许完全后台行为」并在多任务界面锁定本应用。</string>
+    <string name="battle_rule_manager_title">战斗规则</string>
+    <string name="battle_rule_current_weapon">当前主手：%1$s（%2$s · %3$s）</string>
+    <string name="battle_rule_weapon_unknown">尚未同步主手装备，进入一次“角色 → 装备”页即可自动识别。</string>
+    <string name="battle_rule_add">新建规则</string>
+    <string name="battle_rule_edit_title">编辑规则</string>
+    <string name="battle_rule_reset">恢复预设</string>
+    <string name="battle_rule_import">导入</string>
+    <string name="battle_rule_export_all">导出全部</string>
+    <string name="battle_rule_copied">规则已复制到剪贴板</string>
+    <string name="battle_rule_exported_all">已导出 %1$d 条规则到剪贴板</string>
+    <string name="battle_rule_imported_ok">已导入 %1$d 条规则</string>
+    <string name="battle_rule_import_failed">剪贴板中没有有效的规则 JSON</string>
+    <string name="battle_rule_empty">暂无规则，可点击“新建规则”、“导入”或“恢复预设”。</string>
+    <string name="battle_rule_create_title">新建规则</string>
+    <string name="battle_rule_name_label">规则名称</string>
+    <string name="battle_rule_exec_btn">⚡ 规则</string>
+    <string name="battle_rule_no_match">当前状态下没有命中的可用规则</string>
+    <string name="settings_battle_rules_title">战斗设置</string>
+    <string name="settings_battle_rules_subtitle">战斗规则（已启用 %1$d 条）、界面模块开关与布局排序</string>
+    <string name="battle_round_label">场次</string>
+    <string name="battle_buff_potions_tag">药水</string>
+    <string name="battle_gem_health_desc">立即恢复 50% 生命值</string>
+    <string name="battle_gem_mana_desc">立即恢复 50% 魔力值</string>
+    <string name="battle_gem_spirit_desc">立即恢复 50% 灵力值</string>
+    <string name="battle_gem_mystic_desc">获得引导：下次施法 -100% 蓝耗并大幅强化</string>
+    <string name="battle_gem_tap_use">点击使用</string>
+    <string name="battle_settings_title">战斗设置</string>
+    <string name="battle_settings_open_rules">战斗规则</string>
+    <string name="battle_settings_rules_summary">已启用 %1$d 条 · 支持编辑、导入与分享</string>
+    <string name="battle_settings_section_display">显示</string>
+    <string name="battle_settings_show_hit_effects">伤害跳字</string>
+    <string name="battle_settings_show_log_drawer">战斗日志</string>
+    <string name="battle_settings_show_log_hint">关闭仅隐藏日志界面，后台仍持续读取原始日志。</string>
+    <string name="battle_settings_layout_title">布局与模块</string>
+    <string name="battle_settings_layout_hint">长按拖拽或点击箭头调整顺序</string>
+    <string name="battle_settings_layout_reset">重置</string>
+    <string name="battle_slot_status_bar">玩家状态栏</string>
+    <string name="battle_slot_enemy_list">怪物列表</string>
+    <string name="battle_slot_custom_bar">快捷宏栏</string>
+    <string name="battle_slot_quick_bar">快捷技能栏</string>
+    <string name="battle_slot_action_bar">底部动作栏</string>
+    <string name="battle_custom_draughts">🧪 三长效饮剂</string>
+    <string name="battle_custom_heal">❤️ 顺序治疗</string>
+    <string name="battle_custom_scrolls">📜 补齐卷轴</string>
+    <string name="battle_effect_duration_turns">剩余时间：%1$d 回合</string>
+    <string name="battle_effect_autocast">常驻效果（自动施法）</string>
+    <string name="battle_effect_stacks">叠加层数：×%1$d</string>
+    <string name="battle_effect_no_desc">暂无详细效果说明。</string>
 </resources>

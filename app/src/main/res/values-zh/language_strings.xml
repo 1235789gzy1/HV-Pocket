@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="dawn_reward_summary">经验：%1$s · 信用点：%2$s · GP：%3$s · Hath：%4$s</string>
+    <string name="dawn_reward_summary">经验：%1$s · Credits：%2$s · GP：%3$s · Hath：%4$s</string>
     <string name="encounter_unavailable">链接可能已过期或发生了跳转。</string>
     <string name="encounter_enter_failed">未能进入遭遇战，提醒已清除。</string>
     <string name="language_simplified_chinese">简体中文</string>

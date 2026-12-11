@@ -57,7 +57,7 @@
     <string name="grindfest_stamina_cost">进入压榨界消耗 1 点体力。</string>
     <string name="grindfest_max_rounds">最多 1,000 场战斗。</string>
     <string name="itemworld_desc">只有未装备的灵魂绑定装备才能进入道具界。消耗的世界之种数量取决于装备品质和已通关次数。</string>
-    <string name="grindfest_credit_reward">完成全部压榨界战斗可获得信用点奖励。</string>
+    <string name="grindfest_credit_reward">完成全部压榨界战斗可获得 Credits 奖励。</string>
     <string name="itemworld_soulbound_list_hint">前往官方大厅查看可用装备和世界之种数量。</string>
     <string name="battle_lobby_highest_clear">最高通过难度</string>
     <string name="battle_lobby_open">打开官方大厅</string>

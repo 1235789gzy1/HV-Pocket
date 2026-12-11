@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hentaiverse.app.core.hv.ItemPriceRepository
 import com.hentaiverse.app.core.network.HvHttpClient
+import com.hentaiverse.app.feature.battle.data.EquippedBattleItemsCache
 import com.hentaiverse.app.feature.character.data.BattleSlotEntry
 import com.hentaiverse.app.feature.character.data.CharacterInventoryPage
 import com.hentaiverse.app.feature.character.data.CharacterSubPagesParser
@@ -43,6 +44,7 @@ class CharacterInventoryViewModel @Inject constructor(
     private val httpClient: HvHttpClient,
     private val parser: CharacterSubPagesParser,
     private val itemPriceRepository: ItemPriceRepository,
+    private val equippedBattleItemsCache: EquippedBattleItemsCache,
 ) : ViewModel() {
 
     private val pageFlow = MutableStateFlow(CharacterInventoryPage())
@@ -118,7 +120,9 @@ class CharacterInventoryViewModel @Inject constructor(
                 if (!res.isSuccess) {
                     errorFlow.value = res.errorMessage ?: "HTTP ${res.statusCode}"
                 } else {
-                    pageFlow.value = parser.parseInventory(res.body)
+                    val parsed = parser.parseInventory(res.body)
+                    pageFlow.value = parsed
+                    if (parsed.isLoggedIn) equippedBattleItemsCache.updateFromInventorySlots(parsed.battleSlots)
                 }
             } finally {
                 loadingFlow.value = false

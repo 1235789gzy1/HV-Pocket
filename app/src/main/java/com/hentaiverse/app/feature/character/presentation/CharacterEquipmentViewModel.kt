@@ -10,6 +10,7 @@ import com.hentaiverse.app.feature.character.data.EquipmentDetail
 import com.hentaiverse.app.feature.character.data.EquipmentDetailCache
 import com.hentaiverse.app.feature.character.data.EquipmentParser
 import com.hentaiverse.app.feature.character.data.EquipmentSlotItem
+import com.hentaiverse.app.feature.character.data.EquippedGearCache
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -42,6 +43,7 @@ class CharacterEquipmentViewModel @Inject constructor(
     private val httpClient: HvHttpClient,
     private val parser: EquipmentParser,
     private val detailCache: EquipmentDetailCache,
+    private val equippedGearCache: EquippedGearCache,
 ) : ViewModel() {
 
     fun cacheInlineDetail(detail: EquipmentDetail?) {
@@ -76,6 +78,7 @@ class CharacterEquipmentViewModel @Inject constructor(
             }
             val extraDyn = fetchDynEquipMap(res.body)
             val parsed = parser.parseEquipmentPage(res.body, extraDyn)
+            if (parsed.isLoggedIn) equippedGearCache.updateFromEquipmentPage(parsed)
             _uiState.update {
                 it.copy(
                     isLoading = false,
@@ -108,6 +111,7 @@ class CharacterEquipmentViewModel @Inject constructor(
             }
             val extraDyn = fetchDynEquipMap(res.body)
             val parsed = parser.parseEquipmentPage(res.body, extraDyn)
+            if (parsed.isLoggedIn) equippedGearCache.updateFromEquipmentPage(parsed)
             _uiState.update {
                 it.copy(
                     isLoading = false,
@@ -189,6 +193,7 @@ class CharacterEquipmentViewModel @Inject constructor(
             }
             val extraDyn = fetchDynEquipMap(res.body)
             val parsed = parser.parseEquipmentPage(res.body, extraDyn)
+            if (parsed.isLoggedIn) equippedGearCache.updateFromEquipmentPage(parsed)
             _uiState.update {
                 it.copy(
                     isLoading = false,

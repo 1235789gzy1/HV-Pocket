@@ -48,7 +48,7 @@ internal object BattleSettlementStats {
     private val hit = rx("""\b(?:\d+x-)?(glanc(?:e|es|ed)|crits?|hit[s]?|eviscerated)\b""")
     private val stack = rx("""\b(\d+)x-crit\b""")
     private val cast = rx("""^You cast (.+?)[.!]?$""")
-    private val use = rx("""^You use (?:an? )?(.+?)[.!]?$""")
+    private val use = rx("""^You uses?d?\s+(?:an?\s+|1x\s+)?(.+?)[.!]?$""")
     private val zeroTurn = rx("""\b(?:Gem|Draught|Potion|Elixir|Drink|Candy|Infusion|Scroll|Vase|Bubble|Gum)\b""")
     private val init = rx("""^Initializing (.+?)\s*\.{2,}""")
     private val expGain = rx("""\bgain(?:ed)?\s+($amount)\s+EXP\b""")

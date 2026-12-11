@@ -1,5 +1,6 @@
 package com.hentaiverse.app.feature.bazaar.presentation
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -20,8 +21,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,6 +60,9 @@ fun BazaarMoogleMailScreen(navController: NavController) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val language = ConfigurationCompat.getLocales(LocalConfiguration.current)[0]?.language ?: "en"
     val numberFmt = remember { NumberFormat.getNumberInstance(Locale.US) }
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val copiedMsg = stringResource(R.string.sub_mm_equip_link_copied)
 
     val subTabs = listOf(
         stringResource(R.string.mail_inbox),
@@ -91,7 +98,23 @@ fun BazaarMoogleMailScreen(navController: NavController) {
     ) { ip ->
         Column(Modifier.fillMaxSize().padding(ip)) {
             BazaarSubTabRow(navController, selectedIndex = 5)
-            HvSubTabRow(subTabs, state.selectedTabIndex, { viewModel.selectTab(it) })
+            val mailLogicalKeys = listOf("inbox", "write", "read", "sent")
+            val orderedMailKeys = com.hentaiverse.app.core.data.preferences.LocalUiLayoutConfig.current.normalizedMailTabs()
+            val orderedMailTabs = orderedMailKeys.map { key ->
+                val idx = mailLogicalKeys.indexOf(key).coerceAtLeast(0)
+                subTabs[idx]
+            }
+            val currentMailKey = mailLogicalKeys.getOrElse(state.selectedTabIndex) { "inbox" }
+            val displayMailIdx = orderedMailKeys.indexOf(currentMailKey).coerceAtLeast(0)
+            HvSubTabRow(
+                tabs = orderedMailTabs,
+                selectedIndex = displayMailIdx,
+                onTabSelected = { displayIdx ->
+                    val key = orderedMailKeys.getOrNull(displayIdx) ?: return@HvSubTabRow
+                    val logicalIdx = mailLogicalKeys.indexOf(key)
+                    if (logicalIdx >= 0) viewModel.selectTab(logicalIdx)
+                },
+            )
             if (state.isLoading || state.isSubmitting) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
@@ -140,7 +163,8 @@ fun BazaarMoogleMailScreen(navController: NavController) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            if (msg == "OK") stringResource(R.string.sub_action_success) else msg,
+                            if (msg == "OK") stringResource(R.string.sub_action_success)
+                            else translateMailServerMessage(msg, language),
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f),
@@ -196,7 +220,7 @@ fun BazaarMoogleMailScreen(navController: NavController) {
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    detail.subject.ifBlank { "(No Subject)" },
+                                    detail.subject.ifBlank { stringResource(R.string.sub_mm_no_subject) },
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold,
                                 )
@@ -228,7 +252,38 @@ fun BazaarMoogleMailScreen(navController: NavController) {
                                         color = MaterialTheme.colorScheme.primary,
                                     )
                                     detail.attachments.forEach { att ->
-                                        MailAttachmentChip(att = att, language = language, numberFmt = numberFmt)
+                                        val eqUrl = att.resolvedEquipUrl()
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            MailAttachmentChip(att = att, language = language, numberFmt = numberFmt)
+                                            if (att.type == MailAttachmentType.EQUIPMENT && !eqUrl.isNullOrBlank()) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                ) {
+                                                    Text(
+                                                        text = eqUrl,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                    TextButton(
+                                                        onClick = {
+                                                            clipboard.setText(AnnotatedString(eqUrl))
+                                                            Toast.makeText(context, copiedMsg, Toast.LENGTH_SHORT).show()
+                                                        },
+                                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = stringResource(R.string.sub_mm_copy_equip_link),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                     if (detail.codAmount > 0L) {
                                         Text(
@@ -446,7 +501,8 @@ fun BazaarMoogleMailScreen(navController: NavController) {
                     if (listPage.messages.isEmpty() && !state.isLoading) {
                         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                             Text(
-                                listPage.emptyMessage ?: stringResource(R.string.sub_mm_no_mail),
+                                listPage.emptyMessage?.let { translateMailEmptyMessage(it, language) }
+                                    ?: stringResource(R.string.sub_mm_no_mail),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -459,14 +515,35 @@ fun BazaarMoogleMailScreen(navController: NavController) {
                             items(listPage.messages, key = { "${it.mailId}_${it.sentTime}_${it.subject}" }) { msg ->
                                 val preview = state.mailPreviews[msg.mailId]
                                 ListItem(
-                                    modifier = Modifier.clickable(enabled = msg.detailUrl.isNotBlank()) {
+                                    modifier = Modifier.clickable(enabled = msg.detailUrl.isNotBlank() || msg.mailId.isNotBlank()) {
                                         viewModel.openMail(msg.detailUrl, msg.mailId)
                                     },
                                     headlineContent = {
-                                        Text(
-                                            msg.subject.ifBlank { "(No Subject)" },
-                                            fontWeight = if (msg.isUnread) FontWeight.Bold else FontWeight.Normal,
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                msg.subject.ifBlank { stringResource(R.string.sub_mm_no_subject) },
+                                                fontWeight = if (msg.isUnread) FontWeight.Bold else FontWeight.Normal,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            if (msg.isArchivedLocally) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(4.dp),
+                                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(R.string.sub_mm_local_archive),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
                                     },
                                     supportingContent = {
                                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -507,7 +584,7 @@ fun BazaarMoogleMailScreen(navController: NavController) {
                                     trailingContent = if (msg.readState.isNotBlank()) {
                                         {
                                             Text(
-                                                msg.readState,
+                                                translateMailReadState(msg.readState, language),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = if (msg.isUnread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
@@ -737,7 +814,7 @@ private fun AttachItemDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (chosen != null) {
                     val sel = chosen!!
-                    Text(HvDictionary.item(sel.name, language), fontWeight = FontWeight.SemiBold)
+                    com.hentaiverse.app.core.ui.components.HvItemLabel(sel.name, HvDictionary.item(sel.name, language))
                     Text(
                         stringResource(R.string.sub_mm_funds, numberFmt.format(sel.quantity)),
                         style = MaterialTheme.typography.labelSmall,
@@ -771,7 +848,7 @@ private fun AttachItemDialog(
                                     chosen = item
                                     countText = "1"
                                 },
-                                headlineContent = { Text(zh, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                headlineContent = { com.hentaiverse.app.core.ui.components.HvItemLabel(item.name, zh) },
                                 supportingContent = if (zh != item.name) {
                                     { Text(item.name, style = MaterialTheme.typography.labelSmall) }
                                 } else null,
@@ -931,4 +1008,49 @@ private fun AttachCurrencyDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.sub_cancel)) }
         },
     )
+}
+
+private fun translateMailEmptyMessage(message: String, language: String): String {
+    if (!language.startsWith("zh", ignoreCase = true)) return message
+    val trimmed = message.trim()
+    return when {
+        trimmed.contains("no new mail", ignoreCase = true) ||
+            trimmed.contains("no unread", ignoreCase = true) -> "当前没有新邮件。"
+        trimmed.contains("no messages in your inbox", ignoreCase = true) ||
+            trimmed.contains("inbox is empty", ignoreCase = true) -> "收件箱暂无邮件。"
+        trimmed.contains("no sent", ignoreCase = true) -> "发件箱暂无邮件。"
+        trimmed.contains("no read", ignoreCase = true) -> "暂无已读邮件。"
+        trimmed.contains("no messages", ignoreCase = true) ||
+            trimmed.contains("no mail", ignoreCase = true) -> "当前文件夹没有邮件。"
+        else -> trimmed
+    }
+}
+
+private fun translateMailReadState(readState: String, language: String): String {
+    if (!language.startsWith("zh", ignoreCase = true)) return readState
+    return when (readState.trim().lowercase()) {
+        "no", "unread", "new" -> "未读"
+        "yes", "read", "opened" -> "已读"
+        "returned" -> "已退回"
+        "recalled" -> "已撤回"
+        "attachments", "attached" -> "含附件"
+        "cod" -> "货到付款"
+        else -> readState
+    }
+}
+
+private fun translateMailServerMessage(message: String, language: String): String {
+    if (!language.startsWith("zh", ignoreCase = true)) return message
+    val trimmed = message.trim()
+    return when {
+        trimmed.contains("mail has been sent", ignoreCase = true) ||
+            trimmed.contains("message has been sent", ignoreCase = true) -> "邮件已发送。"
+        trimmed.contains("attachments have been", ignoreCase = true) ||
+            trimmed.contains("moved to your inventory", ignoreCase = true) -> "附件已领取至背包。"
+        trimmed.contains("returned to sender", ignoreCase = true) -> "邮件已退回给发件人。"
+        trimmed.contains("recalled", ignoreCase = true) -> "邮件已撤回。"
+        trimmed.contains("recipient", ignoreCase = true) && trimmed.contains("not found", ignoreCase = true) -> "未找到该收件人。"
+        trimmed.contains("subject", ignoreCase = true) && trimmed.contains("required", ignoreCase = true) -> "请填写邮件主题。"
+        else -> trimmed
+    }
 }

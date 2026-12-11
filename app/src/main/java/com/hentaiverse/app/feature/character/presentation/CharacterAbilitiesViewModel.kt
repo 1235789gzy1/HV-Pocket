@@ -1,8 +1,6 @@
 package com.hentaiverse.app.feature.character.presentation
 
-import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hentaiverse.app.core.network.HvHttpClient
@@ -36,6 +34,7 @@ data class CharacterAbilitiesUiState(
 class CharacterAbilitiesViewModel @Inject constructor(
     private val httpClient: HvHttpClient,
     private val parser: CharacterSubPagesParser,
+    private val spriteRepository: com.hentaiverse.app.feature.character.data.AbilitySpriteRepository,
 ) : ViewModel() {
 
     private val spriteCache = ConcurrentHashMap<String, ImageBitmap>()
@@ -150,17 +149,17 @@ class CharacterAbilitiesViewModel @Inject constructor(
         val urls = buildSet {
             page.slots.forEach { if (it.iconSheetUrl.isNotBlank()) add(it.iconSheetUrl) }
             page.abilities.forEach { if (it.iconSheetUrl.isNotBlank()) add(it.iconSheetUrl) }
-        }.filter { !spriteCache.containsKey(it) }
-        if (urls.isEmpty()) return
+        }
+        spriteCache.putAll(spriteRepository.cached(urls))
+        _uiState.update { it.copy(spriteSheets = spriteCache.toMap()) }
+        val missing = urls.filter { !spriteCache.containsKey(it) }
+        if (missing.isEmpty()) return
 
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) {
-                urls.map { url ->
+                missing.map { url ->
                     async {
-                        val bytes = httpClient.getBytes(url) ?: return@async null
-                        val bmp = runCatching {
-                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                        }.getOrNull() ?: return@async null
+                        val bmp = spriteRepository.load(url) ?: return@async null
                         url to bmp
                     }
                 }.awaitAll().filterNotNull()

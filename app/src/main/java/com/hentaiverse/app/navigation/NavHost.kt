@@ -16,6 +16,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +46,7 @@ import com.hentaiverse.app.feature.battle.presentation.BattleGrindFestScreen
 import com.hentaiverse.app.feature.battle.presentation.BattleItemWorldScreen
 import com.hentaiverse.app.feature.battle.presentation.BattleRingOfBloodScreen
 import com.hentaiverse.app.feature.battle.presentation.DebugRiddleTestScreen
+import com.hentaiverse.app.feature.battle.presentation.PreBattleConfirmDialog
 import com.hentaiverse.app.feature.bazaar.presentation.BazaarArmorLotteryScreen
 import com.hentaiverse.app.feature.bazaar.presentation.BazaarArmoryScreen
 import com.hentaiverse.app.feature.bazaar.presentation.BazaarItemShopScreen
@@ -53,8 +55,10 @@ import com.hentaiverse.app.feature.bazaar.presentation.BazaarMonsterLabScreen
 import com.hentaiverse.app.feature.bazaar.presentation.BazaarMoogleMailScreen
 import com.hentaiverse.app.feature.bazaar.presentation.BazaarShrineScreen
 import com.hentaiverse.app.feature.bazaar.presentation.BazaarWeaponLotteryScreen
+import com.hentaiverse.app.feature.bazaar.presentation.CurrencyExchangeScreen
 import com.hentaiverse.app.feature.character.presentation.CharacterAbilitiesScreen
 import com.hentaiverse.app.feature.character.presentation.CharacterEquipmentScreen
+import com.hentaiverse.app.feature.character.presentation.CharacterHathPerksScreen
 import com.hentaiverse.app.feature.character.presentation.CharacterInventoryScreen
 import com.hentaiverse.app.feature.character.presentation.CharacterSettingsScreen
 import com.hentaiverse.app.feature.character.presentation.CharacterStatsScreen
@@ -63,11 +67,15 @@ import com.hentaiverse.app.feature.character.presentation.EquipmentDetailScreen
 import com.hentaiverse.app.feature.onboarding.presentation.OnboardingScreen
 import com.hentaiverse.app.feature.onboarding.presentation.StartRouteScreen
 import com.hentaiverse.app.feature.onboarding.presentation.StartTarget
+import com.hentaiverse.app.core.data.preferences.LocalUiLayoutConfig
+import com.hentaiverse.app.core.data.preferences.UiLayoutConfig
 import com.hentaiverse.app.feature.settings.presentation.AboutSettingsScreen
 import com.hentaiverse.app.feature.settings.presentation.AccountSettingsScreen
 import com.hentaiverse.app.feature.settings.presentation.DebugMenuScreen
 import com.hentaiverse.app.feature.settings.presentation.ProxySettingsScreen
 import com.hentaiverse.app.feature.settings.presentation.SettingsHomeScreen
+import com.hentaiverse.app.feature.settings.presentation.SettingsUiLayoutScreen
+import com.hentaiverse.app.feature.settings.presentation.SettingsUiLayoutViewModel
 
 private const val NAV_ANIM_DURATION = 280
 
@@ -103,9 +111,14 @@ fun HentaiverseNavHost(
         mainViewModel.refreshBattleState()
     }
 
+    val notifPreBattleCheck by mainViewModel.preBattleCheck.collectAsStateWithLifecycle()
+    val notifEnteringEncounter by mainViewModel.isEnteringEncounter.collectAsStateWithLifecycle()
+    var showNotifEncounterPreBattle by remember { mutableStateOf(false) }
+
     // 战斗中强制进入战斗页面，其余页面一律不可访问
     LaunchedEffect(inBattle) {
         if (inBattle && navController.currentDestination?.route != Screen.Battle.route) {
+            showNotifEncounterPreBattle = false
             navController.navigate(Screen.Battle.route) {
                 popUpTo(Screen.Start.route) { inclusive = false }
                 launchSingleTop = true
@@ -113,7 +126,7 @@ fun HentaiverseNavHost(
         }
     }
 
-    // 点击遭遇战通知：等待路由离开 Start/Login/Onboarding 后直接进入遭遇战
+    // 点击遭遇战通知：等待路由离开 Start/Login/Onboarding 后弹出战前准备确认框
     LaunchedEffect(pendingEnterEncounter, currentDestination?.route, inBattle) {
         if (!pendingEnterEncounter) return@LaunchedEffect
         val curRoute = currentDestination?.route ?: return@LaunchedEffect
@@ -121,14 +134,46 @@ fun HentaiverseNavHost(
             return@LaunchedEffect
         }
         onConsumeEnterEncounter()
-        if (inBattle) return@LaunchedEffect
-        mainViewModel.enterCachedEncounterFromNotification {
-            Toast.makeText(
-                context,
-                context.getString(R.string.encounter_enter_failed),
-                Toast.LENGTH_SHORT,
-            ).show()
+        if (inBattle || curRoute == Screen.Battle.route || curRoute == Screen.DebugBattleTest.route) {
+            return@LaunchedEffect
         }
+        showNotifEncounterPreBattle = true
+    }
+
+    if (showNotifEncounterPreBattle && !inBattle) {
+        PreBattleConfirmDialog(
+            title = stringResource(R.string.encounter_title),
+            details = stringResource(R.string.encounter_prebattle_details),
+            isEntering = notifEnteringEncounter,
+            checkState = notifPreBattleCheck,
+            onRequestLoad = { force -> mainViewModel.loadPreBattleCheck(force) },
+            onQuickRepair = { mainViewModel.quickRepairEquipped() },
+            onNavigateToRepair = {
+                showNotifEncounterPreBattle = false
+                navController.navigate(Screen.BazaarArmory.route) {
+                    popUpTo(Screen.CharacterStats.route) { inclusive = false }
+                    launchSingleTop = true
+                }
+            },
+            onNavigateToInventory = {
+                showNotifEncounterPreBattle = false
+                navController.navigate(Screen.CharacterInventory.route) {
+                    popUpTo(Screen.CharacterStats.route) { inclusive = false }
+                    launchSingleTop = true
+                }
+            },
+            onDismiss = { showNotifEncounterPreBattle = false },
+            onConfirm = {
+                showNotifEncounterPreBattle = false
+                mainViewModel.enterCachedEncounterFromNotification {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.encounter_enter_failed),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            },
+        )
     }
 
     // 外部装备分享链接唤醒：等待路由离开 Start 后直接跳转独立装备详情页
@@ -142,11 +187,15 @@ fun HentaiverseNavHost(
         onConsumeEquipDeepLink()
     }
 
+    val uiLayoutViewModel: SettingsUiLayoutViewModel = hiltViewModel()
+    val uiLayoutConfig by uiLayoutViewModel.config.collectAsStateWithLifecycle()
+
     val showBottomBar = !inBattle && (currentDestination?.hierarchy?.none { dest ->
         dest.route in HIDE_BOTTOM_BAR_ROUTES
     } ?: false)
     val currentRoute = currentDestination?.route
 
+    CompositionLocalProvider(LocalUiLayoutConfig provides uiLayoutConfig) {
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
@@ -157,8 +206,22 @@ fun HentaiverseNavHost(
                     onItemClick = { item ->
                         val targetRoute = when (item.screen) {
                             Screen.CharacterGraph -> Screen.CharacterStats.route
-                            Screen.BazaarGraph -> Screen.BazaarMonsterLab.route
-                            Screen.BattleGraph -> Screen.BattleArena.route
+                            Screen.BazaarGraph -> when (uiLayoutConfig.normalizedBazaarTabs().firstOrNull()) {
+                                UiLayoutConfig.BAZAAR_ITEM_SHOP -> Screen.BazaarItemShop.route
+                                UiLayoutConfig.BAZAAR_SHRINE -> Screen.BazaarShrine.route
+                                UiLayoutConfig.BAZAAR_MARKET -> Screen.BazaarMarket.route
+                                UiLayoutConfig.BAZAAR_ARMORY -> Screen.BazaarArmory.route
+                                UiLayoutConfig.BAZAAR_MAIL -> Screen.BazaarMoogleMail.route
+                                UiLayoutConfig.BAZAAR_LOTTERY -> Screen.BazaarWeaponLottery.route
+                                UiLayoutConfig.BAZAAR_EXCHANGE -> Screen.BazaarCurrencyExchange.route
+                                else -> Screen.BazaarMonsterLab.route
+                            }
+                            Screen.BattleGraph -> when (uiLayoutConfig.normalizedBattleTabs().firstOrNull()) {
+                                UiLayoutConfig.BATTLE_ROB -> Screen.BattleRingOfBlood.route
+                                UiLayoutConfig.BATTLE_GRINDFEST -> Screen.BattleGrindFest.route
+                                UiLayoutConfig.BATTLE_ITEM_WORLD -> Screen.BattleItemWorld.route
+                                else -> Screen.BattleArena.route
+                            }
                             Screen.SettingsGraph -> Screen.SettingsHome.route
                             else -> item.screen.route
                         }
@@ -314,6 +377,10 @@ fun HentaiverseNavHost(
                         HierarchicalBackHandler(navController, Screen.CharacterStats.route)
                         CharacterInventoryScreen(navController)
                     }
+                    composable(Screen.CharacterHathPerks.route) {
+                        HierarchicalBackHandler(navController, Screen.CharacterStats.route)
+                        CharacterHathPerksScreen(navController)
+                    }
                     composable(Screen.CharacterSettings.route) {
                         HierarchicalBackHandler(navController, Screen.CharacterStats.route)
                         CharacterSettingsScreen(navController)
@@ -354,6 +421,10 @@ fun HentaiverseNavHost(
                         HierarchicalBackHandler(navController, Screen.BazaarMonsterLab.route)
                         BazaarArmorLotteryScreen(navController)
                     }
+                    composable(Screen.BazaarCurrencyExchange.route) {
+                        HierarchicalBackHandler(navController, Screen.BazaarMonsterLab.route)
+                        CurrencyExchangeScreen(navController)
+                    }
                 }
 
                 // ── Tab 3: BATTLE ────────────────────────────────────────────
@@ -379,7 +450,12 @@ fun HentaiverseNavHost(
                 // ── Tab 4: SETTINGS ──────────────────────────────────────────
                 navigation(startDestination = Screen.SettingsHome.route, route = Screen.SettingsGraph.route) {
                     composable(Screen.SettingsHome.route) {
-                        HierarchicalBackHandler(navController, Screen.CharacterStats.route)
+                        val prevRoute = navController.previousBackStackEntry?.destination?.route
+                        if (prevRoute == Screen.Battle.route || prevRoute == Screen.DebugBattleTest.route) {
+                            BackHandler { navController.popBackStack() }
+                        } else {
+                            HierarchicalBackHandler(navController, Screen.CharacterStats.route)
+                        }
                         SettingsHomeScreen(navController)
                     }
                     composable(Screen.SettingsProxy.route) {
@@ -389,6 +465,10 @@ fun HentaiverseNavHost(
                     composable(Screen.SettingsAppearance.route) {
                         HierarchicalBackHandler(navController, Screen.SettingsHome.route)
                         SettingsHomeScreen(navController)
+                    }
+                    composable(Screen.SettingsUiLayout.route) {
+                        HierarchicalBackHandler(navController, Screen.SettingsHome.route)
+                        SettingsUiLayoutScreen(navController)
                     }
                     composable(Screen.SettingsLanguage.route) {
                         HierarchicalBackHandler(navController, Screen.SettingsHome.route)
@@ -411,6 +491,7 @@ fun HentaiverseNavHost(
                 }
             }
         }
+    }
     }
 }
 

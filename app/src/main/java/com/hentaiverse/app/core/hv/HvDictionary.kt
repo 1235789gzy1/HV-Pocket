@@ -56,6 +56,27 @@ object HvDictionary {
         return name
     }
 
+    private val embeddedItemRegex: Regex by lazy {
+        val alternation = ItemDictZh.items.keys
+            .filter { it.length >= 3 }
+            .sortedByDescending { it.length }
+            .joinToString("|") { Regex.escape(it) }
+        Regex("""(?<![A-Za-z])(?:$alternation)(?:s)?(?![A-Za-z])""", RegexOption.IGNORE_CASE)
+    }
+
+    /**
+     * 翻译任意英文句子中内嵌的 HV 物品名（如交易市场账户记录中的 `"Order 12345 (Health Draught)"`、
+     * `"Purchased 10x Soul Fragments for 5,000 Credits"` 等），支持复数 `s` 形态。
+     */
+    fun translateEmbeddedItems(text: String, language: String): String {
+        if (!isZh(language) || text.isBlank()) return text
+        return embeddedItemRegex.replace(text) { m ->
+            val raw = m.value
+            val translated = item(raw, language)
+            if (translated != raw) translated else raw
+        }
+    }
+
     /** Translate HV Snowflake Shrine reward message lines into Chinese. */
     fun shrineRewardMessage(raw: String, language: String): String {
         if (!isZh(language) || raw.isBlank()) return raw

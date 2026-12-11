@@ -11,6 +11,10 @@
     <string name="monsterlab_action_failed">怪物实验室操作失败。</string>
     <string name="monsterlab_http_error">请求失败（HTTP %1$d）。</string>
     <string name="monsterlab_popup_summary">%1$s：%2$d 只怪物共赠送了 %3$d 件礼物</string>
+    <string name="monsterlab_gift_popup_title">怪物送礼啦！</string>
+    <string name="monsterlab_gift_popup_subtitle">共 %1$d 只怪物赠送了 %2$d 件礼物</string>
+    <string name="monsterlab_gift_popup_est_value">估算总价值：约 %1$s Credits</string>
+    <string name="monsterlab_gift_popup_view_summary">查看汇总</string>
     <string name="monsterlab_feed_cost_counts">需要：%1$d 份怪物料理、%2$d 份怪物饲料</string>
     <string name="monsterlab_unlock_with_stock">解锁怪物槽（%1$d 混沌代币） · 库存：%2$d</string>
     <string name="monsterlab_empty_slot">空槽</string>

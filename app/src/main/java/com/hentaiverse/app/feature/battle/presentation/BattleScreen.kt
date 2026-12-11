@@ -1,9 +1,17 @@
-﻿package com.hentaiverse.app.feature.battle.presentation
+package com.hentaiverse.app.feature.battle.presentation
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -19,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,6 +39,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,9 +65,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -72,8 +86,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.data.preferences.AppPreferences
+import com.hentaiverse.app.core.data.preferences.BattleModuleSlot
 import com.hentaiverse.app.core.hv.HvDictionary
+import com.hentaiverse.app.feature.battle.data.BattleDamagePopup
 import com.hentaiverse.app.feature.battle.data.BattleEffect
+import com.hentaiverse.app.feature.battle.domain.GuiAlertSeverity
 import com.hentaiverse.app.feature.battle.data.BattleEnemy
 import com.hentaiverse.app.feature.battle.data.BattleItem
 import com.hentaiverse.app.feature.battle.data.BattleLogEntry
@@ -81,6 +99,7 @@ import com.hentaiverse.app.feature.battle.data.BattleLogStyler
 import com.hentaiverse.app.feature.battle.data.BattleLogTranslator
 import com.hentaiverse.app.feature.battle.data.BattleNameTranslator
 import com.hentaiverse.app.feature.battle.data.BattlePage
+import com.hentaiverse.app.feature.battle.data.BattleRound
 import com.hentaiverse.app.feature.battle.data.BattleVitals
 import com.hentaiverse.app.feature.battle.data.MagicSchool
 import com.hentaiverse.app.feature.battle.data.QuickSkill
@@ -105,23 +124,45 @@ private fun PlayerStatusBar(
     playerEffects: List<BattleEffect>,
     buffDisplay: String,
     sparkTriggered: Boolean,
+    missingSparkDanger: Boolean = false,
     actionsPerSecond: Float,
+    round: BattleRound?,
     isRefreshing: Boolean,
     isDebugTest: Boolean,
+    applyStatusBarPadding: Boolean = true,
+    onOpenSettings: () -> Unit,
     onRefresh: () -> Unit,
     onExitDebug: () -> Unit,
+    onEffectClick: (BattleEffect) -> Unit,
 ) {
     if (vitals == null) return
-    val statusBg = if (sparkTriggered) {
-        Color(0xFFC2185B).copy(alpha = 0.22f)
+    val dangerBlink = if (missingSparkDanger) {
+        val transition = rememberInfiniteTransition(label = "missing_spark_danger")
+        transition.animateFloat(
+            initialValue = 0.12f,
+            targetValue = 0.42f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 450, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "missing_spark_danger_alpha",
+        ).value
     } else {
-        MaterialTheme.colorScheme.surfaceVariant
+        0f
+    }
+    val statusBg = when {
+        missingSparkDanger -> Color(0xFFD32F2F).copy(alpha = dangerBlink)
+        sparkTriggered -> Color(0xFFC2185B).copy(alpha = 0.22f)
+        else -> MaterialTheme.colorScheme.surfaceVariant
     }
     Surface(
         color = statusBg,
+        border = if (missingSparkDanger) {
+            BorderStroke(2.dp, Color(0xFFFF1744).copy(alpha = (dangerBlink * 2.2f).coerceIn(0.35f, 1f)))
+        } else null,
         tonalElevation = 2.dp,
     ) {
-        Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
+        Column(modifier = Modifier.fillMaxWidth().then(if (applyStatusBarPadding) Modifier.statusBarsPadding() else Modifier)) {
             if (isDebugTest) {
                 Surface(color = MaterialTheme.colorScheme.tertiaryContainer) {
                     Row(
@@ -161,79 +202,187 @@ private fun PlayerStatusBar(
                     VitalRow(label = "MP", value = vitals.mp, percent = vitals.mpPercent, color = MP_COLOR)
                     VitalRow(label = "SP", value = vitals.sp, percent = vitals.spPercent, color = SP_COLOR)
                 }
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                     ) {
-                        Text(
-                            text = stringResource(R.string.battle_action_rate_value, actionsPerSecond),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (actionsPerSecond >= 3f) HP_COLOR else MP_COLOR,
-                        )
-                        Text(
-                            text = stringResource(R.string.battle_action_rate),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Column(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = if (round != null) "${round.current}/${round.total}" else "1/1",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = stringResource(R.string.battle_round_label),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.battle_action_rate_value, actionsPerSecond),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (actionsPerSecond >= 3f) HP_COLOR else MP_COLOR,
+                            )
+                            Text(
+                                text = stringResource(R.string.battle_action_rate),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
-                if (!isDebugTest) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     IconButton(
-                        onClick = onRefresh,
-                        enabled = !isRefreshing,
-                        modifier = Modifier.size(32.dp),
+                        onClick = onOpenSettings,
+                        modifier = Modifier.size(28.dp),
                     ) {
-                        if (isRefreshing) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = stringResource(R.string.common_refresh),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = stringResource(R.string.battle_settings_title),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+                    if (!isDebugTest) {
+                        IconButton(
+                            onClick = onRefresh,
+                            enabled = !isRefreshing,
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            if (isRefreshing) {
+                                CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = stringResource(R.string.common_refresh),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                            }
                         }
                     }
                 }
             }
             if (playerEffects.isNotEmpty()) {
-                PlayerEffectsBar(effects = playerEffects, display = buffDisplay)
+                PlayerEffectsBar(
+                    effects = playerEffects,
+                    display = buffDisplay,
+                    onEffectClick = onEffectClick,
+                )
             }
         }
     }
 }
 
-/** 玩家自身状态栏（#pane_effects）：横向可滚动，展示图标、名称与剩余回合数。 */
+/**
+ * 玩家自身状态栏（#pane_effects）：
+ * - 第一行：常规技能/法术/常驻 Buff；
+ * - 第二行：专门展示药水/魔药/恢复剂效果（🧪 药水）；
+ * - 所有图标均叠加 Monsterbation 风格的回合倒计时（含 ∞ 常驻与 ×N 层数，≤2 回合橙红预警）。
+ */
 @Composable
 private fun PlayerEffectsBar(
     effects: List<BattleEffect>,
     display: String,
+    onEffectClick: (BattleEffect) -> Unit,
+) {
+    val (potionEffects, regularEffects) = remember(effects) {
+        val (potions, regular) = effects.partition { it.isPotionEffect }
+        // 引导（Channeling）置顶到 Buff 栏最前面
+        potions to regular.sortedByDescending { it.isChanneling }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (regularEffects.isNotEmpty()) {
+            PlayerEffectsRow(effects = regularEffects, display = display, rowPrefixTag = null, onEffectClick = onEffectClick)
+        }
+        if (potionEffects.isNotEmpty()) {
+            PlayerEffectsRow(
+                effects = potionEffects,
+                display = display,
+                rowPrefixTag = "🧪 ${stringResource(R.string.battle_buff_potions_tag)}",
+                onEffectClick = onEffectClick,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerEffectsRow(
+    effects: List<BattleEffect>,
+    display: String,
+    rowPrefixTag: String?,
+    onEffectClick: (BattleEffect) -> Unit,
 ) {
     val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+            .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (rowPrefixTag != null) {
+            Surface(
+                shape = RoundedCornerShape(5.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f),
+            ) {
+                Text(
+                    text = rowPrefixTag,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                )
+            }
+        }
         effects.forEach { effect ->
             val name = remember(effect.name, language) {
                 BattleLogTranslator.displayEffectName(effect.name, language)
             }
-            val isChanneling = effect.iconUrl.contains("channeling", ignoreCase = true) ||
-                effect.name.equals("Channeling", ignoreCase = true)
+            val isChanneling = effect.isChanneling
             val isFallenShield = effect.iconUrl.contains("fallenshield", ignoreCase = true)
-            val isExpiring = !isChanneling && effect.durationTurns != null && effect.durationTurns in 1..2
+            val isExpiring = !isChanneling && effect.durationTurns != null && effect.durationTurns in 0..3
+            val expiringAlpha = if (isExpiring) {
+                val blinkTransition = rememberInfiniteTransition(label = "player_effect_blink")
+                blinkTransition.animateFloat(
+                    initialValue = 1f,
+                    targetValue = 0.28f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 420, easing = LinearEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                    label = "player_effect_blink_alpha",
+                ).value
+            } else {
+                1f
+            }
             val bgColor = when {
                 isFallenShield -> Color(0xFFD81B60).copy(alpha = 0.22f)
-                isChanneling -> Color(0xFF00ACC1).copy(alpha = 0.22f)
+                isChanneling -> Color(0xFF7B1FA2).copy(alpha = 0.20f)
                 isExpiring -> Color(0xFFE65100).copy(alpha = 0.20f)
                 else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
             }
@@ -244,34 +393,77 @@ private fun PlayerEffectsBar(
                 else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
             }
             val durSuffix = buildString {
-                effect.durationTurns?.let { append("${it}T") }
+                when {
+                    effect.durationTurns != null -> append("${effect.durationTurns}T")
+                    effect.isAutocast -> append("∞")
+                }
                 if (effect.stacks != null && effect.stacks > 1) {
                     if (isNotEmpty()) append(" ")
                     append("×${effect.stacks}")
                 }
             }
+            val rainbowModifier = if (isChanneling) {
+                val infiniteTransition = rememberInfiniteTransition(label = "channeling_rainbow")
+                val phase by infiniteTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 240f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 1600, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                    label = "channeling_rainbow_phase",
+                )
+                val rainbowBrush = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFFFF5252),
+                        Color(0xFFFFAB40),
+                        Color(0xFFFFFF00),
+                        Color(0xFF69F0AE),
+                        Color(0xFF40C4FF),
+                        Color(0xFFE040FB),
+                        Color(0xFFFF5252),
+                    ),
+                    start = Offset(phase - 240f, 0f),
+                    end = Offset(phase, 60f),
+                )
+                Modifier.border(width = 2.dp, brush = rainbowBrush, shape = RoundedCornerShape(7.dp))
+            } else {
+                Modifier
+            }
             Surface(
-                shape = RoundedCornerShape(6.dp),
+                shape = RoundedCornerShape(if (isChanneling) 7.dp else 6.dp),
                 color = bgColor,
-                border = BorderStroke(1.dp, borderColor),
+                border = if (isChanneling) null else BorderStroke(if (isExpiring) 1.5.dp else 1.dp, borderColor),
+                modifier = Modifier
+                    .alpha(expiringAlpha)
+                    .then(rainbowModifier)
+                    .clickable { onEffectClick(effect) },
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                    modifier = Modifier.padding(horizontal = if (isChanneling) 6.dp else 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     if (display != "text") {
-                        EffectIcon(effect.iconUrl, name)
+                        EffectIconWithTimer(
+                            iconUrl = effect.iconUrl,
+                            name = name,
+                            durationTurns = effect.durationTurns,
+                            stacks = effect.stacks,
+                            isAutocast = effect.isAutocast,
+                            isExpiring = isExpiring,
+                        )
                     }
-                    if (display == "text" || display == "both") {
+                    if (isChanneling || display == "text" || display == "both") {
                         Text(
-                            text = name,
+                            text = if (isChanneling) "✨ $name" else name,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = if (isChanneling) FontWeight.ExtraBold else FontWeight.Normal,
+                            color = if (isChanneling) Color(0xFFFFD54F) else MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                         )
                     }
-                    if (durSuffix.isNotBlank()) {
+                    if (display == "text" && durSuffix.isNotBlank()) {
                         Text(
                             text = durSuffix,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
@@ -286,6 +478,76 @@ private fun PlayerEffectsBar(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+/** 带倒计时数字（与 ∞ 常驻 / ×N 层数）角标的 Buff 图标，风格对齐 Monsterbation。 */
+@Composable
+private fun EffectIconWithTimer(
+    iconUrl: String,
+    name: String,
+    durationTurns: Int?,
+    stacks: Int?,
+    isAutocast: Boolean,
+    isExpiring: Boolean,
+) {
+    Box(modifier = Modifier.size(26.dp)) {
+        if (iconUrl.isNotBlank()) {
+            AsyncImage(
+                model = fullIconUrl(iconUrl),
+                contentDescription = name,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.tertiaryContainer, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(name.take(1), fontSize = 10.sp, color = MaterialTheme.colorScheme.onTertiaryContainer)
+            }
+        }
+        val badgeText = when {
+            durationTurns != null -> durationTurns.toString()
+            isAutocast -> "∞"
+            else -> null
+        }
+        if (badgeText != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .background(
+                        if (isExpiring) Color(0xFFD84315).copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.78f),
+                        RoundedCornerShape(3.dp),
+                    )
+                    .padding(horizontal = 2.dp),
+            ) {
+                Text(
+                    text = badgeText,
+                    color = Color.White,
+                    fontSize = 8.sp,
+                    lineHeight = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+            }
+        }
+        if (stacks != null && stacks > 1) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .background(Color(0xFF1565C0).copy(alpha = 0.88f), RoundedCornerShape(3.dp))
+                    .padding(horizontal = 2.dp),
+            ) {
+                Text(
+                    text = "×$stacks",
+                    color = Color.White,
+                    fontSize = 7.sp,
+                    lineHeight = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
     }
@@ -421,9 +683,24 @@ fun BattleScreen(
 
     var selectedSkill by remember { mutableStateOf<QuickSkill?>(null) }
     var selectedAction by remember { mutableStateOf<String?>(null) }
+    var selectedTargetIndex by remember { mutableStateOf<Int?>(null) }
     var showSkillPanel by remember { mutableStateOf(false) }
     var showItemPanel by remember { mutableStateOf(false) }
+    var inspectedEffect by remember { mutableStateOf<BattleEffect?>(null) }
     val logHeightFraction by viewModel.battleLogHeightFraction.collectAsStateWithLifecycle()
+    val battleRules by viewModel.battleRules.collectAsStateWithLifecycle()
+    val battleMacros by viewModel.battleMacros.collectAsStateWithLifecycle()
+    val equippedWeapon by viewModel.equippedWeapon.collectAsStateWithLifecycle()
+    val carriedBattleItems by viewModel.carriedBattleItems.collectAsStateWithLifecycle()
+    val skillCatalog by viewModel.skillCatalog.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    LaunchedEffect(uiState.ruleToast) {
+        val msg = uiState.ruleToast ?: return@LaunchedEffect
+        val text = msg.ifBlank { context.getString(R.string.battle_rule_no_match) }
+        Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+        viewModel.dismissRuleToast()
+    }
 
     BackHandler(enabled = !isDebugTest) { /* 真实战斗中不可退出 */ }
 
@@ -448,21 +725,7 @@ fun BattleScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
-        Scaffold(
-            topBar = {
-                PlayerStatusBar(
-                    vitals = uiState.page?.vitals,
-                    playerEffects = uiState.page?.playerEffects.orEmpty(),
-                    buffDisplay = buffDisplay,
-                    sparkTriggered = uiState.page?.sparkTriggered == true,
-                    actionsPerSecond = uiState.actionsPerSecond,
-                    isRefreshing = uiState.isLoading,
-                    isDebugTest = isDebugTest,
-                    onRefresh = { viewModel.fetchBattle() },
-                    onExitDebug = { navController.popBackStack() },
-                )
-            },
-        ) { innerPadding ->
+        Scaffold { innerPadding ->
             val page = uiState.page
             when {
                 uiState.isLoading && page == null -> {
@@ -481,19 +744,29 @@ fun BattleScreen(
                 }
 
                 else -> {
+                    val activeTargetIdx = selectedTargetIndex
+                        ?.takeIf { idx -> page.enemies.any { it.targetIndex == idx } }
                     BattleLayout(
                         page = page,
+                        prefs = prefs,
                         log = uiState.log,
                         logHeightFraction = logHeightFraction,
                         onLogHeightFractionChange = { viewModel.setBattleLogHeightFraction(it) },
                         buffDisplay = buffDisplay,
+                        actionsPerSecond = uiState.actionsPerSecond,
+                        round = uiState.round,
+                        isRefreshing = uiState.isLoading || uiState.isSubmitting,
+                        isDebugTest = isDebugTest,
                         selectedAction = selectedAction,
                         selectedSkill = selectedSkill,
-                        modifier = Modifier.padding(innerPadding),
+                        selectedTargetIndex = activeTargetIdx,
+                        hitPopups = uiState.latestHitPopups,
+                        pauseHoldSignal = uiState.pauseHoldSignal,
+                        modifier = Modifier.fillMaxSize().padding(bottom = innerPadding.calculateBottomPadding()),
                         onEnemyClick = { enemy ->
                             val skill = selectedSkill
                             when {
-                                skill != null -> {
+                                skill != null && !skill.isFriendly -> {
                                     if (page.quickSkills.none { it.skillId == skill.skillId && !it.isAvailable }) {
                                         viewModel.castSkill(skill, enemy)
                                     }
@@ -503,8 +776,24 @@ fun BattleScreen(
                                     viewModel.attack(enemy)
                                     selectedAction = null
                                 }
+                                else -> {
+                                    // 对自身生效的增益/治疗技能不作用于怪物：点击怪物时取消该技能选中并按常规点击怪物处理
+                                    if (skill != null && skill.isFriendly) {
+                                        selectedSkill = null
+                                    }
+                                    // 单纯点击怪物：立即触发条件判断规则（无命中规则时默认普通攻击/法杖敲击），不常驻选中框以免与精英框混淆
+                                    selectedTargetIndex = null
+                                    viewModel.executeRuleStep(enemy.targetIndex, fallbackBasicAttack = true)
+                                }
                             }
                         },
+                        onOpenSettings = { navController.navigate(Screen.SettingsHome.route) },
+                        onRefresh = { viewModel.fetchBattle() },
+                        onExitDebug = { navController.popBackStack() },
+                        onEffectClick = { eff -> inspectedEffect = eff },
+                        onUseGem = { gem -> viewModel.useItem(gem) },
+                        macros = battleMacros.filter { it.enabled },
+                        onRunMacro = { macro -> viewModel.executeCustomMacro(macro) },
                         onSkillSelect = { skill ->
                             if (selectedSkill?.skillId == skill.skillId && skill.isFriendly) {
                                 viewModel.castSkill(skill, null)
@@ -565,6 +854,65 @@ fun BattleScreen(
                     viewModel.useItem(item)
                     showItemPanel = false
                 },
+            )
+        }
+
+        uiState.ruleAlert?.let { alert ->
+            AlertDialog(
+                onDismissRequest = { viewModel.dismissRuleAlert() },
+                containerColor = if (alert.severity == GuiAlertSeverity.CRITICAL) {
+                    MaterialTheme.colorScheme.errorContainer
+                } else {
+                    MaterialTheme.colorScheme.surface
+                },
+                title = {
+                    Text(
+                        text = alert.title,
+                        fontWeight = FontWeight.Bold,
+                        color = if (alert.severity == GuiAlertSeverity.CRITICAL) {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    )
+                },
+                text = { Text(alert.message) },
+                confirmButton = {
+                    Button(onClick = { viewModel.dismissRuleAlert() }) {
+                        Text(stringResource(R.string.eqa_confirm))
+                    }
+                },
+            )
+        }
+
+        // 当玩家状态栏被隐藏时，在右上角保留一个精巧的悬浮设置入口，确保随时可以重新开启
+        if (!prefs.battleShowStatusBar) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                tonalElevation = 4.dp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 6.dp, end = 8.dp),
+            ) {
+                IconButton(
+                    onClick = { navController.navigate(Screen.SettingsHome.route) },
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = stringResource(R.string.battle_settings_title),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+
+        inspectedEffect?.let { eff ->
+            BattleEffectDetailDialog(
+                effect = eff,
+                onDismiss = { inspectedEffect = null },
             )
         }
 
@@ -654,9 +1002,9 @@ fun BattleScreen(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalArrangement = Arrangement.spacedBy(2.dp),
                                         ) {
-                                            Text(
-                                                text = stringResource(R.string.battle_spark_use_item, itemDisplayName) + cdSuffix,
-                                                fontWeight = FontWeight.Bold,
+                                            com.hentaiverse.app.core.ui.components.HvItemLabel(
+                                                healItem.name,
+                                                stringResource(R.string.battle_spark_use_item, itemDisplayName) + cdSuffix,
                                                 style = MaterialTheme.typography.labelLarge,
                                             )
                                             if (itemDesc != null) {
@@ -728,55 +1076,306 @@ fun BattleScreen(
 @Composable
 private fun BattleLayout(
     page: BattlePage,
+    prefs: AppPreferences,
     log: List<BattleLogEntry>,
     logHeightFraction: Float,
     onLogHeightFractionChange: (Float) -> Unit,
     buffDisplay: String,
+    actionsPerSecond: Float,
+    round: BattleRound?,
+    isRefreshing: Boolean,
+    isDebugTest: Boolean,
     selectedAction: String?,
     selectedSkill: QuickSkill?,
+    selectedTargetIndex: Int?,
+    hitPopups: List<BattleDamagePopup>,
+    pauseHoldSignal: Long = 0L,
     onEnemyClick: (BattleEnemy) -> Unit,
+    onOpenSettings: () -> Unit,
+    onRefresh: () -> Unit,
+    onExitDebug: () -> Unit,
+    onEffectClick: (BattleEffect) -> Unit,
+    onUseGem: (BattleItem) -> Unit,
+    macros: List<com.hentaiverse.app.feature.battle.domain.BattleMacro>,
+    onRunMacro: (com.hentaiverse.app.feature.battle.domain.BattleMacro) -> Unit,
     onSkillSelect: (QuickSkill) -> Unit,
     onCastFriendlySelf: () -> Unit,
     onAction: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val aiming = selectedSkill != null || selectedAction == "attack"
-
-    Column(modifier.fillMaxSize()) {
-        BattleLogHost(
-            log = log,
-            heightFraction = logHeightFraction,
-            onHeightFractionChange = onLogHeightFractionChange,
-            layoutStyle = BattleLogLayoutStyle.BOTTOM_DRAWER,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-        ) { bottomOverlayPadding ->
-            EnemiesSection(
-                page = page,
-                buffDisplay = buffDisplay,
-                aiming = aiming,
-                showFriendlySelfAction = selectedSkill?.isFriendly == true,
-                onCastFriendlySelf = onCastFriendlySelf,
-                onEnemyClick = onEnemyClick,
-                modifier = Modifier.fillMaxSize().padding(bottom = bottomOverlayPadding),
-            )
+    // 友好/增益技能（如细胞活化、守护、加速、生命火花等）是对自身施放，不高亮怪物，点两次技能图标即可释放
+    val aiming = (selectedSkill != null && !selectedSkill.isFriendly) || selectedAction == "attack"
+    val canCastSpark = remember(page.quickSkills, page.spells) {
+        page.quickSkills.any {
+            (it.skillId == 422 || it.name.equals("Spark of Life", ignoreCase = true)) && it.isAvailable
+        } || page.spells.any {
+            (it.skillId == 422 || it.name.equals("Spark of Life", ignoreCase = true)) && it.isAvailable
         }
-
-        HorizontalDivider()
-
-        QuickSkillBar(
-            skills = page.quickSkills,
-            selectedSkillId = selectedSkill?.skillId,
-            onSkillSelect = onSkillSelect,
-        )
-
-        ActionBar(
-            selectedAction = selectedAction,
-            isSkillSelected = selectedSkill != null,
-            spiritStanceActive = page.vitals.spiritStanceActive,
-            overchargeReady = page.vitals.overchargePercent >= 100,
-            onAction = onAction,
-        )
     }
+    val hasSparkActive = remember(page.playerEffects) {
+        page.playerEffects.any {
+            it.name.equals("Spark of Life", ignoreCase = true) ||
+                it.iconUrl.contains("sparklife", ignoreCase = true)
+        }
+    }
+    val missingSparkDanger = canCastSpark && !hasSparkActive
+    val visibleSlots = remember(prefs) {
+        prefs.battleLayoutOrder.filter { slot ->
+            when (slot) {
+                BattleModuleSlot.STATUS_BAR -> prefs.battleShowStatusBar
+                BattleModuleSlot.ENEMY_LIST -> prefs.battleShowEnemyList
+                BattleModuleSlot.CUSTOM_BAR -> prefs.battleShowCustomBar
+                BattleModuleSlot.QUICK_BAR -> prefs.battleShowQuickBar
+                BattleModuleSlot.ACTION_BAR -> prefs.battleShowActionBar
+            }
+        }
+    }
+    val activeGem = remember(page.items) {
+        page.items.firstOrNull { it.isBattleGem && it.isAvailable }
+    }
+
+    Column(modifier) {
+        visibleSlots.forEachIndexed { idx, slot ->
+            val isFirst = idx == 0
+            when (slot) {
+                BattleModuleSlot.STATUS_BAR -> {
+                    PlayerStatusBar(
+                        vitals = page.vitals,
+                        playerEffects = page.playerEffects,
+                        buffDisplay = buffDisplay,
+                        sparkTriggered = page.sparkTriggered,
+                        missingSparkDanger = missingSparkDanger,
+                        actionsPerSecond = actionsPerSecond,
+                        round = round,
+                        isRefreshing = isRefreshing,
+                        isDebugTest = isDebugTest,
+                        applyStatusBarPadding = isFirst,
+                        onOpenSettings = onOpenSettings,
+                        onRefresh = onRefresh,
+                        onExitDebug = onExitDebug,
+                        onEffectClick = onEffectClick,
+                    )
+                }
+
+                BattleModuleSlot.ENEMY_LIST -> {
+                    val slotModifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .then(if (isFirst) Modifier.statusBarsPadding() else Modifier)
+                    if (prefs.battleShowLogDrawer) {
+                        BattleLogHost(
+                            log = log,
+                            heightFraction = logHeightFraction,
+                            onHeightFractionChange = onLogHeightFractionChange,
+                            layoutStyle = BattleLogLayoutStyle.BOTTOM_DRAWER,
+                            modifier = slotModifier,
+                        ) { bottomOverlayPadding ->
+                            BattleEnemyListHost(
+                                page = page,
+                                buffDisplay = buffDisplay,
+                                aiming = aiming,
+                                selectedTargetIndex = selectedTargetIndex,
+                                hitPopups = hitPopups,
+                                showHitEffects = prefs.battleShowHitEffects,
+                                isActionBusy = isRefreshing,
+                                pauseHoldSignal = pauseHoldSignal,
+                                showFriendlySelfAction = selectedSkill?.isFriendly == true,
+                                onCastFriendlySelf = onCastFriendlySelf,
+                                onEnemyClick = onEnemyClick,
+                                onEffectClick = onEffectClick,
+                                layoutStyle = EnemyListLayoutStyle.COMPACT_CARDS,
+                                modifier = Modifier.fillMaxSize().padding(bottom = bottomOverlayPadding),
+                            )
+                        }
+                    } else {
+                        BattleEnemyListHost(
+                            page = page,
+                            buffDisplay = buffDisplay,
+                            aiming = aiming,
+                            selectedTargetIndex = selectedTargetIndex,
+                            hitPopups = hitPopups,
+                            showHitEffects = prefs.battleShowHitEffects,
+                            isActionBusy = isRefreshing,
+                            pauseHoldSignal = pauseHoldSignal,
+                            showFriendlySelfAction = selectedSkill?.isFriendly == true,
+                            onCastFriendlySelf = onCastFriendlySelf,
+                            onEnemyClick = onEnemyClick,
+                            onEffectClick = onEffectClick,
+                            layoutStyle = EnemyListLayoutStyle.COMPACT_CARDS,
+                            modifier = slotModifier,
+                        )
+                    }
+                }
+
+                BattleModuleSlot.CUSTOM_BAR -> {
+                    Column(modifier = if (isFirst) Modifier.statusBarsPadding() else Modifier) {
+                        HorizontalDivider()
+                        CustomShortcutBar(
+                            macros = macros,
+                            onRunMacro = onRunMacro,
+                        )
+                    }
+                }
+
+                BattleModuleSlot.QUICK_BAR -> {
+                    Column(modifier = if (isFirst) Modifier.statusBarsPadding() else Modifier) {
+                        HorizontalDivider()
+                        if (activeGem != null) {
+                            BattleGemBanner(
+                                gem = activeGem,
+                                onUse = { onUseGem(activeGem) },
+                            )
+                        }
+                        QuickSkillBar(
+                            skills = page.quickSkills,
+                            selectedSkillId = selectedSkill?.skillId,
+                            onSkillSelect = onSkillSelect,
+                        )
+                    }
+                }
+
+                BattleModuleSlot.ACTION_BAR -> {
+                    Column(modifier = if (isFirst) Modifier.statusBarsPadding() else Modifier) {
+                        if (!prefs.battleShowQuickBar && activeGem != null) {
+                            BattleGemBanner(
+                                gem = activeGem,
+                                onUse = { onUseGem(activeGem) },
+                            )
+                        }
+                        ActionBar(
+                            selectedAction = selectedAction,
+                            isSkillSelected = selectedSkill != null,
+                            spiritStanceActive = page.vitals.spiritStanceActive,
+                            overchargeReady = page.vitals.overchargePercent >= 100,
+                            onAction = onAction,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 自定义快捷宏栏（默认关闭）：展示用户启用的自身快捷宏按钮（≤3 个均分宽度，>3 个横向滚动）。 */
+@Composable
+private fun CustomShortcutBar(
+    macros: List<com.hentaiverse.app.feature.battle.domain.BattleMacro>,
+    onRunMacro: (com.hentaiverse.app.feature.battle.domain.BattleMacro) -> Unit,
+) {
+    if (macros.isEmpty()) return
+    val useScroll = macros.size > 3
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (useScroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        macros.forEach { macro ->
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .then(if (useScroll) Modifier.width(104.dp) else Modifier.weight(1f))
+                    .height(30.dp)
+                    .clickable { onRunMacro(macro) },
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
+                    Text(
+                        text = macro.name,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 点击任意玩家 Buff 或怪物 Debuff 弹出的效果详情弹窗。 */
+@Composable
+private fun BattleEffectDetailDialog(
+    effect: BattleEffect,
+    onDismiss: () -> Unit,
+) {
+    val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
+    val displayName = remember(effect.name, language) {
+        BattleLogTranslator.displayEffectName(effect.name, language)
+    }
+    val displayDesc = remember(effect.name, effect.description, language) {
+        BattleLogTranslator.displayEffectDescription(effect.name, effect.description, language)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                EffectIconWithTimer(
+                    iconUrl = effect.iconUrl,
+                    name = displayName,
+                    durationTurns = effect.durationTurns,
+                    stacks = effect.stacks,
+                    isAutocast = effect.isAutocast,
+                    isExpiring = effect.durationTurns != null && effect.durationTurns <= 3,
+                )
+                Column {
+                    Text(displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    if (displayName != effect.name) {
+                        Text(
+                            effect.name,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val timeLine = when {
+                    effect.durationTurns != null -> stringResource(R.string.battle_effect_duration_turns, effect.durationTurns)
+                    effect.isAutocast -> stringResource(R.string.battle_effect_autocast)
+                    else -> null
+                }
+                if (timeLine != null) {
+                    Text(
+                        text = timeLine,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (effect.stacks != null && effect.stacks > 1) {
+                    Text(
+                        text = stringResource(R.string.battle_effect_stacks, effect.stacks),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                }
+                Text(
+                    text = displayDesc.ifBlank { stringResource(R.string.battle_effect_no_desc) },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (language == "zh" && effect.description.isNotBlank() && displayDesc != effect.description) {
+                    Text(
+                        text = effect.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.eqa_close)) }
+        },
+    )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -931,8 +1530,15 @@ private fun EnemyCard(
             EnemyBar(enemy.mpPercent, MP_COLOR)
             EnemyBar(enemy.spPercent, SP_COLOR)
 
-            if (enemy.effects.isNotEmpty()) {
-                EnemyEffects(enemy.effects, buffDisplay)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(28.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (enemy.effects.isNotEmpty()) {
+                    EnemyEffects(enemy.effects, buffDisplay)
+                }
             }
         }
     }
@@ -943,14 +1549,15 @@ private fun parseEliteColor(hex: String?): Color? {
     return runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrNull()
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EnemyEffects(effects: List<BattleEffect>, display: String) {
     val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         effects.forEach { effect ->
             val name = remember(effect.name, language) {
@@ -1017,6 +1624,85 @@ private fun EnemyBar(value: Int, color: Color) {
 // ─────────────────────────────────────────────────────────────────────────────
 // 战斗日志（可隐藏 / 精简 / 展开 + 彩色动作 Emoji）
 // ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * 战斗中随机拾取的宝石/特殊消耗品气泡（#ikey_p），位于快捷栏上方，直观展示名称与效果，点击即用。
+ */
+@Composable
+private fun BattleGemBanner(
+    gem: BattleItem,
+    onUse: () -> Unit,
+) {
+    val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
+    val displayName = remember(gem.name, language) {
+        BattleNameTranslator.displayItem(gem.name, language)
+    }
+    val lower = gem.name.lowercase()
+    val isMystic = lower.contains("mystic")
+    val accent = when {
+        isMystic -> Color(0xFFAB47BC)
+        lower.contains("health") -> Color(0xFF43A047)
+        lower.contains("mana") -> Color(0xFF1E88E5)
+        lower.contains("spirit") -> Color(0xFFE53935)
+        else -> MaterialTheme.colorScheme.tertiary
+    }
+    val effectDesc = when {
+        isMystic -> stringResource(R.string.battle_gem_mystic_desc)
+        lower.contains("health") -> stringResource(R.string.battle_gem_health_desc)
+        lower.contains("mana") -> stringResource(R.string.battle_gem_mana_desc)
+        lower.contains("spirit") -> stringResource(R.string.battle_gem_spirit_desc)
+        else -> HvDictionary.itemDescription(gem.name, language).orEmpty()
+    }
+
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = accent.copy(alpha = 0.16f),
+        border = BorderStroke(1.5.dp, accent),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .clickable(onClick = onUse),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(text = if (isMystic) "✨💎" else "💎", fontSize = 15.sp)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = displayName,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (effectDesc.isNotBlank()) {
+                    Text(
+                        text = effectDesc,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = accent,
+            ) {
+                Text(
+                    text = stringResource(R.string.battle_gem_tap_use),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        }
+    }
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 快捷技能（最多 16 槽：紧凑两行等宽网格，适合快节奏单指点按）
@@ -1242,7 +1928,7 @@ private fun SkillbookPanel(
 ) {
     val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(
                 Modifier.fillMaxWidth().padding(12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1324,7 +2010,7 @@ private fun ItemPanel(
 ) {
     val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(
                 Modifier.fillMaxWidth().padding(12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1359,23 +2045,14 @@ private fun ItemPanel(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(6.dp))
-                                        .alpha(if (enabled) 1f else 0.45f),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(label.take(1), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                                }
                                 Column(
-                                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                                    modifier = Modifier.weight(1f).padding(end = 10.dp),
                                     verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
-                                    Text(
-                                        label,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    com.hentaiverse.app.core.ui.components.HvItemLabel(
+                                        item.name, label,
+                                        modifier = Modifier.alpha(if (enabled) 1f else 0.45f),
+                                        iconSize = 32.dp,
                                     )
                                     if (desc != null) {
                                         Text(

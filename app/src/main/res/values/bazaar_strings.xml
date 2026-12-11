@@ -11,6 +11,10 @@
     <string name="monsterlab_action_failed">The Monster Lab action failed.</string>
     <string name="monsterlab_http_error">Request failed (HTTP %1$d).</string>
     <string name="monsterlab_popup_summary">%1$s: Gifts from monsters: %3$d (%2$d contributing)</string>
+    <string name="monsterlab_gift_popup_title">Monster Gifts Received!</string>
+    <string name="monsterlab_gift_popup_subtitle">%1$d monster(s) brought %2$d gift(s)</string>
+    <string name="monsterlab_gift_popup_est_value">Est. Total Value: ~%1$s Credits</string>
+    <string name="monsterlab_gift_popup_view_summary">View Summary</string>
     <string name="monsterlab_feed_cost_counts">Requires: %1$dx Monster Cuisine, %2$dx Monster Chow</string>
     <string name="monsterlab_unlock_with_stock">Unlock Monster Slot (%1$d Chaos Tokens) · Stock: %2$d</string>
     <string name="monsterlab_empty_slot">Empty Slot</string>

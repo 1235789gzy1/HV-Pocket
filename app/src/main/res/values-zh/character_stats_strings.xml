@@ -4,9 +4,9 @@
     <string name="proficiency_staff">法杖</string>
     <string name="proficiency_elemental">元素</string>
     <string name="stat_holy">神圣</string>
-    <string name="proficiency_forbidden">禁忌</string>
-    <string name="proficiency_deprecating">衰减</string>
-    <string name="proficiency_supportive">辅助</string>
+    <string name="proficiency_forbidden">暗</string>
+    <string name="proficiency_deprecating">减益</string>
+    <string name="proficiency_supportive">增益</string>
     <string name="stat_crushing_damage">碾压伤害</string>
     <string name="stat_accuracy">命中</string>
     <string name="stat_crit_multiplier">暴击倍率</string>
@@ -37,7 +37,7 @@
     <string name="stat_slashing">斩击</string>
     <string name="stat_piercing">穿刺</string>
     <string name="currency_balance_title">账户余额</string>
-    <string name="currency_credits">信用点</string>
+    <string name="currency_credits">Credits</string>
     <string name="currency_hath">Hath</string>
     <string name="currency_gp">GP</string>
     <string name="currency_kgp">kGP</string>

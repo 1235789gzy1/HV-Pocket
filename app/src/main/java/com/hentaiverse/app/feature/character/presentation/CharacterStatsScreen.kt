@@ -34,6 +34,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowDropUp
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -42,6 +44,8 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -64,6 +68,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.hentaiverse.app.feature.battle.presentation.PreBattleConfirmDialog
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -92,6 +97,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.data.preferences.LocalUiLayoutConfig
+import com.hentaiverse.app.core.data.preferences.UiLayoutConfig
 import com.hentaiverse.app.core.hv.HvDictionary
 import com.hentaiverse.app.core.hv.i18n.LotteryDictZh
 import com.hentaiverse.app.core.hv.i18n.SettingsDictZh
@@ -151,21 +158,16 @@ fun CharacterStatsScreen(
         }
     }
 
-    val tabStats = stringResource(R.string.character_tab_stats)
-    val tabEquip = stringResource(R.string.character_tab_equipment)
-    val tabAbilities = stringResource(R.string.character_tab_abilities)
-    val tabTraining = stringResource(R.string.character_tab_training)
-    val tabInventory = stringResource(R.string.character_tab_inventory)
-    val tabSettings = stringResource(R.string.character_tab_settings)
-    val subTabs = remember(tabStats, tabEquip, tabAbilities, tabTraining, tabInventory, tabSettings) {
-        listOf(tabStats, tabEquip, tabAbilities, tabTraining, tabInventory, tabSettings)
+    val uiLayout = LocalUiLayoutConfig.current
+    val visibleHomeModules = remember(uiLayout.homeModuleOrder, uiLayout.hiddenHomeModules) {
+        uiLayout.normalizedHomeModules().filterNot { it in uiLayout.hiddenHomeModules }
     }
 
     val isPlaceholder = uiState.page == null
     val page = uiState.page ?: CharacterOverviewPage.PLACEHOLDER
     val pendingDeltas = uiState.pendingDeltas
     val hasPendingChanges = remember(pendingDeltas) { pendingDeltas.values.any { it != 0 } }
-    var expandedGroups by remember { mutableStateOf(setOf("vitals", "mainhand", "Vitals", "Mainhand Attack")) }
+    val expandedGroups = uiLayout.expandedStatGroups
 
     val onRefreshAll = remember(viewModel) { { viewModel.refreshAll() } }
     val onRefreshCurrencies = remember(viewModel) { { viewModel.fetchCurrencies() } }
@@ -175,11 +177,7 @@ fun CharacterStatsScreen(
     val onSetAttrTarget = remember(viewModel) { { key: String, target: Int -> viewModel.setAttributeTarget(key, target) } }
     val onApplyAttrs = remember(viewModel) { { viewModel.applyAttributes() } }
     val onResetAttrs = remember(viewModel) { { viewModel.resetAttributes() } }
-    val onToggleGroup = remember {
-        { group: String ->
-            expandedGroups = if (group in expandedGroups) expandedGroups - group else expandedGroups + group
-        }
-    }
+    val onToggleGroup = remember(viewModel) { { group: String -> viewModel.toggleStatGroup(group) } }
 
     encounterFeedback?.let { messageRes ->
         AlertDialog(
@@ -267,8 +265,9 @@ fun CharacterStatsScreen(
                             )
                             if (page.difficultyName.isNotBlank()) {
                                 val diffLabel = SettingsDictZh.challengeShortName(page.difficultyName, language)
+                                val diffMult = SettingsDictZh.challengeMultiplier(page.difficultyName)
                                 StatusChip(
-                                    label = "⚔️ $diffLabel",
+                                    label = if (diffMult.isNotBlank()) "⚔️ $diffLabel $diffMult" else "⚔️ $diffLabel",
                                     containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                                     contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                                     onClick = { viewModel.openDifficultyDialog() },
@@ -293,6 +292,28 @@ fun CharacterStatsScreen(
                     }
                 },
                 actions = {
+                    if (page.hasUnreadMail) {
+                        IconButton(
+                            onClick = {
+                                navController.navigate(Screen.BazaarMoogleMail.route) {
+                                    popUpTo(Screen.CharacterStats.route) { inclusive = false }
+                                    launchSingleTop = true
+                                }
+                            },
+                        ) {
+                            BadgedBox(
+                                badge = {
+                                    Badge(containerColor = MaterialTheme.colorScheme.error)
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Email,
+                                    contentDescription = SettingsDictZh.navbarWarning("You Got Mail", language),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
                     IconButton(
                         onClick = onRefreshAll,
                         enabled = !uiState.isLoadingCharacter && !uiState.isSubmittingAction,
@@ -313,11 +334,7 @@ fun CharacterStatsScreen(
     ) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
 
-            HvSubTabRow(
-                tabs = subTabs, selectedIndex = 0,
-                onTabSelected = { idx -> navToCharacter(navController, idx) },
-                scrollable = true,
-            )
+            CharacterSubTabRow(navController = navController, selectedLogicalIndex = 0)
 
             val allAlerts = remember(page.navbarWarnings, page.staminaDrainWarning) {
                 buildList {
@@ -355,48 +372,6 @@ fun CharacterStatsScreen(
                     }
                 }
 
-                // ══ Dawn of a New Day + Random Encounter Monitor（独立订阅，避免刷新牵连整页重组）══
-                item(key = "news_encounter") {
-                    NewsAndEncounterSection(
-                        viewModel = viewModel,
-                        dawnHomeSessionId = dawnHomeSessionId,
-                    )
-                }
-
-                // ══ Currency Balances (Credits / Hath / GP) ═══════════════════
-                item(key = "currencies") {
-                    CurrencyBalancesCard(
-                        currencies = uiState.currencies,
-                        isLoading = uiState.isLoadingCurrencies,
-                        onRefresh = onRefreshCurrencies,
-                    )
-                }
-
-                // ══ Current Weapon & Armor Lotteries ══════════════════════════
-                item(key = "home_lotteries") {
-                    HomeLotterySection(
-                        viewModel = viewModel,
-                        onOpenWeaponLottery = {
-                            navController.navigate(Screen.BazaarWeaponLottery.route) {
-                                popUpTo(Screen.CharacterStats.route) {
-                                    inclusive = false
-                                    saveState = false
-                                }
-                                launchSingleTop = true
-                            }
-                        },
-                        onOpenArmorLottery = {
-                            navController.navigate(Screen.BazaarArmorLottery.route) {
-                                popUpTo(Screen.CharacterStats.route) {
-                                    inclusive = false
-                                    saveState = false
-                                }
-                                launchSingleTop = true
-                            }
-                        },
-                    )
-                }
-
                 uiState.errorMessageRes?.let { errRes ->
                     item(key = "error") {
                         Card(
@@ -422,70 +397,134 @@ fun CharacterStatsScreen(
                     }
                 }
 
-                // ══ Persona card（冷启动默认展示 "-"，拉取后原地更新数值）═════
-                if (page.personas.isNotEmpty()) {
-                    item(key = "persona") {
-                        PersonaCard(
-                            personas = page.personas,
-                            slotsText = page.personaSlotsText,
-                            isSubmitting = uiState.isSubmittingAction || isPlaceholder,
-                            onSelectPersona = onSelectPersona,
-                        )
-                    }
-                }
+                // ══ 可自定义排序与开关的首页模块（顶部状态栏固定不动） ══════════
+                visibleHomeModules.forEach { moduleKey ->
+                    when (moduleKey) {
+                        UiLayoutConfig.HOME_NEWS_ENCOUNTER -> {
+                            item(key = "news_encounter") {
+                                NewsAndEncounterSection(
+                                    navController = navController,
+                                    viewModel = viewModel,
+                                    dawnHomeSessionId = dawnHomeSessionId,
+                                )
+                            }
+                        }
 
-                // ══ Primary Attributes + Stat Allocation ══════════════════════
-                if (page.attributes.isNotEmpty()) {
-                    item(key = "attributes") {
-                        PrimaryAttributesCard(
-                            attrs = page.attributes,
-                            pendingDeltas = pendingDeltas,
-                            usableExp = page.usableExp,
-                            usableExpText = page.usableExpText,
-                            isekaiBonusText = page.isekaiBonusText,
-                            hasPendingChanges = hasPendingChanges,
-                            isSubmitting = uiState.isSubmittingAction,
-                            isPlaceholder = isPlaceholder,
-                            onDecrement = onDecrementAttr,
-                            onIncrement = onIncrementAttr,
-                            onSetTarget = onSetAttrTarget,
-                            onApply = onApplyAttrs,
-                            onReset = onResetAttrs,
-                        )
-                    }
-                }
+                        UiLayoutConfig.HOME_CURRENCIES -> {
+                            item(key = "currencies") {
+                                CurrencyBalancesCard(
+                                    currencies = uiState.currencies,
+                                    isLoading = uiState.isLoadingCurrencies,
+                                    onRefresh = onRefreshCurrencies,
+                                    onOpenExchange = {
+                                        navController.navigate(Screen.BazaarCurrencyExchange.route) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                )
+                            }
+                        }
 
-                // ══ Proficiency ═══════════════════════════════════════════════
-                if (page.equipmentProficiencies.isNotEmpty() || page.magicProficiencies.isNotEmpty()) {
-                    item(key = "proficiencies") {
-                        ProficiencyCard(
-                            equipProficiencies = page.equipmentProficiencies,
-                            magicProficiencies = page.magicProficiencies,
-                        )
-                    }
-                }
+                        UiLayoutConfig.HOME_LOTTERIES -> {
+                            item(key = "home_lotteries") {
+                                HomeLotterySection(
+                                    viewModel = viewModel,
+                                    onOpenWeaponLottery = {
+                                        navController.navigate(Screen.BazaarWeaponLottery.route) {
+                                            popUpTo(Screen.CharacterStats.route) {
+                                                inclusive = false
+                                                saveState = false
+                                            }
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onOpenArmorLottery = {
+                                        navController.navigate(Screen.BazaarArmorLottery.route) {
+                                            popUpTo(Screen.CharacterStats.route) {
+                                                inclusive = false
+                                                saveState = false
+                                            }
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                )
+                            }
+                        }
 
-                // ══ Combat Stats（按分组拆为独立 LazyColumn item，避免滚入时单帧绘制全部 6 组）═
-                if (page.combatStatGroups.isNotEmpty()) {
-                    item(key = "combat_stats_header", contentType = "section_header") {
-                        Text(
-                            text = stringResource(R.string.character_combat_stats),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = 4.dp, top = 4.dp),
-                        )
-                    }
-                    items(
-                        items = page.combatStatGroups,
-                        key = { "combat_group_${it.title}" },
-                        contentType = { "combat_group" },
-                    ) { group ->
-                        CombatStatGroupCard(
-                            group = group,
-                            isExpanded = group.title in expandedGroups,
-                            onToggle = { onToggleGroup(group.title) },
-                        )
+                        UiLayoutConfig.HOME_PERSONA -> {
+                            if (page.personas.isNotEmpty()) {
+                                item(key = "persona") {
+                                    PersonaCard(
+                                        personas = page.personas,
+                                        slotsText = page.personaSlotsText,
+                                        canCreateClone = page.canCreatePersonaClone,
+                                        canCreateBlank = page.canCreatePersonaBlank,
+                                        isSubmitting = uiState.isSubmittingAction || isPlaceholder,
+                                        onSelectPersona = onSelectPersona,
+                                        onRenamePersona = { newName -> viewModel.renamePersona(newName) },
+                                        onCreatePersona = { mode -> viewModel.createPersona(mode) },
+                                    )
+                                }
+                            }
+                        }
+
+                        UiLayoutConfig.HOME_ATTRIBUTES -> {
+                            if (page.attributes.isNotEmpty()) {
+                                item(key = "attributes") {
+                                    PrimaryAttributesCard(
+                                        attrs = page.attributes,
+                                        pendingDeltas = pendingDeltas,
+                                        usableExp = page.usableExp,
+                                        usableExpText = page.usableExpText,
+                                        isekaiBonusText = page.isekaiBonusText,
+                                        hasPendingChanges = hasPendingChanges,
+                                        isSubmitting = uiState.isSubmittingAction,
+                                        isPlaceholder = isPlaceholder,
+                                        onDecrement = onDecrementAttr,
+                                        onIncrement = onIncrementAttr,
+                                        onSetTarget = onSetAttrTarget,
+                                        onApply = onApplyAttrs,
+                                        onReset = onResetAttrs,
+                                    )
+                                }
+                            }
+                        }
+
+                        UiLayoutConfig.HOME_PROFICIENCIES -> {
+                            if (page.equipmentProficiencies.isNotEmpty() || page.magicProficiencies.isNotEmpty()) {
+                                item(key = "proficiencies") {
+                                    ProficiencyCard(
+                                        equipProficiencies = page.equipmentProficiencies,
+                                        magicProficiencies = page.magicProficiencies,
+                                    )
+                                }
+                            }
+                        }
+
+                        UiLayoutConfig.HOME_COMBAT_STATS -> {
+                            if (page.combatStatGroups.isNotEmpty()) {
+                                item(key = "combat_stats_header", contentType = "section_header") {
+                                    Text(
+                                        text = stringResource(R.string.character_combat_stats),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                                    )
+                                }
+                                items(
+                                    items = page.combatStatGroups,
+                                    key = { "combat_group_${it.title}" },
+                                    contentType = { "combat_group" },
+                                ) { group ->
+                                    CombatStatGroupCard(
+                                        group = group,
+                                        isExpanded = group.title in expandedGroups,
+                                        onToggle = { onToggleGroup(group.title) },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -500,11 +539,45 @@ fun CharacterStatsScreen(
 /** 独立收集 newsState / isEnteringEncounter，避免监测刷新触发整页角色属性卡片重组。 */
 @Composable
 private fun NewsAndEncounterSection(
+    navController: NavController,
     viewModel: CharacterStatsViewModel,
     dawnHomeSessionId: String,
 ) {
     val newsState by viewModel.newsState.collectAsStateWithLifecycle()
     val isEnteringEncounter by viewModel.isEnteringEncounter.collectAsStateWithLifecycle()
+    val preBattleCheck by viewModel.preBattleCheck.collectAsStateWithLifecycle()
+    var showEncounterPreBattle by remember { mutableStateOf(false) }
+
+    if (showEncounterPreBattle) {
+        PreBattleConfirmDialog(
+            title = stringResource(R.string.encounter_title),
+            details = stringResource(R.string.encounter_prebattle_details),
+            isEntering = isEnteringEncounter,
+            checkState = preBattleCheck,
+            onRequestLoad = { force -> viewModel.loadPreBattleCheck(force) },
+            onQuickRepair = { viewModel.quickRepairEquipped() },
+            onNavigateToRepair = {
+                showEncounterPreBattle = false
+                navController.navigate(Screen.BazaarArmory.route) {
+                    popUpTo(Screen.CharacterStats.route) { inclusive = false }
+                    launchSingleTop = true
+                }
+            },
+            onNavigateToInventory = {
+                showEncounterPreBattle = false
+                navController.navigate(Screen.CharacterInventory.route) {
+                    popUpTo(Screen.CharacterStats.route) { inclusive = false }
+                    launchSingleTop = true
+                }
+            },
+            onDismiss = { showEncounterPreBattle = false },
+            onConfirm = {
+                showEncounterPreBattle = false
+                viewModel.enterCachedEncounter()
+            },
+        )
+    }
+
     NewsAndEncounterCard(
         newsState = newsState,
         isEnteringEncounter = isEnteringEncounter,
@@ -512,7 +585,7 @@ private fun NewsAndEncounterSection(
         onDawnSeen = { viewModel.markDawnHomeSeen(it, dawnHomeSessionId) },
         onDawnDismiss = { viewModel.markDawnHomeSeen(it, dawnHomeSessionId, dismiss = true) },
         onCheck = { viewModel.checkNewsNow() },
-        onEnterEncounter = { viewModel.enterCachedEncounter() },
+        onEnterEncounter = { showEncounterPreBattle = true },
     )
 }
 
@@ -525,6 +598,7 @@ private fun CurrencyBalancesCard(
     currencies: CurrencyBalances,
     isLoading: Boolean,
     onRefresh: () -> Unit,
+    onOpenExchange: () -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -543,15 +617,33 @@ private fun CurrencyBalancesCard(
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
-                if (isLoading) {
-                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = stringResource(R.string.common_refresh),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(16.dp).clickable(onClick = onRefresh),
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                        modifier = Modifier.clickable(onClick = onOpenExchange),
+                    ) {
+                        Text(
+                            text = "${stringResource(R.string.bazaar_tab_exchange)} ↗",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                    if (isLoading) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = stringResource(R.string.common_refresh),
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(16.dp).clickable(onClick = onRefresh),
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -629,11 +721,98 @@ private fun CurrencyTile(
 private fun PersonaCard(
     personas: List<PersonaOption>,
     slotsText: String,
+    canCreateClone: Boolean,
+    canCreateBlank: Boolean,
     isSubmitting: Boolean,
     onSelectPersona: (String) -> Unit,
+    onRenamePersona: (String) -> Unit,
+    onCreatePersona: (String) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var pendingCreateMode by remember { mutableStateOf<String?>(null) }
     val selectedOption = personas.firstOrNull { it.isSelected } ?: personas.first()
+
+    if (showRenameDialog) {
+        var nameInput by remember(selectedOption.name) { mutableStateOf(selectedOption.name) }
+        val trimmed = nameInput.trim()
+        val hasNonAscii = trimmed.any { it.code !in 0x20..0x7E }
+        val isValid = trimmed.isNotEmpty() && !hasNonAscii && trimmed.length <= 24
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            title = { Text("重命名当前人格") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = { nameInput = it },
+                        label = { Text("新人格名称（仅限英文/数字）") },
+                        singleLine = true,
+                        isError = hasNonAscii || trimmed.length > 24,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = when {
+                            hasNonAscii -> "网页不支持中文或特殊非 ASCII 字符，提交会报错，请仅使用英文、数字、空格或常用符号。"
+                            trimmed.length > 24 -> "名称过长，请控制在 24 个字符以内。"
+                            else -> "仅支持英文、数字、空格与基本符号（网页不支持中文）。"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (hasNonAscii || trimmed.length > 24) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showRenameDialog = false
+                        onRenamePersona(trimmed)
+                    },
+                    enabled = isValid && !isSubmitting,
+                ) {
+                    Text(stringResource(R.string.eqa_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameDialog = false }) {
+                    Text(stringResource(R.string.eqa_cancel))
+                }
+            },
+        )
+    }
+
+    pendingCreateMode?.let { mode ->
+        val isClone = mode == "clone"
+        AlertDialog(
+            onDismissRequest = { pendingCreateMode = null },
+            title = { Text(if (isClone) "克隆当前人格" else "新建空白人格") },
+            text = {
+                Text(
+                    if (isClone) {
+                        "确定要克隆「${selectedOption.name}」的属性加点、装备套装与技能配置来创建新人格吗？此操作不可逆，创建后的人格无法删除。"
+                    } else {
+                        "确定要创建一个空白人格吗？此操作不可逆，创建后的人格无法删除。"
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingCreateMode = null
+                        onCreatePersona(mode)
+                    },
+                    enabled = !isSubmitting,
+                ) {
+                    Text(stringResource(R.string.eqa_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingCreateMode = null }) {
+                    Text(stringResource(R.string.eqa_cancel))
+                }
+            },
+        )
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -641,29 +820,58 @@ private fun PersonaCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                stringResource(R.string.character_persona),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.character_persona),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (slotsText.isNotBlank()) {
+                    Text(
+                        slotsText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             Spacer(Modifier.height(6.dp))
 
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
-                    .clickable(enabled = !isSubmitting) { expanded = !expanded }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(selectedOption.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                Icon(
-                    imageVector = if (expanded) Icons.Default.ArrowDropUp else Icons.Default.ArrowDropDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                        .clickable(enabled = !isSubmitting) { expanded = !expanded }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(selectedOption.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    Icon(
+                        imageVector = if (expanded) Icons.Default.ArrowDropUp else Icons.Default.ArrowDropDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(
+                    onClick = { showRenameDialog = true },
+                    enabled = !isSubmitting && selectedOption.id.isNotBlank(),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = "重命名人格",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
 
             AnimatedVisibility(visible = expanded, enter = expandVertically(), exit = shrinkVertically()) {
@@ -700,15 +908,29 @@ private fun PersonaCard(
                 }
             }
 
-            if (slotsText.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    slotsText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (canCreateClone || canCreateBlank) {
+                Spacer(Modifier.height(8.dp))
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center,
-                )
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = { pendingCreateMode = "clone" },
+                        enabled = canCreateClone && !isSubmitting,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("克隆新建人格", style = MaterialTheme.typography.labelSmall)
+                    }
+                    OutlinedButton(
+                        onClick = { pendingCreateMode = "blank" },
+                        enabled = canCreateBlank && !isSubmitting,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("新建空白人格", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
             }
         }
     }
@@ -1831,10 +2053,11 @@ private fun StaminaRecoveryDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text(
-                                    text = stringResource(R.string.home_stamina_energy_drink),
+                                com.hentaiverse.app.core.ui.components.HvItemLabel(
+                                    name = "Energy Drink",
+                                    label = stringResource(R.string.home_stamina_energy_drink),
+                                    modifier = Modifier.weight(1f),
                                     style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium,
                                 )
                                 Text(
                                     text = stringResource(R.string.home_stamina_stock, energyStock?.toString() ?: "-"),
@@ -1847,10 +2070,11 @@ private fun StaminaRecoveryDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text(
-                                    text = stringResource(R.string.home_stamina_candy),
+                                com.hentaiverse.app.core.ui.components.HvItemLabel(
+                                    name = "Caffeinated Candy",
+                                    label = stringResource(R.string.home_stamina_candy),
+                                    modifier = Modifier.weight(1f),
                                     style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium,
                                 )
                                 Text(
                                     text = stringResource(R.string.home_stamina_stock, candyStock?.toString() ?: "-"),
@@ -1971,12 +2195,40 @@ private fun QuickDifficultyDialog(
                             )
                             Spacer(Modifier.width(6.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = title,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                )
+                                val mult = SettingsDictZh.challengeMultiplier(opt.label)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    if (mult.isNotBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(4.dp),
+                                            color = if (isSelected) {
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
+                                            },
+                                        ) {
+                                            Text(
+                                                text = mult,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isSelected) {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                                },
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                            )
+                                        }
+                                    }
+                                }
                                 if (subtitle.isNotBlank()) {
                                     Text(
                                         text = subtitle,
