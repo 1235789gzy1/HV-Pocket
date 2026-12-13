@@ -188,7 +188,41 @@ fun HentaiverseNavHost(
     }
 
     val uiLayoutViewModel: SettingsUiLayoutViewModel = hiltViewModel()
-    val uiLayoutConfig by uiLayoutViewModel.config.collectAsStateWithLifecycle()
+    val savedUiLayoutConfig by uiLayoutViewModel.config.collectAsStateWithLifecycle()
+    val isIsekai = com.hentaiverse.app.core.data.preferences.LocalIsIsekai.current
+    val uiLayoutConfig = (if (savedUiLayoutConfig.isIsekaiLayout == isIsekai) {
+        savedUiLayoutConfig
+    } else {
+        UiLayoutConfig()
+    }).forWorld(isIsekai)
+    val bazaarHomeRoute = if (isIsekai) Screen.BazaarItemShop.route else Screen.BazaarMonsterLab.route
+
+    // 异世界的布局已经把这些入口整组移除（见 ISEKAI_UNAVAILABLE_*），正常情况下进不来。
+    // 这里只兜底一种情况：切世界的瞬间正停在即将被移除的页面上（导航栈里的旧路由）。
+    // 兜底时把该页面从返回栈里剔除，并跳回它所属的可用首页，避免残留空白页或按返回又回到空页。
+    val unavailableCharacterRoutes = setOf(
+        Screen.CharacterTraining.route,
+        Screen.CharacterHathPerks.route,
+    )
+    val unavailableBazaarRoutes = setOf(
+        Screen.BazaarMonsterLab.route,
+        Screen.BazaarWeaponLottery.route,
+        Screen.BazaarArmorLottery.route,
+        Screen.BazaarCurrencyExchange.route,
+    )
+    LaunchedEffect(isIsekai, currentDestination?.route, inBattle) {
+        if (!isIsekai || inBattle) return@LaunchedEffect
+        val route = currentDestination?.route ?: return@LaunchedEffect
+        val fallback = when {
+            route in unavailableCharacterRoutes -> Screen.CharacterStats.route
+            route in unavailableBazaarRoutes -> bazaarHomeRoute
+            else -> return@LaunchedEffect
+        }
+        navController.navigate(fallback) {
+            popUpTo(route) { inclusive = true }
+            launchSingleTop = true
+        }
+    }
 
     val showBottomBar = !inBattle && (currentDestination?.hierarchy?.none { dest ->
         dest.route in HIDE_BOTTOM_BAR_ROUTES
@@ -371,7 +405,7 @@ fun HentaiverseNavHost(
                     }
                     composable(Screen.CharacterTraining.route) {
                         HierarchicalBackHandler(navController, Screen.CharacterStats.route)
-                        CharacterTrainingScreen(navController)
+                        if (!isIsekai) CharacterTrainingScreen(navController)
                     }
                     composable(Screen.CharacterInventory.route) {
                         HierarchicalBackHandler(navController, Screen.CharacterStats.route)
@@ -379,7 +413,7 @@ fun HentaiverseNavHost(
                     }
                     composable(Screen.CharacterHathPerks.route) {
                         HierarchicalBackHandler(navController, Screen.CharacterStats.route)
-                        CharacterHathPerksScreen(navController)
+                        if (!isIsekai) CharacterHathPerksScreen(navController)
                     }
                     composable(Screen.CharacterSettings.route) {
                         HierarchicalBackHandler(navController, Screen.CharacterStats.route)
@@ -388,42 +422,42 @@ fun HentaiverseNavHost(
                 }
 
                 // ── Tab 2: BAZAAR ────────────────────────────────────────────
-                navigation(startDestination = Screen.BazaarMonsterLab.route, route = Screen.BazaarGraph.route) {
+                navigation(startDestination = bazaarHomeRoute, route = Screen.BazaarGraph.route) {
                     composable(Screen.BazaarMonsterLab.route) {
                         HierarchicalBackHandler(navController, Screen.CharacterStats.route)
-                        BazaarMonsterLabScreen(navController)
+                        if (!isIsekai) BazaarMonsterLabScreen(navController)
                     }
                     composable(Screen.BazaarItemShop.route) {
-                        HierarchicalBackHandler(navController, Screen.BazaarMonsterLab.route)
+                        HierarchicalBackHandler(navController, if (isIsekai) Screen.CharacterStats.route else bazaarHomeRoute)
                         BazaarItemShopScreen(navController)
                     }
                     composable(Screen.BazaarShrine.route) {
-                        HierarchicalBackHandler(navController, Screen.BazaarMonsterLab.route)
+                        HierarchicalBackHandler(navController, bazaarHomeRoute)
                         BazaarShrineScreen(navController)
                     }
                     composable(Screen.BazaarMarket.route) {
-                        HierarchicalBackHandler(navController, Screen.BazaarMonsterLab.route)
+                        HierarchicalBackHandler(navController, bazaarHomeRoute)
                         BazaarMarketScreen(navController)
                     }
                     composable(Screen.BazaarArmory.route) {
-                        HierarchicalBackHandler(navController, Screen.BazaarMonsterLab.route)
+                        HierarchicalBackHandler(navController, bazaarHomeRoute)
                         BazaarArmoryScreen(navController)
                     }
                     composable(Screen.BazaarMoogleMail.route) {
-                        HierarchicalBackHandler(navController, Screen.BazaarMonsterLab.route)
+                        HierarchicalBackHandler(navController, bazaarHomeRoute)
                         BazaarMoogleMailScreen(navController)
                     }
                     composable(Screen.BazaarWeaponLottery.route) {
-                        HierarchicalBackHandler(navController, Screen.BazaarMonsterLab.route)
-                        BazaarWeaponLotteryScreen(navController)
+                        HierarchicalBackHandler(navController, bazaarHomeRoute)
+                        if (!isIsekai) BazaarWeaponLotteryScreen(navController)
                     }
                     composable(Screen.BazaarArmorLottery.route) {
-                        HierarchicalBackHandler(navController, Screen.BazaarMonsterLab.route)
-                        BazaarArmorLotteryScreen(navController)
+                        HierarchicalBackHandler(navController, bazaarHomeRoute)
+                        if (!isIsekai) BazaarArmorLotteryScreen(navController)
                     }
                     composable(Screen.BazaarCurrencyExchange.route) {
-                        HierarchicalBackHandler(navController, Screen.BazaarMonsterLab.route)
-                        CurrencyExchangeScreen(navController)
+                        HierarchicalBackHandler(navController, bazaarHomeRoute)
+                        if (!isIsekai) CurrencyExchangeScreen(navController)
                     }
                 }
 

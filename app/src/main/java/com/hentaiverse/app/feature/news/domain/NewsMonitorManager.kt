@@ -8,6 +8,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.hentaiverse.app.core.network.HvHttpClient
 import com.hentaiverse.app.core.notification.HvNotificationManager
+import com.hentaiverse.app.feature.battle.data.BattleWorldSession
 import com.hentaiverse.app.feature.character.data.EquippedGearCache
 import com.hentaiverse.app.feature.news.data.EhNewsParser
 import com.hentaiverse.app.feature.news.data.EncounterRecord
@@ -67,6 +68,7 @@ class NewsMonitorManager @Inject constructor(
     private val repository: NewsMonitorRepository,
     private val notificationManager: HvNotificationManager,
     private val equippedGearCache: EquippedGearCache,
+    private val battleWorldSession: BattleWorldSession,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val isCheckingFlow = MutableStateFlow(false)
@@ -215,7 +217,8 @@ class NewsMonitorManager @Inject constructor(
         equippedGearCache.syncFromServer(force = false)
 
         val now = System.currentTimeMillis()
-        val result = httpClient.get(encounter.url)
+        // 遭遇战永远在主世界：异世界模式下也必须按主世界地址进入，否则会被改写成 /isekai/ 而失败。
+        val result = httpClient.getPersistent(encounter.url)
         if (!result.isSuccess) {
             val reason = result.errorMessage ?: "HTTP ${result.statusCode}"
             repository.saveEncounter(
@@ -230,6 +233,8 @@ class NewsMonitorManager @Inject constructor(
         }
 
         return if (parser.isEnteredBattle(result.body, result.finalUrl)) {
+            // 遭遇战固定发生在主世界：锁定本场战斗的世界，避免后续战斗请求被改写到异世界。
+            battleWorldSession.enter(isekai = false)
             // 标记本场为遭遇战，战斗结束后立即自动拉取新的遭遇战 key（实现连打两场）
             pendingPostEncounterRefresh.set(true)
             EncounterEnterResult.EnteredBattle(result.finalUrl, result.body)

@@ -1,12 +1,14 @@
 package com.hentaiverse.app.feature.bazaar.data
 
 import android.content.Context
+import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
 import com.hentaiverse.app.core.hv.HvDictionary
 import com.hentaiverse.app.core.hv.i18n.LotteryDictZh
 import com.hentaiverse.app.core.network.HvHttpClient
 import com.hentaiverse.app.core.notification.HvNotificationManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONArray
@@ -106,6 +108,7 @@ class LotteryBetTracker @Inject constructor(
     private val httpClient: HvHttpClient,
     private val parser: BazaarSubPagesParser,
     private val notificationManager: HvNotificationManager,
+    private val preferencesRepository: AppPreferencesRepository,
 ) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -144,6 +147,7 @@ class LotteryBetTracker @Inject constructor(
      * 检查所有已到开奖时间且尚未推送通知的下注记录，拉取对应历史期数并推送开奖结果。
      */
     suspend fun checkPendingResults(nowMs: Long = System.currentTimeMillis()) = withContext(Dispatchers.IO) {
+        if (preferencesRepository.prefs.first().isekaiMode) return@withContext
         val pending = loadBetsInternal().filter { !it.notified && nowMs >= it.drawAtEpochMs + DRAW_GRACE_MS }
         if (pending.isEmpty()) return@withContext
         if (!httpClient.cookieJar.hasValidSession()) return@withContext
@@ -155,6 +159,7 @@ class LotteryBetTracker @Inject constructor(
         }
 
         for (bet in pending) {
+            if (preferencesRepository.prefs.first().isekaiMode) return@withContext
             val ss = if (bet.isWeapon) "lt" else "la"
             val url = "https://hentaiverse.org/?s=Bazaar&ss=$ss&lottery=${bet.lotteryId}"
             val res = httpClient.get(url)

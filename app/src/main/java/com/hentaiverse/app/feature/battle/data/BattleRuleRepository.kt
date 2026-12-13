@@ -33,12 +33,14 @@ object BattleRuleCodec {
 
     /** 递归剔除物品动作中的个人槽位键（仅保留物品名），确保分享给他人时通用。 */
     fun stripPersonalSlots(rule: BattleRule): BattleRule {
-        val cleanedAction = when (val a = rule.action) {
-            is RuleAction.UseItem -> a.copy(slotKey = null)
-            else -> a
+        fun clean(action: RuleAction?): RuleAction? = when (action) {
+            is RuleAction.UseItem -> action.copy(slotKey = null)
+            else -> action
         }
+        val cleanedActions = rule.effectiveActions.mapNotNull { clean(it) }
         return rule.copy(
-            action = cleanedAction,
+            action = clean(rule.action),
+            actions = cleanedActions,
             childRules = rule.childRules.map { stripPersonalSlots(it) },
         )
     }

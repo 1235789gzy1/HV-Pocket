@@ -22,6 +22,8 @@ enum class ArmoryScreenTab(val screenParam: String) {
 
 /** Equipment type filter bar (`&filter=<filter>`). */
 enum class ArmoryFilter(val filterParam: String) {
+    /** 全部装备：不附加 filter 参数，由服务器返回军械库中的所有装备。 */
+    ALL(""),
     EQUIPPED("equipped"),
     NEW("new"),
     WEAPON_1H("weapon_1handed"),
@@ -34,9 +36,15 @@ enum class ArmoryFilter(val filterParam: String) {
     SALVAGED("salvaged"),
     ;
 
+    /** 是否需要在 URL 上附加 filter 参数（"全部"由服务器默认列表提供）。 */
+    val hasQueryParam: Boolean get() = filterParam.isNotBlank()
+
     companion object {
-        fun fromParam(param: String?): ArmoryFilter =
-            entries.firstOrNull { it.filterParam.equals(param, ignoreCase = true) } ?: NEW
+        fun fromParam(param: String?): ArmoryFilter {
+            if (param.isNullOrBlank()) return ALL
+            return entries.firstOrNull { it.filterParam.isNotBlank() && it.filterParam.equals(param, ignoreCase = true) }
+                ?: NEW
+        }
     }
 }
 

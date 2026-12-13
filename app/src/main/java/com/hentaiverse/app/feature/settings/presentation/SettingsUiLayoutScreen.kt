@@ -131,7 +131,10 @@ fun SettingsUiLayoutScreen(
     navController: NavController,
     viewModel: SettingsUiLayoutViewModel = hiltViewModel(),
 ) {
-    val config by viewModel.config.collectAsStateWithLifecycle()
+    val savedConfig by viewModel.config.collectAsStateWithLifecycle()
+    val isIsekai = com.hentaiverse.app.core.data.preferences.LocalIsIsekai.current
+    val config = (if (savedConfig.isIsekaiLayout == isIsekai) savedConfig else UiLayoutConfig())
+        .forWorld(isIsekai)
     var activeTab by remember { mutableIntStateOf(0) } // 0=首页模块, 1=二级菜单, 2=三级菜单
     var showResetConfirm by remember { mutableStateOf(false) }
 
@@ -139,7 +142,7 @@ fun SettingsUiLayoutScreen(
         topBar = {
             TopAppBar(
                 expandedHeight = 48.dp,
-                title = { Text("自定义界面") },
+                title = { Text(if (isIsekai) "自定义界面 · 异世界" else "自定义界面 · 主世界") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
@@ -205,7 +208,7 @@ fun SettingsUiLayoutScreen(
                         item(key = "home_modules_card") {
                             ReorderableSectionCard(
                                 title = "首页模块",
-                                items = config.normalizedHomeModules(),
+                                items = config.availableHomeModules(isIsekai),
                                 labelProvider = { homeModuleLabel(it) },
                                 onReorder = { viewModel.setHomeModuleOrder(it) },
                                 visibilityChecker = { it !in config.hiddenHomeModules },
@@ -305,7 +308,7 @@ fun SettingsUiLayoutScreen(
         AlertDialog(
             onDismissRequest = { showResetConfirm = false },
             title = { Text("恢复默认界面布局") },
-            text = { Text("确定将首页模块顺序/开关、折叠记忆以及全部二三级菜单顺序恢复为默认设置吗？") },
+            text = { Text("确定将当前世界的首页模块顺序/开关、折叠记忆以及全部二三级菜单顺序恢复为默认设置吗？另一世界的布局保持不变。") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -334,9 +337,10 @@ private fun ReorderableSectionCard(
 ) {
     val density = LocalDensity.current
     val rowHeightPx = with(density) { 48.dp.toPx() }
-    var localOrder by remember { mutableStateOf(items) }
-    var draggingKey by remember { mutableStateOf<String?>(null) }
-    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    val isIsekai = com.hentaiverse.app.core.data.preferences.LocalIsIsekai.current
+    var localOrder by remember(isIsekai) { mutableStateOf(items) }
+    var draggingKey by remember(isIsekai) { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember(isIsekai) { mutableFloatStateOf(0f) }
 
     LaunchedEffect(items) {
         if (draggingKey == null) {

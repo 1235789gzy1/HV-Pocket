@@ -2,6 +2,7 @@ package com.hentaiverse.app.feature.character.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
 import com.hentaiverse.app.core.hv.ItemPriceRepository
 import com.hentaiverse.app.core.network.HvHttpClient
 import com.hentaiverse.app.feature.battle.data.EquippedBattleItemsCache
@@ -11,12 +12,17 @@ import com.hentaiverse.app.feature.character.data.CharacterSubPagesParser
 import com.hentaiverse.app.feature.character.data.InventoryCategory
 import com.hentaiverse.app.feature.character.data.InventoryItemEntry
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class PricedInventoryItem(
@@ -45,7 +51,11 @@ class CharacterInventoryViewModel @Inject constructor(
     private val parser: CharacterSubPagesParser,
     private val itemPriceRepository: ItemPriceRepository,
     private val equippedBattleItemsCache: EquippedBattleItemsCache,
+    private val preferencesRepository: AppPreferencesRepository,
 ) : ViewModel() {
+
+    /** 当前 [pageFlow] 中的数据属于哪个世界；null 表示尚未成功加载。 */
+    private var loadedWorld: Boolean? = null
 
     private val pageFlow = MutableStateFlow(CharacterInventoryPage())
     private val loadingFlow = MutableStateFlow(false)
@@ -107,28 +117,47 @@ class CharacterInventoryViewModel @Inject constructor(
     )
 
     init {
-        refresh()
+        // 首次加载 + 每次切换世界都重新拉取：异世界与主世界的 ss=it 内容不同，
+        // 只靠 init 拉一次会让切回主世界后仍显示异世界的空快照。
+        viewModelScope.launch {
+            preferencesRepository.prefs
+                .map { it.isekaiMode }
+                .distinctUntilChanged()
+                .collect { world ->
+                    if (loadedWorld != world) refreshInternal(force = true)
+                }
+        }
     }
 
-    fun refresh() {
-        if (loadingFlow.value) return
+    fun refresh() = refreshInternal(force = false)
+
+    private fun refreshInternal(force: Boolean) {
+        if (!force && loadingFlow.value) return
         viewModelScope.launch {
+            val requestWorld = readIsekai()
             loadingFlow.value = true
             errorFlow.value = null
             try {
                 val res = httpClient.get(INVENTORY_URL)
                 if (!res.isSuccess) {
                     errorFlow.value = res.errorMessage ?: "HTTP ${res.statusCode}"
-                } else {
-                    val parsed = parser.parseInventory(res.body)
-                    pageFlow.value = parsed
-                    if (parsed.isLoggedIn) equippedBattleItemsCache.updateFromInventorySlots(parsed.battleSlots)
+                    return@launch
                 }
+                // 物品栏页面较大（上百行表格），Jsoup 解析放到后台线程，避免主线程掉帧。
+                val parsed = withContext(Dispatchers.Default) { parser.parseInventory(res.body) }
+                // 请求期间世界被切走：丢弃过期快照，交给下一次监听重拉。
+                if (readIsekai() != requestWorld) return@launch
+                pageFlow.value = parsed
+                loadedWorld = requestWorld
+                if (parsed.isLoggedIn) equippedBattleItemsCache.updateFromInventorySlots(parsed.battleSlots)
             } finally {
                 loadingFlow.value = false
             }
         }
     }
+
+    private suspend fun readIsekai(): Boolean =
+        runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
 
     /**
      * Equip an item into a battle slot (or pass slotId = 0 to auto-equip into first available slot,

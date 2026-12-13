@@ -5,6 +5,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +52,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +60,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -82,6 +90,7 @@ import com.hentaiverse.app.feature.battle.domain.CompareOp
 import com.hentaiverse.app.feature.battle.domain.ConditionLogic
 import com.hentaiverse.app.feature.battle.domain.GuiAlertSeverity
 import com.hentaiverse.app.feature.battle.domain.RuleAction
+import com.hentaiverse.app.feature.battle.domain.RuleAlertSound
 import com.hentaiverse.app.feature.battle.domain.RuleCondition
 import com.hentaiverse.app.feature.battle.domain.RuleTargetFilter
 import com.hentaiverse.app.feature.battle.domain.VitalKind
@@ -235,6 +244,90 @@ private sealed interface RuleSwapSelection {
     data class Action(val nodeId: String) : RuleSwapSelection
 }
 
+/** 等待二次确认的删除请求：删除积木 / 触发器 / 动作都必须先确认。 */
+private sealed interface PendingRuleDelete {
+    data class Node(val nodeId: String) : PendingRuleDelete
+    data class Condition(val nodeId: String, val index: Int) : PendingRuleDelete
+    data class Action(val nodeId: String, val index: Int) : PendingRuleDelete
+}
+
+/** 拖动来源：积木层级 / 单个触发器 / 单个执行动作。 */
+private sealed interface RuleDragSource {
+    data class Node(val nodeId: String) : RuleDragSource
+    data class Condition(val nodeId: String, val index: Int) : RuleDragSource
+    data class Action(val nodeId: String, val index: Int) : RuleDragSource
+}
+
+private fun ruleDragKey(source: RuleDragSource): String = when (source) {
+    is RuleDragSource.Node -> "node:${source.nodeId}"
+    is RuleDragSource.Condition -> "cond:${source.nodeId}:${source.index}"
+    is RuleDragSource.Action -> "act:${source.nodeId}:${source.index}"
+}
+
+/** 一次拖动结束请求：把 [source] 放到 [targetKey] 所在位置。 */
+private data class RuleDropRequest(val source: RuleDragSource, val targetKey: String)
+
+/**
+ * 规则积木的拖动状态（编辑页单实例）。
+ * 所有可拖动块把自己 bounds 按 [ruleDragKey] 登记进来；拖动结束用「自块中心 + 位移」命中目标块。
+ */
+private object RuleDragTracker {
+    val bounds: MutableMap<String, androidx.compose.ui.geometry.Rect> = mutableMapOf()
+    var source by mutableStateOf<RuleDragSource?>(null)
+    var offsetY by mutableStateOf(0f)
+    var targetKey by mutableStateOf<String?>(null)
+    var dropRequest by mutableStateOf<RuleDropRequest?>(null)
+
+    @Volatile
+    private var suppressClickUntil: Long = 0L
+
+    /** 拖动起点的中心坐标（固定值，避免块自身位移污染命中测试）。 */
+    private var startCenterX: Float = 0f
+    private var startCenterY: Float = 0f
+
+    fun start(src: RuleDragSource) {
+        source = src
+        offsetY = 0f
+        targetKey = null
+        // 记下起点的中心：拖动过程中块自身会位移，若实时读 bounds 会导致指针位置漂移
+        bounds[ruleDragKey(src)]?.let {
+            startCenterX = it.left + it.width / 2f
+            startCenterY = it.center.y
+        }
+    }
+
+    fun drag(deltaY: Float) {
+        offsetY += deltaY
+        val selfKey = source?.let { ruleDragKey(it) } ?: return
+        val cy = startCenterY + offsetY
+        targetKey = bounds.entries.firstOrNull { (key, rect) ->
+            key != selfKey && rect.contains(Offset(startCenterX, cy))
+        }?.key
+    }
+
+    fun end() {
+        val src = source
+        val target = targetKey
+        if (src != null && target != null && target != ruleDragKey(src)) {
+            dropRequest = RuleDropRequest(src, target)
+        }
+        // 拖动结束后短暂屏蔽点击：否则抬手会被内层 clickable 当成一次普通点击（例如弹出编辑框）
+        suppressClickUntil = System.currentTimeMillis() + 350L
+        reset()
+    }
+
+    /** 拖动刚结束的瞬间不要响应点击。 */
+    fun shouldSuppressClick(): Boolean = System.currentTimeMillis() < suppressClickUntil
+
+    fun reset() {
+        source = null
+        offsetY = 0f
+        targetKey = null
+    }
+
+    fun isDragging(src: RuleDragSource): Boolean = source == src
+}
+
 private fun isDescendant(node: BattleRule, targetId: String): Boolean {
     if (node.id == targetId) return true
     return node.childRules.any { isDescendant(it, targetId) }
@@ -313,13 +406,68 @@ private fun moveRuleConditionToNode(
     }
 }
 
-/** 交换两个层级的操作动作（支持互换或移入空动作层级）。 */
+/** 交换两个层级的操作动作（整组动作一起交换，支持移入空动作层级）。 */
 private fun swapRuleActions(root: BattleRule, nodeAId: String, nodeBId: String): BattleRule {
     if (nodeAId == nodeBId) return root
-    val actA = findNodeById(root, nodeAId)?.action
-    val actB = findNodeById(root, nodeBId)?.action
-    val step1 = updateNodeById(root, nodeAId) { it.copy(action = actB) }
-    return updateNodeById(step1, nodeBId) { it.copy(action = actA) }
+    val actA = findNodeById(root, nodeAId)?.effectiveActions.orEmpty()
+    val actB = findNodeById(root, nodeBId)?.effectiveActions.orEmpty()
+    val step1 = updateNodeById(root, nodeAId) { it.withActions(actB) }
+    return updateNodeById(step1, nodeBId) { it.withActions(actA) }
+}
+
+/** 拖动落点分发：把拖动的块放到命中位置上。 */
+private fun applyRuleDrop(root: BattleRule, source: RuleDragSource, targetKey: String): BattleRule {
+    val parts = targetKey.split(":")
+    val targetType = parts.getOrNull(0)
+    val targetNodeId = parts.getOrNull(1)
+    val targetIndex = parts.getOrNull(2)?.toIntOrNull()
+    if (targetNodeId.isNullOrBlank()) return root
+    return when (source) {
+        is RuleDragSource.Node ->
+            if (targetType == "node") swapRuleNodes(root, source.nodeId, targetNodeId) else root
+        is RuleDragSource.Condition -> when (targetType) {
+            "cond" -> if (targetIndex != null) {
+                swapRuleConditions(root, source.nodeId, source.index, targetNodeId, targetIndex)
+            } else root
+            "node" -> moveRuleConditionToNode(root, source.nodeId, source.index, targetNodeId)
+            else -> root
+        }
+        is RuleDragSource.Action -> when (targetType) {
+            "act" -> moveRuleAction(root, source.nodeId, source.index, targetNodeId, targetIndex)
+            "node" -> moveRuleAction(root, source.nodeId, source.index, targetNodeId, null)
+            else -> root
+        }
+    }
+}
+
+/**
+ * 移动单个执行动作：同节点内调整顺序，跨节点则插入到目标节点的动作列表。
+ * 多动作按数组顺序执行，所以顺序本身就是优先级。
+ */
+private fun moveRuleAction(
+    root: BattleRule,
+    fromNodeId: String,
+    fromIndex: Int,
+    toNodeId: String,
+    toIndex: Int?,
+): BattleRule {
+    val src = findNodeById(root, fromNodeId) ?: return root
+    val action = src.effectiveActions.getOrNull(fromIndex) ?: return root
+    if (fromNodeId == toNodeId) {
+        if (toIndex == null || toIndex == fromIndex) return root
+        val list = src.effectiveActions.toMutableList()
+        list.removeAt(fromIndex)
+        list.add(toIndex.coerceIn(0, list.size), action)
+        return updateNodeById(root, fromNodeId) { it.withActions(list) }
+    }
+    val removed = updateNodeById(root, fromNodeId) { n ->
+        n.withActions(n.effectiveActions.filterIndexed { i, _ -> i != fromIndex })
+    }
+    return updateNodeById(removed, toNodeId) { n ->
+        val list = n.effectiveActions.toMutableList()
+        list.add((toIndex ?: list.size).coerceIn(0, list.size), action)
+        n.withActions(list)
+    }
 }
 
 /**
@@ -358,7 +506,29 @@ fun BattleRuleEditPage(
     val haptic = LocalHapticFeedback.current
     var conditionToolboxTargetId by remember { mutableStateOf<String?>(null) }
     var actionToolboxTargetId by remember { mutableStateOf<String?>(null) }
+
+    /** 正在编辑的动作下标；null 表示新增动作。 */
+    var actionToolboxEditIndex by remember { mutableStateOf<Int?>(null) }
+
+    /** 待确认的删除请求（删除积木/条件/动作都需要二次确认）。 */
+    var pendingDelete by remember { mutableStateOf<PendingRuleDelete?>(null) }
+
     var swapSelection by remember { mutableStateOf<RuleSwapSelection?>(null) }
+
+    // 拖动结束：按落点类型把块交换/移动到目标位置
+    LaunchedEffect(RuleDragTracker.dropRequest) {
+        val request = RuleDragTracker.dropRequest ?: return@LaunchedEffect
+        RuleDragTracker.dropRequest = null
+        rootRule = applyRuleDrop(rootRule, request.source, request.targetKey)
+        // 拖动开始时为了高亮走过的 onLongPress* 会把块标记为选中，落点处理完立刻清掉
+        swapSelection = null
+    }
+
+    // ── 节点拖动：长按顶盖开始拖动，拖到另一个积木上松手即交换/调整层级 ──
+    var draggingNodeId by remember { mutableStateOf<String?>(null) }
+    var draggingOffsetY by remember { mutableStateOf(0f) }
+    var draggingTargetId by remember { mutableStateOf<String?>(null) }
+    val nodeBounds = remember { mutableMapOf<String, androidx.compose.ui.geometry.Rect>() }
 
     Scaffold(
         topBar = {
@@ -472,10 +642,7 @@ fun BattleRuleEditPage(
                     }
                 },
                 onRemoveCondition = { nodeId, condIdx ->
-                    if (swapSelection == RuleSwapSelection.Condition(nodeId, condIdx)) swapSelection = null
-                    rootRule = updateNodeById(rootRule, nodeId) { n ->
-                        n.copy(conditions = n.conditions.filterIndexed { idx, _ -> idx != condIdx })
-                    }
+                    pendingDelete = PendingRuleDelete.Condition(nodeId, condIdx)
                 },
                 onOpenConditionToolbox = { nodeId ->
                     swapSelection = null
@@ -496,20 +663,19 @@ fun BattleRuleEditPage(
                         n.copy(childRules = n.childRules + newChild)
                     }
                 },
-                onOpenActionToolbox = { nodeId ->
+                onOpenActionToolbox = { nodeId, actionIndex ->
                     swapSelection = null
                     actionToolboxTargetId = nodeId
+                    actionToolboxEditIndex = actionIndex
                 },
-                onClearAction = { nodeId ->
-                    if (swapSelection == RuleSwapSelection.Action(nodeId)) swapSelection = null
-                    rootRule = updateNodeById(rootRule, nodeId) { it.copy(action = null) }
+                onClearAction = { nodeId, actionIndex ->
+                    pendingDelete = PendingRuleDelete.Action(nodeId, actionIndex)
                 },
                 onMoveNode = { nodeId, delta ->
                     rootRule = moveChildInParent(rootRule, nodeId, delta)
                 },
                 onDeleteNode = { nodeId ->
-                    swapSelection = null
-                    rootRule = removeNodeById(rootRule, nodeId)
+                    pendingDelete = PendingRuleDelete.Node(nodeId)
                 },
                 onLongPressNode = { nodeId ->
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -584,20 +750,70 @@ fun BattleRuleEditPage(
         )
     }
 
-    // 底部「动作积木箱」
+    // 底部「动作积木箱」（支持一条规则挂多个动作）
     actionToolboxTargetId?.let { targetId ->
-        val existingAction = findNodeById(rootRule, targetId)?.action
+        val targetNode = findNodeById(rootRule, targetId)
+        val targetActions = targetNode?.effectiveActions.orEmpty()
+        val editingIndex = actionToolboxEditIndex
         ActionToolboxSheet(
-            existingAction = existingAction,
+            existingAction = editingIndex?.let { targetActions.getOrNull(it) },
             carriedItems = carriedItems,
             skillCatalog = skillCatalog,
             language = language,
-            onDismiss = { actionToolboxTargetId = null },
+            onDismiss = {
+                actionToolboxTargetId = null
+                actionToolboxEditIndex = null
+            },
             onConfirmAction = { act ->
                 rootRule = updateNodeById(rootRule, targetId) { n ->
-                    n.copy(action = act)
+                    val list = n.effectiveActions.toMutableList()
+                    val idx = editingIndex
+                    if (idx != null && idx in list.indices) list[idx] = act else list += act
+                    n.withActions(list)
                 }
                 actionToolboxTargetId = null
+                actionToolboxEditIndex = null
+            },
+        )
+    }
+
+    // 删除前二次确认：积木、触发器、动作都要显式确认，避免误触丢失配置
+    pendingDelete?.let { request ->
+        val (title, body) = when (request) {
+            is PendingRuleDelete.Node ->
+                "删除整块积木" to "将删除这个「如果」积木及其内部全部触发器与动作，无法撤销。"
+            is PendingRuleDelete.Condition ->
+                "删除触发器" to "将删除这个触发器条件，规则的其他部分保持不变。"
+            is PendingRuleDelete.Action ->
+                "删除执行动作" to "将删除这个执行动作，规则的其他部分保持不变。"
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text(title, fontWeight = FontWeight.Bold) },
+            text = { Text(body) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        when (request) {
+                            is PendingRuleDelete.Node ->
+                                rootRule = removeNodeById(rootRule, request.nodeId)
+                            is PendingRuleDelete.Condition ->
+                                rootRule = updateNodeById(rootRule, request.nodeId) { n ->
+                                    n.copy(conditions = n.conditions.filterIndexed { i, _ -> i != request.index })
+                                }
+                            is PendingRuleDelete.Action ->
+                                rootRule = updateNodeById(rootRule, request.nodeId) { n ->
+                                    n.withActions(n.effectiveActions.filterIndexed { i, _ -> i != request.index })
+                                }
+                        }
+                        pendingDelete = null
+                    },
+                ) {
+                    Text("删除", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
             },
         )
     }
@@ -620,8 +836,8 @@ private fun RuleCBlockNode(
     onRemoveCondition: (String, Int) -> Unit,
     onOpenConditionToolbox: (String) -> Unit,
     onAddNestedBlock: (String) -> Unit,
-    onOpenActionToolbox: (String) -> Unit,
-    onClearAction: (String) -> Unit,
+    onOpenActionToolbox: (String, Int?) -> Unit,
+    onClearAction: (String, Int) -> Unit,
     onMoveNode: (String, Int) -> Unit,
     onDeleteNode: (String) -> Unit,
     onLongPressNode: (String) -> Unit,
@@ -635,8 +851,23 @@ private fun RuleCBlockNode(
     val isNodePicked = swapSelection == RuleSwapSelection.Node(node.id)
     val isNodeSwapTarget = swapSelection != null && !isNodePicked
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-        // 1. C 型积木顶盖（如果 [条件积木...] 那么；长按选中层级，点按其他顶盖交换层级或接收拖入的触发器/操作）
+    // 长按拖动：块跟随手指、拖到另一块上高亮，松手即交换/调整层级
+    val dragActive = RuleDragTracker.isDragging(RuleDragSource.Node(node.id))
+    val dragTarget = RuleDragTracker.targetKey == "node:${node.id}"
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .zIndex(if (dragActive) 2f else 0f)
+            .graphicsLayer {
+                if (dragActive) {
+                    translationY = RuleDragTracker.offsetY
+                    alpha = 0.92f
+                }
+            }
+            .onGloballyPositioned { RuleDragTracker.bounds["node:${node.id}"] = it.boundsInRoot() },
+    ) {
+        // 1. C 型积木顶盖（长按拖动可交换/调整层级；长按不动仍是选中，点按其他顶盖也可交换）
         Surface(
             shape = RoundedCornerShape(
                 topStart = 12.dp,
@@ -644,7 +875,7 @@ private fun RuleCBlockNode(
                 bottomEnd = 10.dp,
                 bottomStart = 0.dp,
             ),
-            color = blockColor,
+            color = if (dragTarget) blockColor.copy(alpha = 1f) else blockColor,
             border = BorderStroke(
                 width = if (isNodePicked) 2.5.dp else if (isNodeSwapTarget) 1.5.dp else 1.dp,
                 color = when {
@@ -655,12 +886,25 @@ private fun RuleCBlockNode(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .combinedClickable(
-                    onClick = {
-                        if (swapSelection != null) onTapNodeForSwap(node.id)
-                    },
-                    onLongClick = { onLongPressNode(node.id) },
-                ),
+                .pointerInput(node.id) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = {
+                            RuleDragTracker.start(RuleDragSource.Node(node.id))
+                            onLongPressNode(node.id)
+                        },
+                        onDrag = { change, amount ->
+                            change.consume()
+                            RuleDragTracker.drag(amount.y)
+                        },
+                        onDragEnd = { RuleDragTracker.end() },
+                        onDragCancel = { RuleDragTracker.reset() },
+                    )
+                }
+                .clickable {
+                    // 拖动刚结束时抬手不应被当成点击（避免误触发交换/编辑）
+                    if (RuleDragTracker.shouldSuppressClick()) return@clickable
+                    if (swapSelection != null) onTapNodeForSwap(node.id)
+                },
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -740,9 +984,39 @@ private fun RuleCBlockNode(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     node.conditions.forEachIndexed { idx, cond ->
+                        // 触发器块：长按拖动可与其他触发器互换，或拖到别的积木顶盖上移入该层级
+                        val condSource = RuleDragSource.Condition(node.id, idx)
+                        val condKey = ruleDragKey(condSource)
+                        val condDragging = RuleDragTracker.isDragging(condSource)
+                        val condIsTarget = RuleDragTracker.targetKey == condKey
+                        Box(
+                            modifier = Modifier
+                                .zIndex(if (condDragging) 2f else 0f)
+                                .graphicsLayer {
+                                    if (condDragging) {
+                                        translationY = RuleDragTracker.offsetY
+                                        alpha = 0.9f
+                                    }
+                                }
+                                .onGloballyPositioned { RuleDragTracker.bounds[condKey] = it.boundsInRoot() }
+                                .pointerInput(condKey) {
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = {
+                                            RuleDragTracker.start(condSource)
+                                            onLongPressCondition(node.id, idx)
+                                        },
+                                        onDrag = { change, amount ->
+                                            change.consume()
+                                            RuleDragTracker.drag(amount.y)
+                                        },
+                                        onDragEnd = { RuleDragTracker.end() },
+                                        onDragCancel = { RuleDragTracker.reset() },
+                                    )
+                                },
+                        ) {
                         ConditionReporterBlock(
                             condition = cond,
-                            isPicked = swapSelection == RuleSwapSelection.Condition(node.id, idx),
+                            isPicked = condIsTarget || swapSelection == RuleSwapSelection.Condition(node.id, idx),
                             isSwapTarget = swapSelection is RuleSwapSelection.Condition &&
                                 swapSelection != RuleSwapSelection.Condition(node.id, idx),
                             onToggleNegation = { onToggleConditionNegation(node.id, idx) },
@@ -750,6 +1024,7 @@ private fun RuleCBlockNode(
                             onLongPress = { onLongPressCondition(node.id, idx) },
                             onTapForSwap = { onTapConditionForSwap(node.id, idx) },
                         )
+                        }
                     }
                     // "+ 条件" 凹槽积木按钮
                     Surface(
@@ -823,21 +1098,52 @@ private fun RuleCBlockNode(
                     )
                 }
 
-                // 执行动作积木
-                val act = node.action
-                if (act != null) {
-                    ActionStackBlock(
-                        action = act,
-                        isPicked = swapSelection == RuleSwapSelection.Action(node.id),
-                        isSwapTarget = swapSelection is RuleSwapSelection.Action &&
-                            swapSelection != RuleSwapSelection.Action(node.id),
-                        skillCatalog = skillCatalog,
-                        language = language,
-                        onEdit = { onOpenActionToolbox(node.id) },
-                        onClear = { onClearAction(node.id) },
-                        onLongPress = { onLongPressAction(node.id) },
-                        onTapForSwap = { onTapActionForSwap(node.id) },
-                    )
+                // 执行动作积木：支持一条规则挂多个动作，按顺序串行执行
+                node.effectiveActions.forEachIndexed { actionIdx, act ->
+                    // 动作块：长按拖动可调整执行顺序，或拖到别的积木/动作上移动位置
+                    val actionSource = RuleDragSource.Action(node.id, actionIdx)
+                    val actionKey = ruleDragKey(actionSource)
+                    val actionDragging = RuleDragTracker.isDragging(actionSource)
+                    val actionIsTarget = RuleDragTracker.targetKey == actionKey
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .zIndex(if (actionDragging) 2f else 0f)
+                            .graphicsLayer {
+                                if (actionDragging) {
+                                    translationY = RuleDragTracker.offsetY
+                                    alpha = 0.9f
+                                }
+                            }
+                            .onGloballyPositioned { RuleDragTracker.bounds[actionKey] = it.boundsInRoot() }
+                            .pointerInput(actionKey) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = {
+                                        RuleDragTracker.start(actionSource)
+                                        onLongPressAction(node.id)
+                                    },
+                                    onDrag = { change, amount ->
+                                        change.consume()
+                                        RuleDragTracker.drag(amount.y)
+                                    },
+                                    onDragEnd = { RuleDragTracker.end() },
+                                    onDragCancel = { RuleDragTracker.reset() },
+                                )
+                            },
+                    ) {
+                        ActionStackBlock(
+                            action = act,
+                            isPicked = actionIsTarget || (actionIdx == 0 && swapSelection == RuleSwapSelection.Action(node.id)),
+                            isSwapTarget = actionIdx == 0 && swapSelection is RuleSwapSelection.Action &&
+                                swapSelection != RuleSwapSelection.Action(node.id),
+                            skillCatalog = skillCatalog,
+                            language = language,
+                            onEdit = { onOpenActionToolbox(node.id, actionIdx) },
+                            onClear = { onClearAction(node.id, actionIdx) },
+                            onLongPress = { if (actionIdx == 0) onLongPressAction(node.id) },
+                            onTapForSwap = { if (actionIdx == 0) onTapActionForSwap(node.id) },
+                        )
+                    }
                 }
 
                 // 凹口底部快捷拼接按钮（+ 嵌套如果 / + 动作积木）
@@ -877,7 +1183,7 @@ private fun RuleCBlockNode(
                         shape = RoundedCornerShape(8.dp),
                         color = ActionSkillColor.copy(alpha = 0.16f),
                         border = BorderStroke(1.dp, ActionSkillColor),
-                        modifier = Modifier.clickable { onOpenActionToolbox(node.id) },
+                        modifier = Modifier.clickable { onOpenActionToolbox(node.id, null) },
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
@@ -885,13 +1191,13 @@ private fun RuleCBlockNode(
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Icon(
-                                if (act == null) Icons.Default.Add else Icons.Default.Edit,
+                                Icons.Default.Add,
                                 contentDescription = null,
                                 tint = ActionSkillBorder,
                                 modifier = Modifier.size(14.dp),
                             )
                             Text(
-                                text = if (act == null) "添加动作积木" else "修改动作",
+                                text = if (node.effectiveActions.isEmpty()) "添加动作积木" else "再加一个动作",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = ActionSkillBorder,
@@ -969,11 +1275,15 @@ private fun ConditionReporterBlock(
         is RuleCondition.TargetHpCompare -> "怪物HP ${condition.op.symbol}" to "${condition.percent}%"
         is RuleCondition.TargetIsElite -> "怪物" to "精英"
         is RuleCondition.PlayerHasEffect -> "自身状态" to BattleLogTranslator.displayEffectName(condition.effectName, "zh")
-        is RuleCondition.PlayerVitalCompare -> "自身${condition.vital.name} ${condition.op.symbol}" to "${condition.percent}%"
+        is RuleCondition.PlayerVitalCompare -> "自身${displayVitalKind(condition.vital)} ${condition.op.symbol}" to "${condition.percent}%"
         is RuleCondition.PlayerSparkTriggered -> "生命火花" to "已触发"
         is RuleCondition.EnemyCountCompare -> "存活怪数 ${condition.op.symbol}" to "${condition.count}"
         is RuleCondition.SkillReady -> "技能可用" to BattleLogTranslator.displayEffectName(condition.skillQuery, "zh")
-        is RuleCondition.AllEnemiesHaveEffect -> "所有怪物" to BattleLogTranslator.displayEffectName(condition.effectName, "zh")
+        is RuleCondition.AllEnemiesHaveEffect -> {
+            val eff = BattleLogTranslator.displayEffectName(condition.effectName, "zh")
+            // 取反 = 存在任意一怪没有该状态（不是「所有怪都没有」）
+            if (condition.negated) "存在怪物缺少" to eff else "所有怪物都有" to eff
+        }
         is RuleCondition.PlayerEffectDurationCompare -> "自身倒计时" to "${BattleLogTranslator.displayEffectName(condition.effectName, "zh")} ${condition.op.symbol} ${condition.turns}T"
         is RuleCondition.TargetEffectDurationCompare -> "怪物倒计时" to "${BattleLogTranslator.displayEffectName(condition.effectName, "zh")} ${condition.op.symbol} ${condition.turns}T"
     }
@@ -989,10 +1299,10 @@ private fun ConditionReporterBlock(
                 else -> Color.White.copy(alpha = 0.55f)
             },
         ),
-        modifier = Modifier.combinedClickable(
-            onClick = { if (isSwapTarget) onTapForSwap() },
-            onLongClick = onLongPress,
-        ),
+        modifier = Modifier.clickable {
+            if (RuleDragTracker.shouldSuppressClick()) return@clickable
+            if (isSwapTarget) onTapForSwap()
+        },
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
@@ -1066,6 +1376,8 @@ private fun ActionStackBlock(
         is RuleAction.GuiAlert -> Triple(ActionAlertColor, ActionAlertBorder, "弹窗提醒")
         is RuleAction.GuiToast -> Triple(ActionAlertColor, ActionAlertBorder, "轻提示")
         is RuleAction.PauseHoldAttack -> Triple(ActionAlertColor, ActionAlertBorder, "暂停长按连击")
+        is RuleAction.PlaySound -> Triple(ActionAlertColor, ActionAlertBorder, "提示音")
+        is RuleAction.Vibrate -> Triple(ActionAlertColor, ActionAlertBorder, "振动")
     }
 
     Surface(
@@ -1081,10 +1393,10 @@ private fun ActionStackBlock(
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .combinedClickable(
-                onClick = { if (isSwapTarget) onTapForSwap() else onEdit() },
-                onLongClick = onLongPress,
-            ),
+            .clickable {
+                if (RuleDragTracker.shouldSuppressClick()) return@clickable
+                if (isSwapTarget) onTapForSwap() else onEdit()
+            },
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -1179,6 +1491,22 @@ private fun ActionStackBlock(
                     is RuleAction.PauseHoldAttack -> {
                         Text(
                             text = action.message.ifBlank { "触发后立即中止长按连击模式" },
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    is RuleAction.PlaySound -> {
+                        Text(
+                            text = "🔊 ${RuleAlertSound.fromName(action.sound).labelZh} · 音量 ${action.volumePercent}%",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    is RuleAction.Vibrate -> {
+                        Text(
+                            text = "📳 振动 ${action.durationMs}ms · 强度 ${action.amplitude}",
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -1321,12 +1649,13 @@ internal fun RuleBlockMiniPreview(
                         depth = depth + 1,
                     )
                 }
-                rule.action?.let { act ->
+                rule.effectiveActions.forEachIndexed { actionIdx, act ->
                     val actBg = when (act) {
                         is RuleAction.CastSkill, is RuleAction.CastSequence -> ActionSkillColor
                         is RuleAction.UseItem -> ActionItemColor
                         is RuleAction.BasicAction -> ActionBasicColor
                         is RuleAction.GuiAlert, is RuleAction.GuiToast, is RuleAction.PauseHoldAttack -> ActionAlertColor
+                        is RuleAction.PlaySound, is RuleAction.Vibrate -> ActionAlertColor
                     }
                     Surface(
                         shape = RoundedCornerShape(6.dp),
@@ -1334,7 +1663,12 @@ internal fun RuleBlockMiniPreview(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            text = "那么 ${formatAction(act)}",
+                            // 多动作时标注序号，明确执行顺序
+                            text = if (rule.effectiveActions.size > 1) {
+                                "${actionIdx + 1}. ${formatAction(act)}"
+                            } else {
+                                "那么 ${formatAction(act)}"
+                            },
                             color = Color.White,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -1368,13 +1702,17 @@ private fun ConditionToolboxSheet(
         "副手类型", "副手前缀", "副手后缀",
         "怪物状态", "自身状态", "所有怪物状态",
         "自身效果剩余", "怪物效果剩余",
-        "自身血量<", "怪物血量<", "存活怪数>=",
+        "自身资源比较", "怪物血量比较", "存活怪数>=",
     )
     var condTypeIdx by remember { mutableIntStateOf(0) }
     var condNegated by remember { mutableStateOf(false) }
     var condValue by remember { mutableStateOf("法杖") }
     var durationOp by remember { mutableStateOf(CompareOp.LTE) }
     var durationTurns by remember { mutableStateOf("3") }
+    // 资源/血量比较支持任选资源与比较符，不再硬编码「HP 小于 30%」
+    var vitalKind by remember { mutableStateOf(VitalKind.HP) }
+    var vitalOp by remember { mutableStateOf(CompareOp.LT) }
+    var targetHpOp by remember { mutableStateOf(CompareOp.LT) }
 
     val prefixPresets = remember {
         val core = listOf("疾风", "灼热", "极寒", "闪电", "神圣", "恶魔", "虚空", "魔光", "神秘", "充能", "盾化", "残暴")
@@ -1445,11 +1783,11 @@ private fun ConditionToolboxSheet(
                         11, 12 -> listOf("20", "30", "40", "50", "70")
                         else -> listOf("1", "2", "3", "4", "5")
                     }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                    // 与技能/状态选择一致：平铺自动换行，不再横向滚动
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         quickOptions.forEach { opt ->
                             FilterChip(
@@ -1458,6 +1796,47 @@ private fun ConditionToolboxSheet(
                                 label = { Text(opt, style = MaterialTheme.typography.labelSmall) },
                             )
                         }
+                    }
+                }
+            }
+
+            if (condTypeIdx == 11) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("资源", style = MaterialTheme.typography.labelSmall)
+                    listOf(
+                        VitalKind.HP to "生命",
+                        VitalKind.MP to "魔力",
+                        VitalKind.SP to "灵力",
+                        VitalKind.OVERCHARGE to "斗气",
+                    ).forEach { (kind, label) ->
+                        FilterChip(
+                            selected = vitalKind == kind,
+                            onClick = { vitalKind = kind },
+                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                }
+            }
+            if (condTypeIdx == 11 || condTypeIdx == 12) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("比较", style = MaterialTheme.typography.labelSmall)
+                    val currentOp = if (condTypeIdx == 11) vitalOp else targetHpOp
+                    listOf(CompareOp.LT, CompareOp.LTE, CompareOp.GT, CompareOp.GTE, CompareOp.EQ).forEach { op ->
+                        FilterChip(
+                            selected = currentOp == op,
+                            onClick = {
+                                if (condTypeIdx == 11) vitalOp = op else targetHpOp = op
+                            },
+                            label = { Text(op.symbol, style = MaterialTheme.typography.labelSmall) },
+                        )
                     }
                 }
             }
@@ -1520,8 +1899,8 @@ private fun ConditionToolboxSheet(
                         8 -> RuleCondition.AllEnemiesHaveEffect(v, condNegated)
                         9 -> RuleCondition.PlayerEffectDurationCompare(v, durationOp, durationTurns.toIntOrNull() ?: 3, condNegated)
                         10 -> RuleCondition.TargetEffectDurationCompare(v, durationOp, durationTurns.toIntOrNull() ?: 3, condNegated)
-                        11 -> RuleCondition.PlayerVitalCompare(VitalKind.HP, CompareOp.LT, v.toIntOrNull() ?: 30, condNegated)
-                        12 -> RuleCondition.TargetHpCompare(CompareOp.LT, v.toIntOrNull() ?: 50, condNegated)
+                        11 -> RuleCondition.PlayerVitalCompare(vitalKind, vitalOp, v.toIntOrNull() ?: 30, condNegated)
+                        12 -> RuleCondition.TargetHpCompare(targetHpOp, v.toIntOrNull() ?: 50, condNegated)
                         else -> RuleCondition.EnemyCountCompare(CompareOp.GTE, v.toIntOrNull() ?: 2, condNegated)
                     }
                     onAddCondition(cond)
@@ -1549,7 +1928,7 @@ private fun ActionToolboxSheet(
     onConfirmAction: (RuleAction) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val actionTypes = listOf("顺序使用", "释放技能", "基础动作", "弹窗提醒", "暂停长按")
+    val actionTypes = listOf("顺序使用", "释放技能", "基础动作", "弹窗提醒", "暂停长按", "提示音", "振动")
     var actionTypeIdx by remember(existingAction) {
         mutableIntStateOf(
             when (existingAction) {
@@ -1558,9 +1937,25 @@ private fun ActionToolboxSheet(
                 is RuleAction.BasicAction -> 2
                 is RuleAction.GuiAlert, is RuleAction.GuiToast -> 3
                 is RuleAction.PauseHoldAttack -> 4
+                is RuleAction.PlaySound -> 5
+                is RuleAction.Vibrate -> 6
                 null -> 0
             }
         )
+    }
+
+    // 提示音 / 振动 的参数
+    var soundTypeIdx by remember(existingAction) {
+        mutableIntStateOf(RuleAlertSound.fromName((existingAction as? RuleAction.PlaySound)?.sound).ordinal)
+    }
+    var soundVolume by remember(existingAction) {
+        mutableIntStateOf((existingAction as? RuleAction.PlaySound)?.volumePercent ?: 80)
+    }
+    var vibrateDuration by remember(existingAction) {
+        mutableIntStateOf((existingAction as? RuleAction.Vibrate)?.durationMs ?: 300)
+    }
+    var vibrateAmplitude by remember(existingAction) {
+        mutableIntStateOf((existingAction as? RuleAction.Vibrate)?.amplitude ?: 180)
     }
     var actionParam by remember(existingAction) {
         mutableStateOf(
@@ -1572,6 +1967,8 @@ private fun ActionToolboxSheet(
                 is RuleAction.GuiAlert -> existingAction.message
                 is RuleAction.GuiToast -> existingAction.message
                 is RuleAction.PauseHoldAttack -> existingAction.message
+                is RuleAction.PlaySound -> RuleAlertSound.fromName(existingAction.sound).labelZh
+                is RuleAction.Vibrate -> "${existingAction.durationMs}ms"
                 null -> ""
             }
         )
@@ -1771,6 +2168,57 @@ private fun ActionToolboxSheet(
                 }
             }
 
+            if (actionTypeIdx == 5) {
+                // 提示音：选音色 + 音量
+                Text(
+                    "提示音：",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    RuleAlertSound.entries.forEach { s ->
+                        FilterChip(
+                            selected = soundTypeIdx == s.ordinal,
+                            onClick = { soundTypeIdx = s.ordinal },
+                            label = { Text(s.labelZh) },
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = soundVolume.toString(),
+                    onValueChange = { raw ->
+                        soundVolume = raw.filter { it.isDigit() }.take(3).toIntOrNull()?.coerceIn(0, 100) ?: 0
+                    },
+                    label = { Text("音量（0-100）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            if (actionTypeIdx == 6) {
+                // 振动：时长 + 强度
+                OutlinedTextField(
+                    value = vibrateDuration.toString(),
+                    onValueChange = { raw ->
+                        vibrateDuration = raw.filter { it.isDigit() }.take(4).toIntOrNull()
+                            ?.coerceIn(20, 5000) ?: 100
+                    },
+                    label = { Text("振动时长（毫秒，20-5000）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = vibrateAmplitude.toString(),
+                    onValueChange = { raw ->
+                        vibrateAmplitude = raw.filter { it.isDigit() }.take(3).toIntOrNull()
+                            ?.coerceIn(1, 255) ?: 100
+                    },
+                    label = { Text("振动强度（1-255）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
             if (actionTypeIdx == 2) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
@@ -1852,7 +2300,7 @@ private fun ActionToolboxSheet(
                 }
             }
 
-            if (actionTypeIdx != 2) {
+            if (actionTypeIdx != 2 && actionTypeIdx != 5 && actionTypeIdx != 6) {
                 OutlinedTextField(
                     value = actionParam,
                     onValueChange = { newVal ->
@@ -1913,6 +2361,14 @@ private fun ActionToolboxSheet(
                             title = alertTitle.ifBlank { "战斗提醒" },
                             message = actionParam.ifBlank { "触发提醒条件" },
                             severity = alertSeverity,
+                        )
+                        5 -> RuleAction.PlaySound(
+                            sound = RuleAlertSound.entries[soundTypeIdx.coerceIn(0, RuleAlertSound.entries.lastIndex)].name,
+                            volumePercent = soundVolume.coerceIn(0, 100),
+                        )
+                        6 -> RuleAction.Vibrate(
+                            durationMs = vibrateDuration.coerceIn(20, 5000),
+                            amplitude = vibrateAmplitude.coerceIn(1, 255),
                         )
                         else -> RuleAction.PauseHoldAttack(actionParam.trim())
                     }

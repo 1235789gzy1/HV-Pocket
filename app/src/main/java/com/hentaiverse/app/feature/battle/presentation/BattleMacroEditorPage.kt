@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
@@ -118,6 +119,9 @@ fun BattleMacrosPage(
     var localMacros by remember { mutableStateOf(macros) }
     var draggingMacroId by remember { mutableStateOf<String?>(null) }
     var macroDragOffsetY by remember { mutableFloatStateOf(0f) }
+
+    // 删除宏前二次确认
+    var pendingDeleteMacro by remember { mutableStateOf<BattleMacro?>(null) }
 
     LaunchedEffect(macros) {
         if (draggingMacroId == null) {
@@ -429,7 +433,7 @@ fun BattleMacrosPage(
                                         Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(
-                                        onClick = { onDelete(macro.id) },
+                                        onClick = { pendingDeleteMacro = macro },
                                         modifier = Modifier.size(32.dp),
                                     ) {
                                         Icon(
@@ -445,6 +449,29 @@ fun BattleMacrosPage(
                     }
                 }
             }
+        }
+
+        pendingDeleteMacro?.let { macro ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { pendingDeleteMacro = null },
+                title = { Text("删除宏？", fontWeight = FontWeight.Bold) },
+                text = {
+                    Text("将删除快捷宏「${macro.name.ifBlank { "未命名宏" }}」及其全部步骤，此操作无法撤销。")
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            onDelete(macro.id)
+                            pendingDeleteMacro = null
+                        },
+                    ) {
+                        Text("删除", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingDeleteMacro = null }) { Text("取消") }
+                },
+            )
         }
     }
 }
@@ -491,7 +518,8 @@ fun BattleMacroEditPage(
     var itemCategoryFilter by remember { mutableStateOf("全部") }
     var inputQuery by remember { mutableStateOf("") }
     var selectedSlotKey by remember { mutableStateOf<String?>(null) }
-    var skipBuffName by remember { mutableStateOf("") }
+    // true = 忽略已有效果强制使用；false = 已有对应效果时跳过（效果名由动作自动推导）
+    var ignoreExistingBuff by remember { mutableStateOf(false) }
 
     fun saveAndFinish() {
         onSave(
@@ -673,7 +701,7 @@ fun BattleMacroEditPage(
                                                 is BattleMacroStep.CastSelfMagic -> step.skillQuery
                                             }
                                             selectedSlotKey = (step as? BattleMacroStep.UseItem)?.slotKey
-                                            skipBuffName = step.skipIfBuffActive.orEmpty()
+                                            ignoreExistingBuff = step.skipIfBuffActive.isNullOrBlank()
                                         },
                                         modifier = Modifier.size(32.dp),
                                     ) {
@@ -715,7 +743,7 @@ fun BattleMacroEditPage(
                                 pickerTab = 0
                                 inputQuery = ""
                                 selectedSlotKey = null
-                                skipBuffName = ""
+                                ignoreExistingBuff = false
                             },
                             label = { Text("使用物品 / 卷轴") },
                         )
@@ -725,7 +753,7 @@ fun BattleMacroEditPage(
                                 pickerTab = 1
                                 inputQuery = ""
                                 selectedSlotKey = null
-                                skipBuffName = ""
+                                ignoreExistingBuff = false
                             },
                             label = { Text("自身治疗 / 增益魔法") },
                         )
@@ -756,7 +784,7 @@ fun BattleMacroEditPage(
                                             onClick = {
                                                 inputQuery = ci.itemName
                                                 selectedSlotKey = ci.slotKey
-                                                skipBuffName = ""
+                                                ignoreExistingBuff = false
                                             },
                                             label = { com.hentaiverse.app.core.ui.components.HvItemLabel(ci.itemName, "[${ci.slotLabel}] $disp", style = MaterialTheme.typography.labelSmall) },
                                         )
@@ -794,7 +822,7 @@ fun BattleMacroEditPage(
                                         onClick = {
                                             inputQuery = entry.nameEn
                                             selectedSlotKey = carried?.slotKey
-                                            skipBuffName = ""
+                                            ignoreExistingBuff = false
                                         },
                                         label = { com.hentaiverse.app.core.ui.components.HvItemLabel(entry.nameEn, chipLabel, style = MaterialTheme.typography.labelSmall) },
                                     )
@@ -828,7 +856,7 @@ fun BattleMacroEditPage(
                             language = language,
                             onPick = { picked ->
                                 inputQuery = picked
-                                skipBuffName = ""
+                                ignoreExistingBuff = false
                             },
                         )
                     }
@@ -850,19 +878,54 @@ fun BattleMacroEditPage(
                         modifier = Modifier.fillMaxWidth(),
                     )
 
-                    OutlinedTextField(
-                        value = skipBuffName,
-                        onValueChange = { skipBuffName = it },
-                        label = { Text("跳过条件：已有此状态时跳过（留空则不跳过）") },
-                        singleLine = true,
+                    // 用单选框代替原来的「跳过条件」文本框：效果名由动作自动推导，无需手填。
+                    val derivedBuff = when {
+                        pickerTab == 0 -> BattleMacroEngine.defaultBuffForItem(
+                            BattleMacroEngine.canonicalizeItemQuery(inputQuery),
+                        )
+                        else -> BattleMacroEngine.defaultBuffForSkill(
+                            BattleMacroEngine.canonicalizeSkillQuery(inputQuery),
+                        )
+                    }
+                    val buffHint = when {
+                        ignoreExistingBuff -> "强制使用：即使身上已有对应效果也会再次使用"
+                        derivedBuff.isNullOrBlank() -> "已有对应效果时跳过（该动作没有可判断的效果，将始终执行）"
+                        else -> "已有「${BattleLogTranslator.displayEffectName(derivedBuff, language)}」时跳过"
+                    }
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                    )
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = ignoreExistingBuff,
+                            onCheckedChange = { ignoreExistingBuff = it },
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "忽略已有效果强制使用",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = buffHint,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
 
                     Button(
                         onClick = {
                             val q = inputQuery.trim()
                             if (q.isEmpty()) return@Button
-                            val skip = skipBuffName.trim().takeIf { it.isNotEmpty() }
+                            // 未勾选「强制使用」时，自动用该动作对应的效果名作为跳过条件
+                            val skip = if (ignoreExistingBuff) {
+                                null
+                            } else if (pickerTab == 0) {
+                                BattleMacroEngine.defaultBuffForItem(BattleMacroEngine.canonicalizeItemQuery(q))
+                            } else {
+                                BattleMacroEngine.defaultBuffForSkill(BattleMacroEngine.canonicalizeSkillQuery(q))
+                            }
                             val newStep = if (pickerTab == 0) {
                                 BattleMacroStep.UseItem(
                                     itemQuery = q,
@@ -885,7 +948,7 @@ fun BattleMacroEditPage(
                             editingStepId = null
                             inputQuery = ""
                             selectedSlotKey = null
-                            skipBuffName = ""
+                            ignoreExistingBuff = false
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -896,7 +959,7 @@ fun BattleMacroEditPage(
                             editingStepId = null
                             inputQuery = ""
                             selectedSlotKey = null
-                            skipBuffName = ""
+                            ignoreExistingBuff = false
                         }) { Text("取消编辑") }
                     }
                 }

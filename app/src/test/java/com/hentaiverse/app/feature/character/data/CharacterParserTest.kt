@@ -99,6 +99,29 @@ class CharacterParserTest {
     }
 
     @Test
+    fun `parses isekai season vitals and nested combat groups`() {
+        val html = """
+            <div id="navbar">
+              <div id="stamina_readout"><div></div><div><div class="fc4"><div>Stamina: 43</div></div></div><img title="Stamina: Normal."></div>
+              <div id="level_readout"><div class="fc4"><div>PFUDOR Lv.319</div></div></div>
+              <div id="level_details"><p>9,686,807,357 / 9,991,453,198</p><p>Next: 304,645,841</p></div>
+              <div id="world_readout">Isekai</div><div id="world_text"><p>2026 Season 2</p></div>
+            </div>
+            <div id="eqch_stats"><div id="stats_scrollable">
+              <div class="spc"><div class="fc2"><div>Mainhand Attack</div></div></div>
+              <table><tr><td>20.0</td><td>Crushing Damage</td></tr></table>
+              <div class="spc"><div class="fc2"><div>Vitals</div></div></div>
+              <table><tr><td>510</td><td>Base Health</td></tr></table>
+            </div></div>
+        """.trimIndent()
+        val page = charParser.parse(html, "https://alt.hentaiverse.org/isekai/?s=Character&ss=ch")
+        assertEquals("43", page.stamina)
+        assertEquals("PFUDOR Lv.319", page.levelText)
+        assertEquals("Isekai", page.worldName)
+        assertEquals(listOf("Mainhand Attack", "Vitals"), page.combatStatGroups.map { it.title })
+    }
+
+    @Test
     fun `attribute exp calculator matches ehwiki curve within 1 exp`() {
         val c500 = AttributeExpCalculator.stepCost(500)
         val c565 = AttributeExpCalculator.stepCost(565)

@@ -89,6 +89,9 @@ data class MacroItemCatalogEntry(
  */
 object BattleMacroEngine {
 
+    /** 逃跑技能 ID（HV 快捷栏：lock_action(this,1,'magic',1001)）。 */
+    const val FLEE_SKILL_ID = 1001
+
     /** 允许在快捷宏中使用的自身治疗/增益魔法 ID 白名单（严格剔除所有攻击/减益魔法）。 */
     val SELF_ONLY_SKILL_IDS: Set<Int> = setOf(
         311, // Cure
@@ -140,13 +143,14 @@ object BattleMacroEngine {
         MacroItemCatalogEntry("Infusion of Gaia", "魔药", defaultBuffEn = "Infused Gaia"),
         MacroItemCatalogEntry("Flower Vase", "魔药"),
         MacroItemCatalogEntry("Bubble-Gum", "魔药"),
-        // 卷轴
+        // 卷轴（HV 实际 7 种：战斗页 ikey_s1..s6 会出现以下任意组合）
         MacroItemCatalogEntry("Scroll of Swiftness", "卷轴", defaultBuffEn = "Hastened"),
         MacroItemCatalogEntry("Scroll of Protection", "卷轴", defaultBuffEn = "Protection"),
         MacroItemCatalogEntry("Scroll of Shadows", "卷轴", defaultBuffEn = "Shadow Veil"),
         MacroItemCatalogEntry("Scroll of Absorption", "卷轴", defaultBuffEn = "Absorbing Ward"),
         MacroItemCatalogEntry("Scroll of Life", "卷轴", defaultBuffEn = "Spark of Life"),
         MacroItemCatalogEntry("Scroll of the Gods", "卷轴", defaultBuffEn = "Protection"),
+        MacroItemCatalogEntry("Scroll of the Avatar", "卷轴"),
     )
 
     fun filterSelfOnlySkills(catalog: List<RuleSkillCatalogEntry>): List<RuleSkillCatalogEntry> {
@@ -342,6 +346,9 @@ object BattleMacroEngine {
         "生命卷轴" to "Scroll of Life",
         "众神卷轴" to "Scroll of the Gods",
         "神之卷轴" to "Scroll of the Gods",
+        "化身卷轴" to "Scroll of the Avatar",
+        "圣像卷轴" to "Scroll of the Avatar",
+        "阿凡达卷轴" to "Scroll of the Avatar",
     )
 
     private val LEGACY_SKILL_ALIASES_TO_EN: Map<String, String> = mapOf(
@@ -392,6 +399,8 @@ object BattleMacroEngine {
     )
 
     private fun isSelfOnlySkill(skillId: Int, isFriendlyFlag: Boolean): Boolean {
+        // 逃跑虽然按「自身动作」提交，但它不是增益/治疗，不能出现在快捷宏的自身技能候选里
+        if (skillId == FLEE_SKILL_ID) return false
         if (skillId in SELF_ONLY_SKILL_IDS) return true
         val school = SKILL_SCHOOL[skillId]
         if (school == MagicSchool.CURATIVE || school == MagicSchool.SUPPORT) return true

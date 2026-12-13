@@ -50,6 +50,7 @@ class HvKeepAliveService : Service() {
     @Inject lateinit var newsMonitorManager: NewsMonitorManager
     @Inject lateinit var trainingPlanManager: TrainingPlanManager
     @Inject lateinit var lotteryBetTracker: LotteryBetTracker
+    @Inject lateinit var lotteryAutoRefresher: com.hentaiverse.app.feature.bazaar.data.LotteryAutoRefresher
     @Inject lateinit var httpClient: HvHttpClient
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -131,8 +132,13 @@ class HvKeepAliveService : Service() {
                         // 2. Training completion & Training Plan auto-runner + Lottery draw results (every 5 minutes)
                         if (now - lastTrainingPollMs >= TRAINING_POLL_INTERVAL_MS) {
                             lastTrainingPollMs = now
-                            activeTrainingEn = trainingPlanManager.checkAndAdvanceFromBackground()
-                            lotteryBetTracker.checkPendingResults(now)
+                            if (!prefs.isekaiMode) {
+                                activeTrainingEn = trainingPlanManager.checkAndAdvanceFromBackground()
+                                lotteryBetTracker.checkPendingResults(now)
+                                // 跨过开奖边界（武器 UTC00:00 / 防具 UTC12:00）时自动刷新当期彩票，
+                                // 这样即使 App 长期挂在后台，新一天的彩票也会自己就位，不必重建主页。
+                                runCatching { lotteryAutoRefresher.refreshIfDue(now) }
+                            }
                         }
                     }
 

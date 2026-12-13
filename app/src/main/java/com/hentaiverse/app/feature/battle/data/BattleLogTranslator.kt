@@ -325,9 +325,17 @@ object BattleLogTranslator {
         val trimmed = raw.trim()
         val hasScroll = trimmed.endsWith("(Scroll)", ignoreCase = true)
         val base = if (hasScroll) trimmed.dropLast(8).trim() else trimmed
-        val translated = exactDictionary.firstOrNull { it.first.equals(base, ignoreCase = true) }?.second ?: base
+        val translated = exactDictionary.firstOrNull { it.first.equals(base, ignoreCase = true) }?.second
+            // 兜底：忽略大小写/空格/连字符/下划线的宽松匹配。
+            // HV 的效果名会随来源变化（如 "Ether Tap" / "Ethertap" / "Ether-Tap"），
+            // 严格 equals 会让这些合法状态直接漏译显示英文。
+            ?: exactDictionary.firstOrNull { looseKey(it.first) == looseKey(base) }?.second
+            ?: base
         return if (hasScroll) "$translated (卷轴)" else translated
     }
+
+    private fun looseKey(text: String): String =
+        text.trim().lowercase().replace(Regex("""[\s\-_.·'’]+"""), "")
 
     /**
      * Buff/Debuff 效果说明中文翻译：

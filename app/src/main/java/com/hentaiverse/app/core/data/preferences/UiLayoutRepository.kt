@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -37,14 +39,36 @@ data class UiLayoutConfig(
     val homeModuleOrder: List<String> = DEFAULT_HOME_MODULES,
     val hiddenHomeModules: Set<String> = emptySet(),
     val expandedStatGroups: Set<String> = DEFAULT_EXPANDED_STAT_GROUPS,
+    @kotlinx.serialization.Transient val isIsekaiLayout: Boolean = false,
 ) {
     fun normalizedCharacterTabs(): List<String> = normalizeOrder(characterTabOrder, DEFAULT_CHARACTER_TABS)
+        .filterNot { isIsekaiLayout && it in ISEKAI_UNAVAILABLE_CHARACTER_TABS }
     fun normalizedBazaarTabs(): List<String> = normalizeOrder(bazaarTabOrder, DEFAULT_BAZAAR_TABS)
+        .filterNot { isIsekaiLayout && it in ISEKAI_UNAVAILABLE_BAZAAR_TABS }
     fun normalizedBattleTabs(): List<String> = normalizeOrder(battleTabOrder, DEFAULT_BATTLE_TABS)
     fun normalizedArmoryTabs(): List<String> = normalizeOrder(armoryTabOrder, DEFAULT_ARMORY_TABS)
     fun normalizedMarketTabs(): List<String> = normalizeOrder(marketTabOrder, DEFAULT_MARKET_TABS)
     fun normalizedMailTabs(): List<String> = normalizeOrder(mailTabOrder, DEFAULT_MAIL_TABS)
     fun normalizedHomeModules(): List<String> = normalizeOrder(homeModuleOrder, DEFAULT_HOME_MODULES)
+
+    /** 运行时过滤不改变保存的排序，两个世界分别保留各自的配置。 */
+    fun forWorld(isIsekai: Boolean): UiLayoutConfig = copy(
+        isIsekaiLayout = isIsekai,
+        hiddenHomeModules = if (isIsekai) {
+            hiddenHomeModules + ISEKAI_UNAVAILABLE_HOME_MODULES
+        } else {
+            hiddenHomeModules
+        },
+    )
+
+    fun availableCharacterTabs(isIsekai: Boolean): List<String> = normalizedCharacterTabs()
+        .filterNot { isIsekai && it in ISEKAI_UNAVAILABLE_CHARACTER_TABS }
+
+    fun availableBazaarTabs(isIsekai: Boolean): List<String> = normalizedBazaarTabs()
+        .filterNot { isIsekai && it in ISEKAI_UNAVAILABLE_BAZAAR_TABS }
+
+    fun availableHomeModules(isIsekai: Boolean): List<String> = normalizedHomeModules()
+        .filterNot { isIsekai && it in ISEKAI_UNAVAILABLE_HOME_MODULES }
 
     companion object {
         // 二级菜单：角色
@@ -75,6 +99,15 @@ data class UiLayoutConfig(
             BAZAAR_MONSTER_LAB, BAZAAR_ITEM_SHOP, BAZAAR_SHRINE, BAZAAR_MARKET,
             BAZAAR_ARMORY, BAZAAR_MAIL, BAZAAR_LOTTERY, BAZAAR_EXCHANGE,
         )
+
+        val ISEKAI_UNAVAILABLE_CHARACTER_TABS = setOf(CHAR_TRAINING, CHAR_HATH_PERKS)
+        val ISEKAI_UNAVAILABLE_BAZAAR_TABS = setOf(BAZAAR_MONSTER_LAB, BAZAAR_LOTTERY, BAZAAR_EXCHANGE)
+
+        /**
+         * 异世界首页不应出现的模块：彩票（赛季服无彩票）与随机遭遇战/新闻面板
+         * （Random Encounter 只存在于主世界，留在异世界首页只会显示主世界的状态）。
+         */
+        val ISEKAI_UNAVAILABLE_HOME_MODULES = setOf(HOME_LOTTERIES, HOME_NEWS_ENCOUNTER)
 
         // 二级菜单：战斗
         const val BATTLE_ARENA = "arena"
@@ -134,35 +167,40 @@ data class UiLayoutConfig(
 }
 
 val LocalUiLayoutConfig = compositionLocalOf { UiLayoutConfig() }
+val LocalIsIsekai = compositionLocalOf { false }
 
 @Singleton
 class UiLayoutRepository @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val preferencesRepository: AppPreferencesRepository,
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
     private val keyConfig = stringPreferencesKey("ui_layout_config_json")
+    private val keyIsekaiConfig = stringPreferencesKey("ui_layout_config_isekai_json")
 
-    val config: Flow<UiLayoutConfig> = context.uiLayoutDataStore.data.map { prefs ->
-        val raw = prefs[keyConfig]
-        if (raw.isNullOrBlank()) {
-            UiLayoutConfig()
-        } else {
-            runCatching { json.decodeFromString<UiLayoutConfig>(raw) }
-                .onFailure { Timber.w(it, "Failed to decode UiLayoutConfig; using defaults") }
-                .getOrElse { UiLayoutConfig() }
-        }
+    val config: Flow<UiLayoutConfig> = combine(
+        context.uiLayoutDataStore.data,
+        preferencesRepository.prefs.map { it.isekaiMode },
+    ) { prefs, isIsekai ->
+        decodeConfig(prefs[if (isIsekai) keyIsekaiConfig else keyConfig]).forWorld(isIsekai)
+    }
+
+    private fun decodeConfig(raw: String?): UiLayoutConfig = if (raw.isNullOrBlank()) {
+        UiLayoutConfig()
+    } else {
+        runCatching { json.decodeFromString<UiLayoutConfig>(raw) }
+            .onFailure { Timber.w(it, "Failed to decode UiLayoutConfig; using defaults") }
+            .getOrElse { UiLayoutConfig() }
     }
 
     suspend fun updateConfig(transform: (UiLayoutConfig) -> UiLayoutConfig) {
+        val key = if (preferencesRepository.prefs.first().isekaiMode) keyIsekaiConfig else keyConfig
         context.uiLayoutDataStore.edit { prefs ->
-            val current = prefs[keyConfig]?.let {
-                runCatching { json.decodeFromString<UiLayoutConfig>(it) }.getOrNull()
-            } ?: UiLayoutConfig()
-            val updated = transform(current)
-            prefs[keyConfig] = json.encodeToString(updated)
+            val updated = transform(decodeConfig(prefs[key]))
+            prefs[key] = json.encodeToString(updated)
         }
     }
 
@@ -178,8 +216,9 @@ class UiLayoutRepository @Inject constructor(
     }
 
     suspend fun resetAll() {
+        val key = if (preferencesRepository.prefs.first().isekaiMode) keyIsekaiConfig else keyConfig
         context.uiLayoutDataStore.edit { prefs ->
-            prefs.remove(keyConfig)
+            prefs.remove(key)
         }
     }
 }

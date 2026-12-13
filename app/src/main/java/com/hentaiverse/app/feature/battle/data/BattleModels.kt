@@ -67,6 +67,7 @@ data class BattleItem(
     val name: String,
     val skillId: Int,
     val isScroll: Boolean = false,
+    val isInfusion: Boolean = false,
     val isAvailable: Boolean = true,
     val cooldownTurns: Int? = null,
 ) {
@@ -162,6 +163,8 @@ data class BattleRiddleData(
 /** 完整战斗页面解析结果。 */
 data class BattlePage(
     val isInBattle: Boolean,
+    /** 本场战斗是否发生在异世界（赛季服），用于界面配色区分两个世界。 */
+    val isIsekaiWorld: Boolean = false,
     val battleToken: String = "",   // 战斗会话 token（用于提交动作请求）
     val vitals: BattleVitals = BattleVitals(),
     val playerEffects: List<BattleEffect> = emptyList(),

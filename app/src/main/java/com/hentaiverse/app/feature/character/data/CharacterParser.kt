@@ -188,7 +188,7 @@ class CharacterParser @Inject constructor() {
         val magicProf = parseTwoColTable(profTables.getOrNull(1))
 
         // Combat Stats (#eqch_right or #stats_scrollable)
-        val combatContainer = doc.selectFirst("#eqch_right") ?: doc.selectFirst("#stats_scrollable")
+        val combatContainer = doc.selectFirst("#stats_scrollable") ?: doc.selectFirst("#eqch_stats, #eqch_right")
         val combatGroups = parseCombatStatGroups(combatContainer)
 
         return CharacterOverviewPage(

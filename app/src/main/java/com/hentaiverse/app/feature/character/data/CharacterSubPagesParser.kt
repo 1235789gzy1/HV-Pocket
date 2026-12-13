@@ -769,20 +769,25 @@ class CharacterSubPagesParser @Inject constructor() {
 
         val html = doc.html()
         val startTime = Regex("""var\s+start_time\s*=\s*(\d+)""").find(html)?.groupValues?.getOrNull(1)?.toLongOrNull()
-        val totalTime = Regex("""var\s+total_time\s*=\s*(\d+)""").find(html)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
         val endTime = Regex("""var\s+end_time\s*=\s*(\d+)""").find(html)?.groupValues?.getOrNull(1)?.toLongOrNull()
-        val remainingSec = if (startTime != null && endTime != null) {
-            (endTime - startTime).coerceAtLeast(0L)
-        } else 0L
+        val declaredTotal = Regex("""var\s+total_time\s*=\s*(\d+)""").find(html)?.groupValues?.getOrNull(1)?.toLongOrNull()
 
+        // `end_time - start_time` 恒等于 total_time（训练总时长），绝不能当成剩余时间 ——
+        // 那会让「剩余」永远是总时长，排期与完成判定全部失真。
+        val totalTime = declaredTotal
+            ?: if (startTime != null && endTime != null) (endTime - startTime).coerceAtLeast(0L) else 0L
+
+        // #train_progcnt 由服务器渲染，是唯一可信的「已进行百分比」。
+        // start_time / end_time 位于服务器时间轴，本地无法直接相减得到剩余秒数。
         val pctFromDom = doc.selectFirst("#train_progcnt")?.text()?.trim()?.toFloatOrNull()
-        val progressPct = when {
-            totalTime > 0L && remainingSec >= 0L && endTime != null -> {
-                (((totalTime - remainingSec).coerceAtLeast(0L)).toFloat() / totalTime.toFloat() * 100f).coerceIn(0f, 100f)
-            }
-            pctFromDom != null -> pctFromDom.coerceIn(0f, 100f)
-            else -> 0f
+            ?.coerceIn(0f, 100f)
+        val remainingSec: Long = if (totalTime > 0L && pctFromDom != null) {
+            Math.round(totalTime.toDouble() * ((100.0 - pctFromDom.toDouble()) / 100.0)).coerceIn(0L, totalTime)
+        } else {
+            0L // 未知剩余时间时返回 0，禁止再退回「总时长」
         }
+
+        val progressPct = pctFromDom ?: 0f
 
         val remainingMatch = Regex("""(\d+\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?:\s*(?:and|,)?\s*\d+\s*(?:minutes?|mins?|m|seconds?|secs?|s))*)""", RegexOption.IGNORE_CASE)
             .find(text)?.groupValues?.getOrNull(1)?.trim()

@@ -15,6 +15,11 @@ enum class EquipSortOption {
     QUALITY_ASC,
     PREFIX_ASC,
     SUFFIX_ASC,
+    NAME_ASC,
+    ;
+
+    /** 是否有可比较的排序键（用于 UI 显示当前排序）。 */
+    val isNameSort: Boolean get() = this == NAME_ASC
 }
 
 /**
@@ -26,9 +31,21 @@ data class EquipFilterState(
     val selectedQualities: Set<EquipmentQuality> = emptySet(),
     val selectedPrefixes: Set<String> = emptySet(),
     val selectedSuffixes: Set<String> = emptySet(),
+    /** 名称关键词（逗号分隔，需全部命中；例如 "cotton, phase" 找棉布相位甲）。 */
+    val nameKeywords: String = "",
 ) {
+    /** 拆分后的关键词列表（小写、去重、去空）。 */
+    val keywordList: List<String>
+        get() = nameKeywords.split(",", "，")
+            .map { it.trim().lowercase(Locale.ROOT) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+
     val hasActiveFilters: Boolean
-        get() = selectedQualities.isNotEmpty() || selectedPrefixes.isNotEmpty() || selectedSuffixes.isNotEmpty()
+        get() = selectedQualities.isNotEmpty() ||
+            selectedPrefixes.isNotEmpty() ||
+            selectedSuffixes.isNotEmpty() ||
+            keywordList.isNotEmpty()
 
     val isModified: Boolean
         get() = hasActiveFilters || sort != EquipSortOption.DEFAULT
@@ -72,6 +89,8 @@ data class ParsedEquipEntry<T>(
     val prefixCategory: AffixColorCategory,
     val suffixKey: String,
     val suffixCategory: AffixColorCategory,
+    /** 小写后的完整名称，用于关键词筛选。 */
+    val nameLower: String = "",
 )
 
 /**
@@ -106,6 +125,7 @@ object EquipmentFilterSortEngine {
                 prefixCategory = parts.prefixCategory,
                 suffixKey = suffixKey,
                 suffixCategory = parts.suffixCategory,
+                nameLower = rawName.lowercase(Locale.ROOT),
             )
         }
     }
@@ -189,10 +209,12 @@ object EquipmentFilterSortEngine {
         val filtered = if (!state.hasActiveFilters) {
             entries
         } else {
+            val keywords = state.keywordList
             entries.filter { e ->
                 (state.selectedQualities.isEmpty() || e.quality in state.selectedQualities) &&
                     (state.selectedPrefixes.isEmpty() || e.prefixKey in state.selectedPrefixes) &&
-                    (state.selectedSuffixes.isEmpty() || e.suffixKey in state.selectedSuffixes)
+                    (state.selectedSuffixes.isEmpty() || e.suffixKey in state.selectedSuffixes) &&
+                    (keywords.isEmpty() || keywords.all { e.nameLower.contains(it) })
             }
         }
 
@@ -217,6 +239,11 @@ object EquipmentFilterSortEngine {
             EquipSortOption.SUFFIX_ASC -> filtered.sortedWith(
                 compareBy<ParsedEquipEntry<T>> { it.suffixKey == EquipFilterState.NO_AFFIX }
                     .thenBy { it.suffixKey.lowercase(Locale.ROOT) }
+                    .thenByDescending { it.quality.grade }
+                    .thenBy { it.originalIndex },
+            )
+            EquipSortOption.NAME_ASC -> filtered.sortedWith(
+                compareBy<ParsedEquipEntry<T>> { it.nameLower }
                     .thenByDescending { it.quality.grade }
                     .thenBy { it.originalIndex },
             )

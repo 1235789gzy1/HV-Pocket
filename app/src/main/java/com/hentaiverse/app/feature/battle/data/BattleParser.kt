@@ -1,5 +1,6 @@
 package com.hentaiverse.app.feature.battle.data
 
+import com.hentaiverse.app.core.hv.SkillTargetRegistry
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import javax.inject.Inject
@@ -21,6 +22,27 @@ class BattleParser @Inject constructor() {
 
     fun parse(html: String, baseUri: String = "https://hentaiverse.org/"): BattlePage {
         val doc = Jsoup.parse(html, baseUri)
+        return parseDocument(doc, html, baseUri)
+    }
+
+    /**
+     * 战斗页高频路径专用：同一份 HTML 只做一次 Jsoup 解析，同时产出结算快照与页面模型。
+     * 之前 `BattleSnapshot.fromHtml` 与 `parse` 各自 `Jsoup.parse` 一次，等于把整页解析了两遍。
+     */
+    internal fun parseWithSnapshot(
+        html: String,
+        baseUri: String = "https://hentaiverse.org/",
+    ): Pair<BattleSnapshot, BattlePage> {
+        val doc = Jsoup.parse(html, baseUri)
+        return BattleSnapshot.fromDocument(doc) to parseDocument(doc, html, baseUri)
+    }
+
+    /** 复用已解析的 [doc]，避免重复解析。 */
+    fun parseDocument(
+        doc: Document,
+        html: String,
+        baseUri: String = "https://hentaiverse.org/",
+    ): BattlePage {
         val riddle = parseRiddle(doc, baseUri)
         val isInBattle = doc.selectFirst("#textlog") != null || doc.selectFirst("#pane_vitals") != null
         if (!isInBattle) return BattlePage(isInBattle = false, riddle = riddle)
@@ -29,10 +51,14 @@ class BattleParser @Inject constructor() {
         val playerEffects = parseEffectsFromImgs(doc.select("#pane_effects img"))
         val logEntries = parseLog(doc)
         val sparkTriggered = detectSparkTriggered(doc, logEntries)
+        // 战斗所属世界：以实际页面为准（异世界爬塔时也可能通过通知进入主世界遭遇战）。
+        val isIsekaiWorld = baseUri.contains("/isekai/", ignoreCase = true) ||
+            doc.selectFirst("#world_readout")?.text()?.contains("Isekai", ignoreCase = true) == true
         return BattlePage(
             isInBattle = true,
+            isIsekaiWorld = isIsekaiWorld,
             battleToken = parseBattleToken(html),
-            vitals = parseVitals(doc),
+            vitals = parseVitals(doc, playerEffects, logEntries),
             playerEffects = playerEffects,
             sparkTriggered = sparkTriggered,
             actions = parseActions(doc),
@@ -49,10 +75,17 @@ class BattleParser @Inject constructor() {
     private fun parseBattleToken(html: String): String =
         Regex("""var battle_token\s*=\s*"([^"]+)"""").find(html)?.groupValues?.get(1).orEmpty()
 
-    private fun parseVitals(doc: Document): BattleVitals {
+    private fun parseVitals(
+        doc: Document,
+        playerEffects: List<BattleEffect>,
+        logEntries: List<BattleLogEntry>,
+    ): BattleVitals {
         val (ocPercent, ocOrbs) = parseOvercharge(doc)
-        val spiritSrc = doc.selectFirst("#ckey_spirit")?.attr("src").orEmpty()
-        val isSpiritActive = spiritSrc.contains("spirit_a", ignoreCase = true)
+        // 斗气：`#vrc` / `#dvrc` 直接给出 0..250 的百分比数值，比条宽/点数更精确。
+        val ocFromReadout = doc.selectFirst("#vrc, #dvrc")?.text()
+            ?.filter { it.isDigit() }
+            ?.toIntOrNull()
+            ?.coerceIn(0, 250)
         return BattleVitals(
             hp = doc.selectFirst("#vrhd, #dvrhd")?.text()?.trim().orEmpty(),
             mp = doc.selectFirst("#vrm, #dvrm")?.text()?.trim().orEmpty(),
@@ -60,10 +93,32 @@ class BattleParser @Inject constructor() {
             hpPercent = parsePlayerBarPercent(doc, "#vbh", "img[src$=green.png]"),
             mpPercent = parsePlayerBarPercent(doc, "#vbm", "img[src$=bar_blue.png]"),
             spPercent = parsePlayerBarPercent(doc, "#vbs", "img[src$=bar_red.png]"),
-            overchargePercent = ocPercent,
-            overchargeOrbs = ocOrbs,
-            spiritStanceActive = isSpiritActive,
+            overchargePercent = ocFromReadout ?: ocPercent,
+            overchargeOrbs = if (ocFromReadout != null) ocFromReadout / 25f else ocOrbs,
+            spiritStanceActive = parseSpiritStanceActive(playerEffects, logEntries),
         )
+    }
+
+    /**
+     * 灵动架势是否已开启。
+     *
+     * 不能用 `#ckey_spirit` 的图标判断：斗气将满时 HV 会把按钮换成 `spirit_a.png`（=可开启），
+     * 那只是「亮起」提示，并不代表已经开启——原实现因此误判为已开启，导致按钮状态错乱、开关失效。
+     * 可靠依据是状态栏的 Spirit Stance 效果，其次是战斗日志里最近一次 Engaged/Disabled。
+     */
+    private fun parseSpiritStanceActive(
+        playerEffects: List<BattleEffect>,
+        logEntries: List<BattleLogEntry>,
+    ): Boolean {
+        if (playerEffects.any { it.name.trim().equals("Spirit Stance", ignoreCase = true) }) return true
+        // #textlog 最新一回合在前：取最近一条切换记录
+        for (entry in logEntries.take(30)) {
+            val raw = entry.raw.trim()
+            if (raw.contains("Spirit Stance Engaged", ignoreCase = true)) return true
+            if (raw.contains("Spirit Stance Disabled", ignoreCase = true)) return false
+            if (raw.contains("Spirit Stance Exhausted", ignoreCase = true)) return false
+        }
+        return false
     }
 
     /** 解析斗气值（bar_orange.png 进度条模式 或 #vcp 血条上方小黄点模式，满值 10 颗 / 250%）。 */
@@ -98,18 +153,40 @@ class BattleParser @Inject constructor() {
         return 0 to 0f
     }
 
-    /** 玩家血条百分比：支持 #vbh/#vbm/#vbs（288px/207px）及双条模式（414px/496px）。 */
+    /** 双条布局三条均为414px；标准布局生命496px、魔力和灵力207px。 */
     private fun parsePlayerBarPercent(doc: Document, id: String, altImgSelector: String): Int {
-        val img = doc.selectFirst("$id img") ?: doc.selectFirst(altImgSelector) ?: return 100
-        val style = img.attr("style")
-        val px = Regex("""width\s*:\s*(\d+(?:\.\d+)?)""").find(style)?.groupValues?.get(1)?.toFloatOrNull() ?: return 100
-        val hasDoubleBars = doc.selectFirst("#dvrhd") != null
+        val doubleId = "#d${id.removePrefix("#")}"
+        val doubleBar = doc.selectFirst("$doubleId img")
+        val standardBar = doc.selectFirst("$id img")
+        val fallback = if (id == "#vbh") {
+            doc.selectFirst("#pane_vitals img[src*=bar_dgreen], #pane_vitals img[src*=bar_green]")
+        } else doc.selectFirst(altImgSelector)
+        val img = doubleBar ?: standardBar ?: fallback ?: return 100
+        val px = readBarWidthPx(img) ?: return 100
         val maxPx = when {
-            hasDoubleBars -> 414f
-            id == "#vbh" && px > 288f -> 496f
-            else -> 288f
+            doubleBar != null -> 414f
+            id == "#vbh" -> 496f
+            // 单条布局里蓝/红条的满值是 207px；只有明显超出时才按双条的 414 处理
+            px > 207f -> 414f
+            else -> 207f
         }
         return ((px / maxPx) * 100).toInt().coerceIn(0, 100)
+    }
+
+    /** 读取进度条像素宽度：内联 style → width 属性 → 最近一层带 px 宽度的父容器。 */
+    private fun readBarWidthPx(img: org.jsoup.nodes.Element): Float? {
+        val widthPattern = Regex("""width\s*:\s*(\d+(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
+        widthPattern.find(img.attr("style"))?.groupValues?.get(1)?.toFloatOrNull()?.let { return it }
+        img.attr("width").toFloatOrNull()?.let { return it }
+        var parent = img.parent()
+        var hops = 0
+        while (parent != null && hops < 2) {
+            val px = widthPattern.find(parent.attr("style"))?.groupValues?.get(1)?.toFloatOrNull()
+            if (px != null && px <= 600f) return px
+            parent = parent.parent()
+            hops++
+        }
+        return null
     }
 
     private fun parseActions(doc: Document): List<BattleAction> {
@@ -137,11 +214,20 @@ class BattleParser @Inject constructor() {
         return doc.select("#quickbar .btqs").mapNotNull { el ->
             val onclick = el.attr("onclick")
             val onmouseover = el.attr("onmouseover")
+            // 快捷栏可以放物品/卷轴/注射剂，它们的 tooltip 是 set_infopane_item(...)，
+            // 归 parseItems 处理；若当技能解析会在快捷技能栏冒出 "105"、"6" 这类数字项，
+            // 并且点击时会用错 mode（表现为物品按钮位置乱跳、使用失败）。
+            if (onmouseover.contains("set_infopane_item", true) ||
+                onmouseover.contains("set_infopane_powerup", true) ||
+                onmouseover.contains("set_infopane_gem", true) ||
+                el.selectFirst("[id^=ikey_]") != null
+            ) return@mapNotNull null
             val modeAndIdMatch = quickSkillId.find(onclick)
             val fallbackId = if (modeAndIdMatch == null) {
                 quickSkillFallbackId.find(onclick)?.groupValues?.get(1)?.toIntOrNull()
             } else null
             val activeId = modeAndIdMatch?.groupValues?.get(2)?.toIntOrNull() ?: fallbackId
+            if (activeId != null && activeId in ITEM_SLOT_SKILL_IDS) return@mapNotNull null
             val actionMode = modeAndIdMatch?.groupValues?.get(1)?.lowercase()
                 ?: if (onclick.contains("'skill'") || onclick.contains("\"skill\"")) "skill" else "magic"
             val tooltipName = spellTooltip.find(onmouseover)?.groupValues?.get(2)
@@ -159,9 +245,12 @@ class BattleParser @Inject constructor() {
                 .find(hotkeyImg)?.groupValues?.get(1)
                 ?.takeIf { !it.equals("b", ignoreCase = true) }
                 .orEmpty()
-            val isFriendly = onclick.contains("set_friendly_skill") ||
+            // 释放目标以全局 SkillTargetRegistry 为准，页面 onclick / 法术分类只作为未收录技能的回退。
+            // 这样逃跑(Flee)、自定义快捷栏技能都不会再被误判成「需要选怪」。
+            val pageHint = onclick.contains("set_friendly_skill") ||
                 SKILL_SCHOOL[skillId] == MagicSchool.CURATIVE ||
                 SKILL_SCHOOL[skillId] == MagicSchool.SUPPORT
+            val isFriendly = SkillTargetRegistry.isSelfCast(skillId, name, fallback = pageHint)
             QuickSkill(
                 skillId = skillId,
                 name = name,
@@ -183,8 +272,20 @@ class BattleParser @Inject constructor() {
     private val effectTooltipName = Regex("""set_infopane_effect\(\s*['"]([^'"]+)['"]""")
     private val effectTooltipDesc = Regex("""set_infopane_effect\(\s*['"][^'"]+['"]\s*,\s*'((?:\\'|[^'])*)'""")
     private val effectDuration = Regex("""(?:\(x(\d+)\))?[^(]*,\s*(\d+)\s*\)""")
-    private val sparkTriggerLogRegex = Regex("""Spark of Life.*(?:brink|restores|saves|revive|triggered)""", RegexOption.IGNORE_CASE)
+    /**
+     * 火花真正救回玩家的日志（"You gain the effect Spark of Life." 只是开场常驻 buff，不算触发）。
+     */
+    private val sparkTriggerLogRegex = Regex(
+        """(?:spark of life (?:restores|saves|brings|revives|triggers|pulls))|cloak of the fallen""",
+        RegexOption.IGNORE_CASE,
+    )
     private val itemId = Regex("""set_friendly_skill\(\s*['"]?(\d+)['"]?\s*\)""")
+
+    /**
+     * 快捷栏里可能放物品：普通槽 1..13（槽号）、卷轴 101..106、注射剂 201..206、宝石 999。
+     * 这些不是技能，必须从快捷技能列表里剔除。
+     */
+    private val ITEM_SLOT_SKILL_IDS: Set<Int> = (1..13).toSet() + (101..106).toSet() + (201..206).toSet() + 999
     private val itemTooltip = Regex("""set_infopane_(?:item|powerup|gem)\(\s*(['"])([^'"]+)\1""")
     private val bitmapLetter = Regex("""c\d([a-z0-9])""", RegexOption.IGNORE_CASE)
 
@@ -202,13 +303,46 @@ class BattleParser @Inject constructor() {
                         .mapNotNull { bitmapLetter.matchEntire(it)?.groupValues?.get(1) }.joinToString(""),
                 )
             if (name.isBlank()) return@mapNotNull null
+            // 冷却中的槽位 HV 会保留 DOM 但去掉 set_friendly_skill / 变灰，
+            // 因此可用性 = 有可提交的技能号 且 没有禁用样式线索。
+            val slotDisabled = isItemSlotDisabled(el)
             BattleItem(
                 ikey = ikey,
                 name = name,
                 skillId = activeSkillId ?: 0,
-                isScroll = ikey.startsWith("ikey_s"),
-                isAvailable = activeSkillId != null,
+                isScroll = ikey.startsWith("ikey_s", ignoreCase = true),
+                isInfusion = ikey.startsWith("ikey_n", ignoreCase = true),
+                isAvailable = activeSkillId != null && !slotDisabled,
             )
+        }.sortedBy { itemSlotOrder(it.ikey) }
+    }
+
+    /** 槽位是否呈现「不可用」外观（冷却中变灰 / 半透明 / disabled class）。 */
+    private fun isItemSlotDisabled(el: org.jsoup.nodes.Element): Boolean {
+        val styleChain = buildString {
+            append(el.attr("style")).append(' ')
+            el.parent()?.let { append(it.attr("style")).append(' ') }
+        }
+        val opacity = Regex("""opacity\s*:\s*(0?\.\d+|0)""", RegexOption.IGNORE_CASE).find(styleChain)
+            ?.groupValues?.get(1)?.toFloatOrNull()
+        if (opacity != null && opacity < 0.95f) return true
+        val classChain = buildString {
+            append(el.className()).append(' ')
+            el.parent()?.let { append(it.className()) }
+        }
+        return Regex("""\b(disabled|todi|dim|inactive|unavailable)\b""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(classChain)
+    }
+
+    /** 物品槽稳定排序：普通 1..N → 宝石 → 注入 N1..N6 → 卷轴 S1..S6，保证界面位置不随回合漂移。 */
+    private fun itemSlotOrder(ikey: String): Int {
+        val key = ikey.removePrefix("ikey_")
+        val num = key.dropWhile { !it.isDigit() }.toIntOrNull() ?: 0
+        return when {
+            key.startsWith("p", ignoreCase = true) -> 900 + num
+            key.startsWith("n", ignoreCase = true) -> 1000 + num
+            key.startsWith("s", ignoreCase = true) -> 2000 + num
+            else -> num
         }
     }
 
@@ -233,7 +367,9 @@ class BattleParser @Inject constructor() {
                 isElite = isElite,
                 eliteColorHex = bgColor,
             )
-        }
+            // 按 commit_target 编号（A→B→C…）固定排序：HV 页面会随当前目标/死亡重排 DOM，
+            // 直接沿用 DOM 顺序会让列表「乱跳」（刚打的怪跑到最前面）。
+        }.sortedBy { it.targetIndex }
     }
 
     private fun extractEliteBackgroundColor(el: org.jsoup.nodes.Element): String? {
@@ -265,8 +401,9 @@ class BattleParser @Inject constructor() {
 
     /** 从 "width:120px" 解析血条百分比（满值为 120px）。 */
     private fun parseBarPercent(style: String): Int {
-        val width = Regex("""width:\s*(\d+)px""").find(style)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        return (width * 100 / 120).coerceIn(0, 100)
+        val width = Regex("""width\s*:\s*(\d+(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
+            .find(style)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
+        return ((width * 100f / ENEMY_BAR_MAX_PX).toInt()).coerceIn(0, 100)
     }
 
     /** 解析 Skillbook 法术（#pane_magic / #pane_skill 的 .btsd / .bts > div，提取第 3 参图标 ID）。 */
@@ -296,9 +433,14 @@ class BattleParser @Inject constructor() {
             val actionMode = modeAndIdMatch?.groupValues?.get(1)?.lowercase()
                 ?: if (onclick.contains("'skill'") || onclick.contains("\"skill\"")) "skill" else "magic"
             val school = SKILL_SCHOOL[skillId] ?: MagicSchool.OTHER
-            val isFriendly = onclick.contains("set_friendly_skill") ||
-                school == MagicSchool.CURATIVE ||
-                school == MagicSchool.SUPPORT
+            // 同 QuickSkill：目标类型以全局注册表为准
+            val isFriendly = SkillTargetRegistry.isSelfCast(
+                skillId = skillId,
+                name = name,
+                fallback = onclick.contains("set_friendly_skill") ||
+                    school == MagicSchool.CURATIVE ||
+                    school == MagicSchool.SUPPORT,
+            )
             Spell(
                 skillId = skillId,
                 name = name,
@@ -315,6 +457,12 @@ class BattleParser @Inject constructor() {
     private val spellIcon = Regex("""set_infopane_spell\(\s*'(?:\\'|[^'])*'\s*,\s*'(?:\\'|[^'])*'\s*,\s*'([\w-]+)'""")
 
     private companion object {
+        /** 逃跑技能 ID（HV 快捷栏 qb: lock_action(this,1,'magic',1001)）。 */
+        const val FLEE_SKILL_ID = 1001
+
+        /** 敌人血条满宽（.btm4 .chbd img 的 width 满值）。 */
+        const val ENEMY_BAR_MAX_PX = 120f
+
         val KNOWN_ELITE_MONSTERS = setOf(
             "Manbearpig", "White Bunneh", "Mithra", "Dalek",
             "Konata", "Mikuru Asahina", "Ryouko Asakura", "Yuki Nagato",
@@ -354,15 +502,26 @@ class BattleParser @Inject constructor() {
 
     /**
      * 检测生命火花是否已被触发（爆火花）：
-     * 1) 对齐 Monsterbation.user.js：无 `bar_dgreen.png` 且存在 `fallenshield.png`
-     * 2) 战斗最新回合日志出现 Spark of Life 触发提示
+     * 1) 对齐 Monsterbation.user.js：生命条被替换为 `fallenshield.png`（陨落斗篷护盾）
+     * 2) 玩家状态栏出现 Cloak of the Fallen
+     * 3) 战斗日志出现火花真的「救回」的提示
+     *
+     * 注意：`Spark of Life` 本身是常驻 buff（战斗开场就会 "You gain the effect Spark of Life."），
+     * 绝不能凭它存在就判定已触发，否则每场都会误暂停。
      */
     private fun detectSparkTriggered(doc: Document, logEntries: List<BattleLogEntry>): Boolean {
-        val hasFallenShield = doc.selectFirst("img[src$=fallenshield.png]") != null
-        val hasDarkGreenBar = doc.selectFirst("img[src$=bar_dgreen.png]") != null
-        if (hasFallenShield && !hasDarkGreenBar) return true
-        // 检查最新一回合的日志（#textlog 为倒序，取前 8 行）
-        return logEntries.take(8).any { sparkTriggerLogRegex.containsMatchIn(it.raw) }
+        val hasFallenShield = doc.selectFirst("img[src*=fallenshield]") != null
+        if (hasFallenShield) {
+            val hasDarkGreenBar = doc.selectFirst("img[src*=bar_dgreen]") != null
+            if (!hasDarkGreenBar) return true
+        }
+        val effectHint = doc.select("#pane_effects img").any { img ->
+            val raw = img.attr("onmouseover") + " " + img.attr("alt") + " " + img.attr("src")
+            raw.contains("cloak of the fallen", ignoreCase = true) ||
+                raw.contains("fallenshield", ignoreCase = true)
+        }
+        if (effectHint) return true
+        return logEntries.take(12).any { sparkTriggerLogRegex.containsMatchIn(it.raw) }
     }
 
     private fun parseLog(doc: Document): List<BattleLogEntry> {

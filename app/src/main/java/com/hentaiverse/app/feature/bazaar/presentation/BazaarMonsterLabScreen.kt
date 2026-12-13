@@ -1792,7 +1792,21 @@ internal fun BazaarSubTabRow(
                 else -> Screen.BazaarMonsterLab.route
             }
             navController.navigate(route) {
-                popUpTo(Screen.CharacterStats.route) { inclusive = false }
+                // 只在大墟市内部弹栈并保留「入口标签页」：
+                // 这样 市场 → 军械库 之后按返回会先回到入口标签（市场），再按才回主页。
+                // 之前弹到主页会把中间那一层一起弹掉，导致返回直接退出大墟市。
+                val firstRoute = when (orderedKeys.firstOrNull()) {
+                    com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_MONSTER_LAB -> Screen.BazaarMonsterLab.route
+                    com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_ITEM_SHOP -> Screen.BazaarItemShop.route
+                    com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_SHRINE -> Screen.BazaarShrine.route
+                    com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_MARKET -> Screen.BazaarMarket.route
+                    com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_ARMORY -> Screen.BazaarArmory.route
+                    com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_MAIL -> Screen.BazaarMoogleMail.route
+                    com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_LOTTERY -> Screen.BazaarWeaponLottery.route
+                    com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_EXCHANGE -> Screen.BazaarCurrencyExchange.route
+                    else -> Screen.BazaarMonsterLab.route
+                }
+                popUpTo(firstRoute) { inclusive = false }
                 launchSingleTop = true
             }
         },

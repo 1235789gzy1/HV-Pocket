@@ -88,6 +88,24 @@ class BazaarArmoryViewModel @Inject constructor(
 
     private var hasLoadedOnce = false
 
+    /** 从非「分解」页面发起分解时，暂存选中的装备 ID，切页后自动带上并执行。 */
+    private var pendingSalvageIds: Set<Long> = emptySet()
+
+    /**
+     * 在整个军械库内分解当前选中的装备：
+     * 已经在分解页时直接执行，否则先切到分解页、把选中项带过去再执行。
+     */
+    fun salvageSelected() {
+        val state = _uiState.value
+        if (state.selectedIds.isEmpty()) return
+        if (state.page?.screen == ArmoryScreenTab.SALVAGE) {
+            executeBatchAction()
+        } else {
+            pendingSalvageIds = state.selectedIds
+            selectScreen(ArmoryScreenTab.SALVAGE)
+        }
+    }
+
     fun ensureLoaded() {
         if (!hasLoadedOnce && !_uiState.value.isLoading) {
             hasLoadedOnce = true
@@ -97,7 +115,8 @@ class BazaarArmoryViewModel @Inject constructor(
 
     fun selectScreen(screen: ArmoryScreenTab) {
         if (screen == _uiState.value.selectedScreen && _uiState.value.modifyPage == null) return
-        val defaultFilter = if (screen == ArmoryScreenTab.MODIFY) ArmoryFilter.EQUIPPED else ArmoryFilter.NEW
+        // 改造页只列已装备；其余页面默认「全部」，这样进入军械库先看到二级标签行
+        val defaultFilter = if (screen == ArmoryScreenTab.MODIFY) ArmoryFilter.EQUIPPED else ArmoryFilter.ALL
         _uiState.update {
             it.copy(
                 selectedScreen = screen,
@@ -135,32 +154,81 @@ class BazaarArmoryViewModel @Inject constructor(
     private fun loadPage(screen: ArmoryScreenTab, filter: ArmoryFilter) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            val url = buildListUrl(screen, filter)
-            val res = httpClient.get(url)
-            if (!res.isSuccess) {
+            val parsed = if (filter == ArmoryFilter.ALL) {
+                fetchAllCategories(screen)
+            } else {
+                fetchListPage(screen, filter)
+            }
+            if (parsed == null) {
                 _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        errorMessage = res.errorMessage ?: "HTTP ${res.statusCode}",
-                    )
+                    it.copy(isLoading = false, errorMessage = "加载军械库失败")
                 }
                 return@launch
             }
-            val extraDyn = fetchDynEquipMap(res.body)
-            val parsed = armoryParser.parseArmoryListPage(res.body, screen, filter, extraDyn)
             updatePriceCaches(parsed)
+            // 从其他页面发起「分解」时，切页后要把原来的选中项带过来
+            val carriedSelection = if (pendingSalvageIds.isNotEmpty() && parsed.isLoggedIn) {
+                parsed.items.map { it.equipId }.filter { it in pendingSalvageIds }.toSet()
+            } else {
+                emptySet()
+            }
+            // 「全部」在服务器上没有对应的 filter 链接（它由本地聚合多个分类得到），
+            // 不能被解析结果覆盖，否则会立刻弹回第二个标签。
+            val resolvedFilter = if (filter == ArmoryFilter.ALL) ArmoryFilter.ALL else parsed.filter
             _uiState.update {
                 it.copy(
                     isLoading = false,
                     isLoggedIn = parsed.isLoggedIn,
                     selectedScreen = parsed.screen,
-                    selectedFilter = parsed.filter,
-                    page = if (parsed.isLoggedIn) parsed else it.page,
-                    selectedIds = emptySet(),
+                    selectedFilter = resolvedFilter,
+                    page = if (parsed.isLoggedIn) parsed.copy(filter = resolvedFilter) else it.page,
+                    selectedIds = carriedSelection,
                     statusMessage = parsed.message ?: it.statusMessage,
                 )
             }
+            if (pendingSalvageIds.isNotEmpty()) {
+                pendingSalvageIds = emptySet()
+                if (parsed.screen == ArmoryScreenTab.SALVAGE && carriedSelection.isNotEmpty()) {
+                    executeBatchAction()
+                }
+            }
         }
+    }
+
+    /** 单次请求某个分类的列表页。 */
+    private suspend fun fetchListPage(screen: ArmoryScreenTab, filter: ArmoryFilter): ArmoryListPage? {
+        val res = httpClient.get(buildListUrl(screen, filter))
+        if (!res.isSuccess) return null
+        val extraDyn = fetchDynEquipMap(res.body)
+        return armoryParser.parseArmoryListPage(res.body, screen, filter, extraDyn)
+    }
+
+    /**
+     * 「全部」类别：HV 的 filterbar 只提供 new / 各类别 / salvaged，没有 all 参数，
+     * 所以并发拉取所有分类再按 equipId 合并去重，得到真正覆盖整个军械库的列表。
+     */
+    private suspend fun fetchAllCategories(screen: ArmoryScreenTab): ArmoryListPage? = coroutineScope {
+        val filters = listOf(
+            ArmoryFilter.NEW,
+            ArmoryFilter.WEAPON_1H,
+            ArmoryFilter.WEAPON_2H,
+            ArmoryFilter.WEAPON_STAFF,
+            ArmoryFilter.SHIELD,
+            ArmoryFilter.ARMOR_CLOTH,
+            ArmoryFilter.ARMOR_LIGHT,
+            ArmoryFilter.ARMOR_HEAVY,
+            ArmoryFilter.SALVAGED,
+        )
+        val pages = filters
+            .map { f -> async { runCatching { fetchListPage(screen, f) }.getOrNull() } }
+            .awaitAll()
+            .filterNotNull()
+        val first = pages.firstOrNull() ?: return@coroutineScope null
+        val merged = pages.asSequence()
+            .flatMap { it.items.asSequence() }
+            .distinctBy { it.equipId }
+            .toList()
+        first.copy(filter = ArmoryFilter.ALL, items = merged, availableFilters = filters)
     }
 
     private fun updatePriceCaches(page: ArmoryListPage) {
@@ -205,19 +273,23 @@ class BazaarArmoryViewModel @Inject constructor(
         val state = _uiState.value
         val filter = state.page?.filter ?: state.selectedFilter
         val isPurchase = state.selectedScreen == ArmoryScreenTab.PURCHASE
-        return armoryParser.estimateSalvageValue(
+        val computed = armoryParser.estimateSalvageValue(
             row = row,
             filter = filter,
             isPurchasePrice = isPurchase,
             priceLookup = { itemPriceRepository.priceOf(it) },
         )
+        if (computed > 0L) return computed
+        // 参考价表缺少该材料价格时（例如只有单手类别录过价），用页面给出的 credits 兜底，
+        // 保证每个类别的行都还有可比数值，而不是整列消失。
+        return row.credits ?: 0L
     }
 
     fun sellPriceOf(row: ArmoryEquipRow): Long? {
-        return when (_uiState.value.selectedScreen) {
-            ArmoryScreenTab.SELL -> row.credits
-            else -> _uiState.value.sellPriceMap[row.equipId]
-        }
+        // 页面本身给出的出售价在所有类别下都存在，优先使用；
+        // 过去只读 SELL 页填充的缓存，切到别的类别后比价就整列消失了。
+        row.credits?.let { return it }
+        return _uiState.value.sellPriceMap[row.equipId]
     }
 
     fun estimatedUpgradeCost(modifyPage: ArmoryModifyPage): Long {
@@ -277,8 +349,7 @@ class BazaarArmoryViewModel @Inject constructor(
     }
 
     /** Execute batch action (Sell / Salvage / Repair / Soulbind / Purchase / Organize). */
-    fun executeBatchAction(organizeAction: ArmoryOrganizeAction? = null) {
-        val state = _uiState.value
+    fun executeBatchAction(organizeAction: ArmoryOrganizeAction? = null) {        val state = _uiState.value
         val page = state.page ?: return
         if (state.selectedIds.isEmpty()) return
 
@@ -745,6 +816,11 @@ class BazaarArmoryViewModel @Inject constructor(
         const val ARMORY_BASE_URL = "https://hentaiverse.org/?s=Bazaar&ss=am"
 
         fun buildListUrl(screen: ArmoryScreenTab, filter: ArmoryFilter): String =
-            "$ARMORY_BASE_URL&screen=${screen.screenParam}&filter=${filter.filterParam}"
+            buildString {
+                append(ARMORY_BASE_URL)
+                append("&screen=").append(screen.screenParam)
+                // 「全部」不带 filter，服务器返回整个军械库（所有类别）
+                if (filter.hasQueryParam) append("&filter=").append(filter.filterParam)
+            }
     }
 }

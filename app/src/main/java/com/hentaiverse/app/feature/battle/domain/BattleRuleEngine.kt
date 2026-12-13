@@ -53,33 +53,42 @@ object BattleRuleEngine {
         "channeling" to setOf("channeling", "引导"),
         "protection" to setOf("protection", "保护"),
         "spirit shield" to setOf("spirit shield", "灵力护盾"),
+        // 装备触发效果：中英两种常见译名都要能命中规则条件
+        "ether tap" to setOf("ether tap", "ethertap", "魔力回流", "以太汲取"),
     )
 
     /**
      * 按优先级评估规则列表，返回第一个命中的可执行决策；若无规则命中则返回 null。
      */
-    fun evaluate(rules: List<BattleRule>, context: BattleRuleContext): BattleRuleDecision? {
+    fun evaluate(rules: List<BattleRule>, context: BattleRuleContext): BattleRuleDecision? =
+        evaluateAll(rules, context).firstOrNull()
+
+    /**
+     * 按优先级评估规则列表，返回**第一条命中规则的全部动作**（按配置顺序）。
+     *
+     * 一条规则可以挂多个动作（例如「先补陷危，再放 T3」），执行层会按返回顺序串行提交。
+     */
+    fun evaluateAll(rules: List<BattleRule>, context: BattleRuleContext): List<BattleRuleDecision> {
         for (rule in rules) {
             if (!rule.enabled) continue
-            val decision = evaluateRule(rule, context)
-            if (decision != null) return decision
+            val decisions = evaluateRuleAll(rule, context)
+            if (decisions.isNotEmpty()) return decisions
         }
-        return null
+        return emptyList()
     }
 
-    private fun evaluateRule(rule: BattleRule, context: BattleRuleContext): BattleRuleDecision? {
-        if (!matchesConditions(rule.conditions, rule.logic, context)) return null
+    private fun evaluateRuleAll(rule: BattleRule, context: BattleRuleContext): List<BattleRuleDecision> {
+        if (!matchesConditions(rule.conditions, rule.logic, context)) return emptyList()
 
         // 1. 优先递归评估子规则（例如：装备是疾风法杖 -> 若怪无陷危先放陷危）
         for (child in rule.childRules) {
             if (!child.enabled) continue
-            val childDecision = evaluateRule(child, context)
-            if (childDecision != null) return childDecision
+            val childDecisions = evaluateRuleAll(child, context)
+            if (childDecisions.isNotEmpty()) return childDecisions
         }
 
-        // 2. 子规则均未触发，则执行本规则的动作（例如：顺序释放 {T3, T2, T1}）
-        val action = rule.action ?: return null
-        return resolveAction(rule.name, action, context)
+        // 2. 子规则均未触发，则按顺序执行本规则的全部动作（无法执行的跳过）
+        return rule.effectiveActions.mapNotNull { action -> resolveAction(rule.name, action, context) }
     }
 
     internal fun matchesConditions(
@@ -215,6 +224,16 @@ object BattleRuleEngine {
         is RuleAction.PauseHoldAttack -> BattleRuleDecision.PauseHoldAttack(
             ruleName = ruleName,
             message = action.message,
+        )
+        is RuleAction.PlaySound -> BattleRuleDecision.PlaySound(
+            ruleName = ruleName,
+            sound = RuleAlertSound.fromName(action.sound),
+            volumePercent = action.volumePercent.coerceIn(0, 100),
+        )
+        is RuleAction.Vibrate -> BattleRuleDecision.Vibrate(
+            ruleName = ruleName,
+            durationMs = action.durationMs.coerceIn(20, 5000),
+            amplitude = action.amplitude.coerceIn(1, 255),
         )
         }
     }
@@ -409,7 +428,8 @@ object BattleRuleEngine {
         if (carriedItems.isEmpty()) return emptyList()
         val warnings = mutableListOf<String>()
         fun walk(node: BattleRule) {
-            val act = node.action
+            // 一条规则可能有多个动作，逐个检查其中的物品引用
+            node.effectiveActions.forEach { act ->
             if (act is RuleAction.UseItem && act.itemQuery.isNotBlank()) {
                 val expectedSlot = act.slotKey?.trim()?.takeIf { it.isNotEmpty() }
                 if (expectedSlot != null) {
@@ -429,6 +449,7 @@ object BattleRuleEngine {
                         warnings += "物品「${act.itemQuery}」当前未装备（执行时将自动跳过）"
                     }
                 }
+            }
             }
             node.childRules.forEach { walk(it) }
         }

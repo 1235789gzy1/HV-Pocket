@@ -1,4 +1,4 @@
-﻿package com.hentaiverse.app
+package com.hentaiverse.app
 
 import android.Manifest
 import android.content.ContextWrapper
@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(
                 LocalConfiguration provides localized.resources.configuration,
                 LocalContext provides localized,
+                com.hentaiverse.app.core.data.preferences.LocalIsIsekai provides isIsekai,
                 LocalDawnHomeSession provides dawnHomeSessionId,
                 LocalEquipAffixDisplayMode provides EquipAffixDisplayMode.fromPref(currentPrefs.equipAffixDisplay),
             ) {

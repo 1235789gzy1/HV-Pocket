@@ -48,7 +48,8 @@ internal fun BattleSubTabRow(navController: NavController, selected: Battlefield
     }
     val tabs = orderedFields.map { stringResource(it.labelRes) }
     val displaySelected = orderedFields.indexOf(selected).coerceAtLeast(0)
-    HvSubTabRow(tabs, displaySelected, scrollable = false, onTabSelected = { displayIndex ->
+    // 长标题多分配空间，缩短其余标签留白，保持所有战斗入口单行同屏。
+    HvSubTabRow(tabs, displaySelected, contentWeighted = true, onTabSelected = { displayIndex ->
         val targetField = orderedFields.getOrNull(displayIndex) ?: return@HvSubTabRow
         if (targetField == selected) return@HvSubTabRow
         selected.destinationAt(targetField.ordinal)?.let { destination ->

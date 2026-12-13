@@ -34,7 +34,11 @@ internal data class BattleSnapshot(
 
         fun fromHtml(html: String): BattleSnapshot {
             if (html.isBlank()) return BattleSnapshot()
-            val doc = Jsoup.parse(html)
+            return fromDocument(Jsoup.parse(html))
+        }
+
+        /** 复用已解析的 [doc]，与 [com.hentaiverse.app.feature.battle.data.BattleParser.parseWithSnapshot] 共享一次解析。 */
+        fun fromDocument(doc: org.jsoup.nodes.Document): BattleSnapshot {
             val log = doc.selectFirst("#textlog")
             val groups = if (log != null) turnsFromRows(log) else emptyList()
             val completion = doc.selectFirst("#btcp")

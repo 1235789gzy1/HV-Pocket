@@ -59,11 +59,18 @@ object PrefKeys {
     val LAST_OFF_HAND_NAME = stringPreferencesKey("last_off_hand_name")
     val LAST_OFF_HAND_CATEGORY = stringPreferencesKey("last_off_hand_category")
 
+    // 异世界（赛季服）独立装备快照：两个世界的角色完全隔离，装备不能共用。
+    val LAST_MAIN_HAND_NAME_ISEKAI = stringPreferencesKey("last_main_hand_name_isekai")
+    val LAST_MAIN_HAND_CATEGORY_ISEKAI = stringPreferencesKey("last_main_hand_category_isekai")
+    val LAST_OFF_HAND_NAME_ISEKAI = stringPreferencesKey("last_off_hand_name_isekai")
+    val LAST_OFF_HAND_CATEGORY_ISEKAI = stringPreferencesKey("last_off_hand_category_isekai")
+
     // ── Background Keep-Alive ────────────────────────────────────────────────
     val KEEP_ALIVE_ENABLED = booleanPreferencesKey("keep_alive_enabled")
 
     // ── World (Persistent vs Isekai) ─────────────────────────────────────────
     val ISEKAI_MODE = booleanPreferencesKey("isekai_mode")
+    val LAST_ISEKAI_SEASON_TEXT = stringPreferencesKey("last_isekai_season_text")
 
     // ── Custom HV Endpoint ───────────────────────────────────────────────────
     val HV_BASE_URL = stringPreferencesKey("hv_base_url")
@@ -129,8 +136,18 @@ data class AppPreferences(
     val lastMainHandCategory: String = "",
     val lastOffHandName: String = "",
     val lastOffHandCategory: String = "",
+    /**
+     * 异世界（赛季服）的主手/副手快照。异世界与主世界角色完全隔离，装备互不相同，
+     * 必须分开保存，否则战斗规则里的「主手前缀/类型」条件会读到另一个世界的武器。
+     */
+    val lastMainHandNameIsekai: String = "",
+    val lastMainHandCategoryIsekai: String = "",
+    val lastOffHandNameIsekai: String = "",
+    val lastOffHandCategoryIsekai: String = "",
     val keepAliveEnabled: Boolean = false,
     val isekaiMode: Boolean = false,
+    /** 上次见到的异世界赛季文本（如 "2026 Season 2"），用于识别赛季重置并清理旧赛季缓存。 */
+    val lastIsekaiSeasonText: String = "",
     val hvBaseUrl: String = DEFAULT_HV_BASE_URL,
     val proxyEnabled: Boolean = false,
     val proxyType: String   = "http",
@@ -144,13 +161,21 @@ data class AppPreferences(
         const val ALT_HV_BASE_URL = "https://alt.hentaiverse.org"
 
         fun normalizeHvBaseUrl(raw: String?): String {
-            val trimmed = raw?.trim().orEmpty().trimEnd('/')
+            var trimmed = raw?.trim().orEmpty().trimEnd('/')
             if (trimmed.isBlank()) return DEFAULT_HV_BASE_URL
-            return if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
-                trimmed
-            } else {
-                "https://$trimmed"
+            if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) {
+                trimmed = "https://$trimmed"
             }
+            // 世界段由 isekaiMode 决定，不能留在基础地址里：否则主世界请求会被拼成
+            // `https://host/isekai/?s=...`（异世界页面），导致主世界物品栏/属性等拿到空数据。
+            val lower = trimmed.lowercase()
+            for (suffix in listOf("/isekai", "/isekai/")) {
+                if (lower.endsWith(suffix)) {
+                    trimmed = trimmed.dropLast(suffix.length).trimEnd('/')
+                    break
+                }
+            }
+            return trimmed.ifBlank { DEFAULT_HV_BASE_URL }
         }
     }
 }
@@ -182,8 +207,13 @@ class AppPreferencesRepository @Inject constructor(
             lastMainHandCategory = p[PrefKeys.LAST_MAIN_HAND_CATEGORY] ?: "",
             lastOffHandName = p[PrefKeys.LAST_OFF_HAND_NAME] ?: "",
             lastOffHandCategory = p[PrefKeys.LAST_OFF_HAND_CATEGORY] ?: "",
+            lastMainHandNameIsekai = p[PrefKeys.LAST_MAIN_HAND_NAME_ISEKAI] ?: "",
+            lastMainHandCategoryIsekai = p[PrefKeys.LAST_MAIN_HAND_CATEGORY_ISEKAI] ?: "",
+            lastOffHandNameIsekai = p[PrefKeys.LAST_OFF_HAND_NAME_ISEKAI] ?: "",
+            lastOffHandCategoryIsekai = p[PrefKeys.LAST_OFF_HAND_CATEGORY_ISEKAI] ?: "",
             keepAliveEnabled = p[PrefKeys.KEEP_ALIVE_ENABLED] ?: false,
             isekaiMode   = p[PrefKeys.ISEKAI_MODE]   ?: false,
+            lastIsekaiSeasonText = p[PrefKeys.LAST_ISEKAI_SEASON_TEXT] ?: "",
             hvBaseUrl    = AppPreferences.normalizeHvBaseUrl(p[PrefKeys.HV_BASE_URL]),
             proxyEnabled = p[PrefKeys.PROXY_ENABLED] ?: false,
             proxyType    = p[PrefKeys.PROXY_TYPE]    ?: "http",
@@ -222,16 +252,30 @@ class AppPreferencesRepository @Inject constructor(
     suspend fun setBattleLayoutOrder(order: List<BattleModuleSlot>) =
         context.dataStore.edit { it[PrefKeys.BATTLE_LAYOUT_ORDER] = BattleModuleSlot.serializeOrder(order) }
     suspend fun setEquipAffixDisplay(mode: String) = context.dataStore.edit { it[PrefKeys.EQUIP_AFFIX_DISPLAY] = mode }
-    suspend fun saveLastMainHand(rawName: String, categoryHint: String) = context.dataStore.edit {
-        it[PrefKeys.LAST_MAIN_HAND_NAME] = rawName
-        it[PrefKeys.LAST_MAIN_HAND_CATEGORY] = categoryHint
-    }
-    suspend fun saveLastOffHand(rawName: String, categoryHint: String) = context.dataStore.edit {
-        it[PrefKeys.LAST_OFF_HAND_NAME] = rawName
-        it[PrefKeys.LAST_OFF_HAND_CATEGORY] = categoryHint
-    }
+    suspend fun saveLastMainHand(rawName: String, categoryHint: String, isekai: Boolean = false) =
+        context.dataStore.edit {
+            if (isekai) {
+                it[PrefKeys.LAST_MAIN_HAND_NAME_ISEKAI] = rawName
+                it[PrefKeys.LAST_MAIN_HAND_CATEGORY_ISEKAI] = categoryHint
+            } else {
+                it[PrefKeys.LAST_MAIN_HAND_NAME] = rawName
+                it[PrefKeys.LAST_MAIN_HAND_CATEGORY] = categoryHint
+            }
+        }
+    suspend fun saveLastOffHand(rawName: String, categoryHint: String, isekai: Boolean = false) =
+        context.dataStore.edit {
+            if (isekai) {
+                it[PrefKeys.LAST_OFF_HAND_NAME_ISEKAI] = rawName
+                it[PrefKeys.LAST_OFF_HAND_CATEGORY_ISEKAI] = categoryHint
+            } else {
+                it[PrefKeys.LAST_OFF_HAND_NAME] = rawName
+                it[PrefKeys.LAST_OFF_HAND_CATEGORY] = categoryHint
+            }
+        }
     suspend fun setKeepAliveEnabled(enabled: Boolean) = context.dataStore.edit { it[PrefKeys.KEEP_ALIVE_ENABLED] = enabled }
     suspend fun setIsekaiMode(enabled: Boolean) = context.dataStore.edit { it[PrefKeys.ISEKAI_MODE] = enabled }
+    suspend fun setLastIsekaiSeasonText(text: String) =
+        context.dataStore.edit { it[PrefKeys.LAST_ISEKAI_SEASON_TEXT] = text }
     suspend fun setHvBaseUrl(url: String) = context.dataStore.edit {
         it[PrefKeys.HV_BASE_URL] = AppPreferences.normalizeHvBaseUrl(url)
     }

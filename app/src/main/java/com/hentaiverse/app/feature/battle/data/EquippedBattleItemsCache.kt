@@ -54,7 +54,13 @@ class EquippedBattleItemsCache @Inject constructor() {
         val list = slots
             .filter { it.isOccupied && it.itemName.isNotBlank() }
             .map { slot ->
-                val rawKey = if (slot.slotId > 100) "ikey_s${slot.slotId - 100}" else "ikey_${slot.slotId}"
+                // HV 槽位号：1..13 普通物品、101..106 卷轴(S1-S6)、201..206 注射剂(N1-N6)。
+                // 之前把 201..206 也映射成 ikey_sN（S101…），导致卷轴/注射剂槽位 key 与战斗页不一致。
+                val rawKey = when {
+                    slot.slotId >= 200 -> "ikey_n${slot.slotId - 200}"
+                    slot.slotId > 100 -> "ikey_s${slot.slotId - 100}"
+                    else -> "ikey_${slot.slotId}"
+                }
                 CarriedBattleItem(
                     slotKey = rawKey,
                     slotLabel = slot.slotLabel.ifBlank { formatSlotLabel(rawKey) },

@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.Serializable
@@ -34,6 +35,11 @@ data class TrainingPlanState(
     val items: List<TrainingPlanItem> = emptyList(),
     val autoRunEnabled: Boolean = true,
     val lastWatchedActiveName: String? = null,
+    /**
+     * 被监控训练的预计结束时刻（本地毫秒，由服务器进度反推）。
+     * 0 表示没有可信锚点（旧数据或页面未给出进度），此时只能信任页面快照。
+     */
+    val lastWatchedFinishAtMillis: Long = 0L,
 )
 
 @Singleton
@@ -79,8 +85,27 @@ class TrainingPlanRepository @Inject constructor(
     }
 
     suspend fun setLastWatchedActiveName(name: String?) {
-        update { cur -> cur.copy(lastWatchedActiveName = name) }
+        update { cur ->
+            cur.copy(
+                lastWatchedActiveName = name,
+                lastWatchedFinishAtMillis = if (name == null) 0L else cur.lastWatchedFinishAtMillis,
+            )
+        }
     }
+
+    /** 记录被监控训练及其预计结束时刻；值未变化时不写盘，避免高频轮询刷写 DataStore。 */
+    suspend fun markWatchedActive(name: String, finishAtMillis: Long) {
+        update { cur ->
+            if (cur.lastWatchedActiveName == name && cur.lastWatchedFinishAtMillis == finishAtMillis) {
+                cur
+            } else {
+                cur.copy(lastWatchedActiveName = name, lastWatchedFinishAtMillis = finishAtMillis)
+            }
+        }
+    }
+
+    /** 直接读取 DataStore 最新值，避免 StateFlow 暖机期读到默认值而丢失监控锚点。 */
+    suspend fun snapshot(): TrainingPlanState = decode(context.trainingPlanDataStore.data.first()[stateKey])
 
     suspend fun replaceState(transform: (TrainingPlanState) -> TrainingPlanState) {
         update(transform)

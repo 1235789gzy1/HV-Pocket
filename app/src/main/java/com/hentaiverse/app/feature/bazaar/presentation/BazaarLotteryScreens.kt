@@ -219,18 +219,22 @@ private fun BazaarLotteryContent(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                         )
-                        val translatedPrize = HvDictionary.equipment(page.grandPrizeName, language)
-                        Text(
-                            translatedPrize.ifBlank { "—" },
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                        if (translatedPrize != page.grandPrizeName && page.grandPrizeName.isNotBlank()) {
+                        // 用统一装备名组件渲染：中文重排（品质+前缀+核心+后缀）、品质徽章与词缀配色一次到位
+                        if (page.grandPrizeName.isBlank()) {
                             Text(
-                                page.grandPrizeName,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+                                "—",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        } else {
+                            com.hentaiverse.app.core.ui.components.EquipmentStyledName(
+                                rawName = page.grandPrizeName,
+                                quality = com.hentaiverse.app.feature.character.data.EquipmentQuality
+                                    .fromName(page.grandPrizeName),
+                                language = language,
+                                nameStyle = MaterialTheme.typography.titleMedium,
+                                maxLines = 3,
                             )
                         }
                         page.grandPrizeMeta.forEach { line ->

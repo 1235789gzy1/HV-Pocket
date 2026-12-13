@@ -6,12 +6,15 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.Serializable
@@ -375,14 +378,23 @@ fun mergeOfferingIntoSessions(
 @Singleton
 class ShrineHistoryRepository @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val preferencesRepository: AppPreferencesRepository,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val stateKey = stringPreferencesKey("shrine_history_state_json")
+    private val stateKeyIsekai = stringPreferencesKey("shrine_history_state_isekai_json")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    val historyState: StateFlow<ShrineHistoryState> = context.shrineHistoryDataStore.data
-        .map { prefs -> decode(prefs[stateKey]) }
-        .stateIn(scope, SharingStarted.Eagerly, ShrineHistoryState())
+    // 异世界也有祭坛(The Shrine)，与主世界是两个完全独立的角色/库存，
+    // 供奉记录必须分开存，否则两边历史会混在一起。
+    private fun keyFor(isekai: Boolean) = if (isekai) stateKeyIsekai else stateKey
+
+    val historyState: StateFlow<ShrineHistoryState> = combine(
+        context.shrineHistoryDataStore.data,
+        preferencesRepository.prefs.map { it.isekaiMode },
+    ) { prefs, isekai ->
+        decode(prefs[keyFor(isekai)])
+    }.stateIn(scope, SharingStarted.Eagerly, ShrineHistoryState())
 
     suspend fun recordOffering(
         itemName: String,
@@ -450,10 +462,12 @@ class ShrineHistoryRepository @Inject constructor(
     }
 
     private suspend fun updateState(transform: (ShrineHistoryState) -> ShrineHistoryState) {
+        val isekai = runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
         context.shrineHistoryDataStore.edit { prefs ->
-            val current = decode(prefs[stateKey])
+            val key = keyFor(isekai)
+            val current = decode(prefs[key])
             val updated = transform(current)
-            prefs[stateKey] = json.encodeToString(updated)
+            prefs[key] = json.encodeToString(updated)
         }
     }
 

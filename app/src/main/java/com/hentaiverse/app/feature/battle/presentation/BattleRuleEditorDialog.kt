@@ -49,7 +49,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,6 +105,9 @@ fun BattleRulesPage(
 ) {
     val context = LocalContext.current
     val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
+
+    // 删除规则前二次确认（整条规则连同嵌套条件与动作一起删除，无法撤销）
+    var pendingDeleteRule by remember { mutableStateOf<BattleRule?>(null) }
 
     Scaffold(
         topBar = {
@@ -324,7 +330,7 @@ fun BattleRulesPage(
                                         Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(
-                                        onClick = { onDelete(rule.id) },
+                                        onClick = { pendingDeleteRule = rule },
                                         modifier = Modifier.size(32.dp),
                                     ) {
                                         Icon(
@@ -341,22 +347,46 @@ fun BattleRulesPage(
                 }
             }
         }
+
+        pendingDeleteRule?.let { rule ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { pendingDeleteRule = null },
+                title = { Text("删除规则？", fontWeight = FontWeight.Bold) },
+                text = {
+                    Text(
+                        "将删除规则「${rule.name.ifBlank { "未命名规则" }}」及其全部嵌套条件与执行动作，此操作无法撤销。",
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            onDelete(rule.id)
+                            pendingDeleteRule = null
+                        },
+                    ) {
+                        Text("删除", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingDeleteRule = null }) { Text("取消") }
+                },
+            )
+        }
     }
 }
 
-/** 带官方状态图标 + 名称的横向快捷选择条（用于怪物状态 / 自身状态条件选择）。 */
+/** 带官方状态图标 + 名称的平铺快捷选择区（用于怪物状态 / 自身状态条件选择）。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EffectPresetStrip(
     options: List<EffectPresetOption>,
     selectedLabel: String,
     onPick: (String) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         options.forEach { opt ->
             val selected = selectedLabel.equals(opt.label, ignoreCase = true)
@@ -474,14 +504,24 @@ internal fun formatRuleSummary(rule: BattleRule): String = buildString {
             append(formatRuleSummary(child))
         }
     }
-    rule.action?.let { act ->
-        append("\n那么 ")
+    // 多动作：按执行顺序逐条列出
+    val acts = rule.effectiveActions
+    acts.forEachIndexed { idx, act ->
+        append(if (idx == 0) "\n那么 " else "\n然后 ")
         append(formatAction(act))
     }
 }
 
 internal fun displayWeaponCategory(raw: String): String =
     WeaponCategory.fromQuery(raw)?.zhLabel ?: raw
+
+/** 自身资源条件的中文名（HP/MP/SP/斗气）。 */
+internal fun displayVitalKind(kind: com.hentaiverse.app.feature.battle.domain.VitalKind): String = when (kind) {
+    com.hentaiverse.app.feature.battle.domain.VitalKind.HP -> "生命"
+    com.hentaiverse.app.feature.battle.domain.VitalKind.MP -> "魔力"
+    com.hentaiverse.app.feature.battle.domain.VitalKind.SP -> "灵力"
+    com.hentaiverse.app.feature.battle.domain.VitalKind.OVERCHARGE -> "斗气"
+}
 
 private fun displayRuleSkillOrItemZh(raw: String): String {
     val isKnownItem = BattleMacroEngine.ALL_BATTLE_ITEMS.any {
@@ -518,11 +558,15 @@ internal fun formatCondition(c: RuleCondition): String {
         is RuleCondition.TargetHpCompare -> "怪物HP ${c.op.symbol} ${c.percent}%"
         is RuleCondition.TargetIsElite -> "怪物 $yn 精英"
         is RuleCondition.PlayerHasEffect -> "自身 $yn ${BattleLogTranslator.displayEffectName(c.effectName, "zh")}"
-        is RuleCondition.PlayerVitalCompare -> "自身${c.vital.name} ${c.op.symbol} ${c.percent}%"
+        is RuleCondition.PlayerVitalCompare -> "自身${displayVitalKind(c.vital)} ${c.op.symbol} ${c.percent}%"
         is RuleCondition.PlayerSparkTriggered -> "生命火花 $yn 已触发"
         is RuleCondition.EnemyCountCompare -> "存活怪数 ${c.op.symbol} ${c.count}"
         is RuleCondition.SkillReady -> "技能「${BattleLogTranslator.displayEffectName(c.skillQuery, "zh")}」$yn 可用"
-        is RuleCondition.AllEnemiesHaveEffect -> "所有怪物 $yn ${BattleLogTranslator.displayEffectName(c.effectName, "zh")}"
+        is RuleCondition.AllEnemiesHaveEffect -> {
+            // 取反时真正的语义是「存在任意一只怪没有该状态」，直接写清楚避免误读成「所有怪都没有」
+            val eff = BattleLogTranslator.displayEffectName(c.effectName, "zh")
+            if (c.negated) "存在怪物缺少「$eff」" else "所有怪物都有「$eff」"
+        }
         is RuleCondition.PlayerEffectDurationCompare -> {
             val eff = BattleLogTranslator.displayEffectName(c.effectName, "zh")
             val neg = if (c.negated) "否 " else ""
@@ -558,4 +602,6 @@ internal fun formatAction(a: RuleAction): String = when (a) {
     is RuleAction.GuiAlert -> "弹窗提醒「${a.title}」"
     is RuleAction.GuiToast -> "提示「${a.message}」"
     is RuleAction.PauseHoldAttack -> if (a.message.isNotBlank()) "暂停长按连击（${a.message}）" else "暂停长按连击"
+    is RuleAction.PlaySound -> "提示音「${com.hentaiverse.app.feature.battle.domain.RuleAlertSound.fromName(a.sound).labelZh}」音量 ${a.volumePercent}%"
+    is RuleAction.Vibrate -> "振动 ${a.durationMs}ms（强度 ${a.amplitude}）"
 }

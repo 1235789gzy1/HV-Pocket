@@ -44,6 +44,7 @@ class CharacterEquipmentViewModel @Inject constructor(
     private val parser: EquipmentParser,
     private val detailCache: EquipmentDetailCache,
     private val equippedGearCache: EquippedGearCache,
+    private val overviewRepository: com.hentaiverse.app.feature.character.data.CharacterOverviewRepository,
 ) : ViewModel() {
 
     fun cacheInlineDetail(detail: EquipmentDetail?) {
@@ -112,12 +113,17 @@ class CharacterEquipmentViewModel @Inject constructor(
             val extraDyn = fetchDynEquipMap(res.body)
             val parsed = parser.parseEquipmentPage(res.body, extraDyn)
             if (parsed.isLoggedIn) equippedGearCache.updateFromEquipmentPage(parsed)
+            // 三套装备切换后整套装备都会变：强制重同步一次，避免页面未给出槽位时缓存停留在旧套装
+            if (parsed.slots.isEmpty()) equippedGearCache.syncFromServer(force = true)
+            // 主页标题的警告（主手未装备等）来自角色概览页，切换套装后必须一起刷新，否则提示与实际装备脱节
+            runCatching { overviewRepository.refreshCharacter() }
             _uiState.update {
                 it.copy(
                     isLoading = false,
                     isLoggedIn = parsed.isLoggedIn,
                     page = if (parsed.isLoggedIn) parsed else it.page,
-                    statusMessage = parsed.message ?: "SET $setNumber",
+                    // 切换套装属于常规操作：不再弹任何状态提示，失败时才走 errorMessage
+                    statusMessage = null,
                 )
             }
         }
@@ -194,6 +200,8 @@ class CharacterEquipmentViewModel @Inject constructor(
             val extraDyn = fetchDynEquipMap(res.body)
             val parsed = parser.parseEquipmentPage(res.body, extraDyn)
             if (parsed.isLoggedIn) equippedGearCache.updateFromEquipmentPage(parsed)
+            // 换装同样会改变「主手/副手是否为空」等状态，主页警告需要同步刷新
+            runCatching { overviewRepository.refreshCharacter() }
             _uiState.update {
                 it.copy(
                     isLoading = false,

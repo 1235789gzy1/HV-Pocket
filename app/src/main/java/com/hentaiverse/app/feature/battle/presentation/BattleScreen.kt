@@ -89,6 +89,7 @@ import com.hentaiverse.app.R
 import com.hentaiverse.app.core.data.preferences.AppPreferences
 import com.hentaiverse.app.core.data.preferences.BattleModuleSlot
 import com.hentaiverse.app.core.hv.HvDictionary
+import com.hentaiverse.app.core.ui.theme.IsekaiStarryThemeOverride
 import com.hentaiverse.app.feature.battle.data.BattleDamagePopup
 import com.hentaiverse.app.feature.battle.data.BattleEffect
 import com.hentaiverse.app.feature.battle.domain.GuiAlertSeverity
@@ -573,8 +574,8 @@ private fun OverchargeDotsRow(
             modifier = Modifier.width(22.dp),
         )
         Row(
-            modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.weight(1f, fill = false),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             for (idx in 0 until 10) {
@@ -586,32 +587,36 @@ private fun OverchargeDotsRow(
                 }
                 Box(
                     modifier = Modifier
-                        .size(9.dp)
+                        .size(8.dp)
                         .background(dotColor, CircleShape)
                 )
             }
-            if (spiritActive) {
-                Spacer(Modifier.width(4.dp))
-                Surface(shape = RoundedCornerShape(4.dp), color = OC_COLOR.copy(alpha = 0.22f)) {
-                    Text(
-                        text = stringResource(R.string.battle_action_spirit_on),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                        fontWeight = FontWeight.Bold,
-                        color = OC_COLOR,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                    )
-                }
-            } else if (percent >= 100) {
-                Spacer(Modifier.width(4.dp))
-                Surface(shape = RoundedCornerShape(4.dp), color = OC_COLOR.copy(alpha = 0.16f)) {
-                    Text(
-                        text = stringResource(R.string.battle_oc_ready),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                        fontWeight = FontWeight.Bold,
-                        color = OC_COLOR,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                    )
-                }
+        }
+        // 状态徽标放在点行之外：原先塞在 weight(1f) 的点行里，10 颗点占满后
+        // 会被挤出 Row 边界裁掉（表现为「可开启」被挡住）。
+        if (spiritActive) {
+            Surface(shape = RoundedCornerShape(4.dp), color = OC_COLOR.copy(alpha = 0.22f)) {
+                Text(
+                    text = stringResource(R.string.battle_action_spirit_on),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = OC_COLOR,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                )
+            }
+        } else if (percent >= 100) {
+            Surface(shape = RoundedCornerShape(4.dp), color = OC_COLOR.copy(alpha = 0.16f)) {
+                Text(
+                    text = stringResource(R.string.battle_oc_ready),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = OC_COLOR,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                )
             }
         }
         Text(
@@ -619,8 +624,9 @@ private fun OverchargeDotsRow(
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
             color = OC_COLOR,
-            modifier = Modifier.width(58.dp),
+            modifier = Modifier.width(44.dp),
             textAlign = TextAlign.End,
+            maxLines = 1,
         )
     }
 }
@@ -724,6 +730,10 @@ fun BattleScreen(
         }
     }
 
+    // 本场战斗实际所在的世界（可能与全局设置不同：异世界爬塔时通过通知进入主世界遭遇战）。
+    val battleIsIsekai = uiState.page?.isIsekaiWorld == true
+
+    IsekaiStarryThemeOverride(enabled = battleIsIsekai) {
     Box(Modifier.fillMaxSize()) {
         Scaffold { innerPadding ->
             val page = uiState.page
@@ -1057,6 +1067,34 @@ fun BattleScreen(
                     },
                 )
             }
+            // 逃跑的二次确认：HV 端逃跑是「对自己」的动作（mode=magic, target=0），
+            // 一次性执行会直接结束战斗，所以必须由玩家确认。
+            uiState.pendingFleeSkill != null -> {
+                val fleeSkill = uiState.pendingFleeSkill
+                AlertDialog(
+                    onDismissRequest = viewModel::dismissFleeConfirm,
+                    title = { Text("确认逃跑？", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("逃跑会立即结束当前战斗并放弃本场收益（竞技场 / 浴血擂台等场景可能无法逃跑）。")
+                            Text(
+                                text = "技能：" + BattleNameTranslator.displaySkill(
+                                    fleeSkill?.name ?: "Flee",
+                                    LocalConfiguration.current.locales[0]?.language.orEmpty(),
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = viewModel::confirmFlee) { Text("逃跑") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = viewModel::dismissFleeConfirm) { Text("取消") }
+                    },
+                )
+            }
             uiState.isRiddle -> RiddlemasterDialog(
                 riddle = uiState.riddle,
                 imageBytes = uiState.riddleImageBytes,
@@ -1066,12 +1104,52 @@ fun BattleScreen(
                 onRefresh = viewModel::refreshAfterRiddle,
             )
         }
+
+        // 世界标识：即使在异世界模式，也可能通过通知进入主世界遭遇战，必须一眼能分辨。
+        BattleWorldBadge(
+            isIsekai = battleIsIsekai,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 10.dp, bottom = 6.dp),
+        )
+    }
+    }
+}
+
+/**
+ * 战斗界面右下角的世界标识。
+ * 异世界=星空青紫，主世界=橙金：爬塔途中通过通知进入主世界遭遇战时也能一眼分辨。
+ */
+@Composable
+private fun BattleWorldBadge(isIsekai: Boolean, modifier: Modifier = Modifier) {
+    val accent = if (isIsekai) Color(0xFF7DD3FC) else Color(0xFFFFB300)
+    val bg = if (isIsekai) Color(0xFF163B5C).copy(alpha = 0.88f) else Color(0xFF3A2A00).copy(alpha = 0.88f)
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = bg,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.7f)),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(if (isIsekai) "🌌" else "🏛", style = MaterialTheme.typography.labelSmall)
+            Text(
+                text = if (isIsekai) "异世界" else "主世界",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = accent,
+                maxLines = 1,
+            )
+        }
     }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 主布局
-// ─────────────────────────────────────────────────────────────────────────────
+// 主布局// ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
 private fun BattleLayout(
@@ -2027,11 +2105,15 @@ private fun ItemPanel(
                 }
             } else {
                 LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-                    items(items) { item ->
+                    items(items, key = { it.ikey }) { item ->
                         val label = BattleNameTranslator.displayItem(item.name, language)
                         val desc = HvDictionary.itemDescription(item.name, language)
                         val cd = item.cooldownTurns?.takeIf { it > 0 }
-                        val enabled = item.isAvailable
+                        val enabled = item.isAvailable && cd == null
+                        // 槽位标签固定显示：物品按 1..N / N1..N6 / S1..S6 稳定排序（解析层已排序），
+                        // 避免喝药后列表项位置跳动导致误点。
+                        val slotLabel = com.hentaiverse.app.feature.battle.data.EquippedBattleItemsCache
+                            .formatSlotLabel(item.ikey)
                         Surface(
                             shape = RoundedCornerShape(6.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (enabled) 1f else 0.5f),
@@ -2050,7 +2132,7 @@ private fun ItemPanel(
                                     verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
                                     com.hentaiverse.app.core.ui.components.HvItemLabel(
-                                        item.name, label,
+                                        item.name, "[$slotLabel] $label",
                                         modifier = Modifier.alpha(if (enabled) 1f else 0.45f),
                                         iconSize = 32.dp,
                                     )
@@ -2080,7 +2162,7 @@ private fun ItemPanel(
                                         }
                                     } else if (!enabled) {
                                         Text(
-                                            text = "CD",
+                                            text = "不可用",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.error,

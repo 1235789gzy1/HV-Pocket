@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -46,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -57,6 +59,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -126,6 +129,22 @@ fun BattleEnemyListHost(
     val latestEnemies by rememberUpdatedState(page.enemies)
     val latestBusy by rememberUpdatedState(isActionBusy)
     val latestOnEnemyClick by rememberUpdatedState(onEnemyClick)
+
+    // 本回合被打死（已从敌人列表消失）的怪物：仍要播放跳字特效，
+    // 否则「一下秒杀」会吞掉全部伤害数字。位置取其消失前的最后已知坐标。
+    val orphanPopups = if (!showHitEffects) {
+        emptyList()
+    } else {
+        hitPopups.filter { hit ->
+            page.enemies.none { enemy ->
+                enemy.name.contains(hit.monsterName, ignoreCase = true) ||
+                    hit.monsterName.contains(enemy.name, ignoreCase = true)
+            }
+        }
+    }
+    // 怪物名 → 最后一次渲染时的屏幕区域，用于给已消失的怪物定位特效
+    val lastBoundsByName = remember { mutableMapOf<String, Rect>() }
+    var listOrigin by remember { mutableStateOf<Offset?>(null) }
 
     // 规则引擎触发「暂停长按连击」或弹窗警告时，立即中止长按连击模式
     LaunchedEffect(pauseHoldSignal) {
@@ -197,6 +216,9 @@ fun BattleEnemyListHost(
                                 )
                             }
                         }
+                        orphanPopups.forEach { hit ->
+                            // 已删除：改为全屏浮动特效层（见列表下方 SlainHitFxOverlay）
+                        }
                     }
                     if (showFriendlySelfAction) {
                         Surface(
@@ -214,10 +236,14 @@ fun BattleEnemyListHost(
                         }
                     }
                 }
+                Box(Modifier.fillMaxSize()) {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
-                        .onGloballyPositioned { listCoords = it }
+                        .onGloballyPositioned {
+                            listCoords = it
+                            listOrigin = it.positionInRoot()
+                        }
                         .pointerInput(Unit) {
                             detectDragGesturesAfterLongPress(
                                 onDragStart = { localOffset ->
@@ -267,11 +293,114 @@ fun BattleEnemyListHost(
                             onClick = { onEnemyClick(enemy) },
                             onEffectClick = onEffectClick,
                             modifier = Modifier.onGloballyPositioned { coords ->
-                                enemyBounds[enemy.targetIndex] = coords.boundsInRoot()
+                                val bounds = coords.boundsInRoot()
+                                enemyBounds[enemy.targetIndex] = bounds
+                                lastBoundsByName[enemy.name.trim()] = bounds
                             },
                         )
                     }
                 }
+                // 已消失怪物的斩击特效层：纯粹为了打击感，满屏飘字 + 抖动 + 冲击环。
+                // clipToBounds 把特效严格限制在怪物列表区域内——战斗页各模块可自由开关/排序，
+                // 不能让跳字溢出到状态栏或其它模块上。
+                if (showHitEffects && orphanPopups.isNotEmpty()) {
+                    SlainHitFxOverlay(
+                        popups = orphanPopups,
+                        boundsByName = lastBoundsByName,
+                        listOrigin = listOrigin,
+                        modifier = Modifier.fillMaxSize().clipToBounds(),
+                    )
+                }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 已消失怪物的受击特效：在它最后出现的位置播放跳字、抖动与冲击环。
+ * 位置找不到（例如列表已滚走）时按索引错开分布，保证每次出手都有可见反馈。
+ */
+@Composable
+private fun SlainHitFxOverlay(
+    popups: List<BattleDamagePopup>,
+    boundsByName: Map<String, Rect>,
+    listOrigin: Offset?,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier) {
+        popups.forEachIndexed { index, hit ->
+            val rect = boundsByName.entries.firstOrNull { (name, _) ->
+                name.contains(hit.monsterName.trim(), ignoreCase = true) ||
+                    hit.monsterName.trim().contains(name, ignoreCase = true)
+            }?.value
+            val x = if (rect != null && listOrigin != null) rect.left - listOrigin.x else 28f + index * 34f
+            val y = if (rect != null && listOrigin != null) rect.top - listOrigin.y else 52f + index * 38f
+            androidx.compose.runtime.key(hit.id) {
+                SlainHitFx(hit = hit, anchorX = x, anchorY = y)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SlainHitFx(hit: BattleDamagePopup, anchorX: Float, anchorY: Float) {
+    val anim = remember { Animatable(0f) }
+    LaunchedEffect(hit.id) {
+        anim.snapTo(0f)
+        anim.animateTo(1f, animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing))
+    }
+    val t = anim.value
+    val fade = (1f - t).coerceIn(0f, 1f)
+    // 斩杀抖动：前 40% 时间左右高频抖动，之后快速衰减
+    val shake = kotlin.math.sin(t * 42f) * 9f * (1f - t) * (1f - t)
+    val rise = -78f * t
+    val numberScale = 1.25f - 0.55f * t
+    val accent = if (hit.isCrit) Color(0xFFFFD54F) else Color(0xFFFF5252)
+
+    Box(
+        modifier = Modifier
+            .offset { IntOffset((anchorX + shake).roundToInt(), (anchorY + rise).roundToInt()) }
+            .graphicsLayer {
+                alpha = fade
+                scaleX = numberScale
+                scaleY = numberScale
+            },
+    ) {
+        // 冲击环：快速扩散并淡出的红圈
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size((36f + 64f * t).dp)
+                .graphicsLayer { alpha = (1f - t).coerceIn(0f, 1f) * 0.55f }
+                .clip(CircleShape)
+                .background(
+                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                        colors = listOf(accent.copy(alpha = 0.35f), Color.Transparent),
+                    ),
+                ),
+        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = if (hit.isCrit) "${hit.damage}!" else hit.damage.toString(),
+                style = TextStyle(
+                    fontSize = if (hit.isCrit) 30.sp else 24.sp,
+                    fontWeight = FontWeight.Black,
+                    shadow = Shadow(color = Color.Black, offset = Offset(2f, 2f), blurRadius = 6f),
+                ),
+                color = accent,
+                maxLines = 1,
+                softWrap = false,
+            )
+            if (hit.isCrit) {
+                Text(
+                    text = "CRITICAL",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = accent,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
     }

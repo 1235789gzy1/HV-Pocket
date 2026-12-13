@@ -65,6 +65,48 @@ class HvHttpClient @Inject constructor(
         )
     }
 
+    /**
+     * 强制访问主世界（永久区）页面，忽略当前 isekaiMode。
+     *
+     * 随机遭遇战只存在于主世界：即使正在玩异世界，也要能发现并进入主世界的遭遇战，
+     * 打完后继续回异世界爬塔。若走 [get]，URL 会被改写成 `/isekai/...` 而必然失败。
+     */
+    suspend fun getPersistent(url: String): HttpFetchResult = getInWorld(url, isekai = false)
+
+    /** 按指定世界访问页面（战斗期间用于锁定「这场战斗实际所在的世界」）。 */
+    suspend fun getInWorld(url: String, isekai: Boolean): HttpFetchResult {
+        val target = resolveUrlInWorld(url, isekai)
+        return executeRequest(Request.Builder().url(target).get().build(), fallbackUrl = target)
+    }
+
+    /** 按指定世界提交 JSON（战斗动作必须发到战斗实际所在的世界）。 */
+    suspend fun postJsonInWorld(url: String, jsonBody: String, isekai: Boolean): HttpFetchResult {
+        val target = resolveUrlInWorld(url, isekai)
+        val request = Request.Builder().url(target)
+            .post(jsonBody.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        return executeRequest(request, fallbackUrl = target)
+    }
+
+    /** 按指定世界提交多值表单（小马验证答案）。 */
+    suspend fun postFormEntriesInWorld(
+        url: String,
+        formEntries: List<Pair<String, String>>,
+        isekai: Boolean,
+    ): HttpFetchResult {
+        val target = resolveUrlInWorld(url, isekai)
+        val bodyBuilder = FormBody.Builder()
+        formEntries.forEach { (k, v) -> bodyBuilder.add(k, v) }
+        val request = Request.Builder().url(target).post(bodyBuilder.build()).build()
+        return executeRequest(request, fallbackUrl = target)
+    }
+
+    private suspend fun resolveUrlInWorld(url: String, isekai: Boolean): String {
+        val prefs = preferencesRepository.prefs.first()
+        cookieJar.setCustomHvBaseUrl(prefs.hvBaseUrl)
+        return rewriteUrlForWorld(url, isekai, prefs.hvBaseUrl)
+    }
+
     /** 以当前会话 Cookie 与代理设置拉取二进制资源（例如小马验证图）。 */
     suspend fun getBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {
         val target = resolveWorldUrl(url)

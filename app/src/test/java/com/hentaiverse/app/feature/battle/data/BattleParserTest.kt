@@ -57,7 +57,9 @@ class BattleParserTest {
 
         val page = parser.parse(html)
         assertTrue(page.isInBattle)
-        assertTrue(page.vitals.spiritStanceActive)
+        // spirit_a 图标只代表「斗气已够、可以开启」，并不代表已经进入灵动架势：
+        // 这正是「OC 快满时按钮亮起但其实没开」的误判来源，激活状态改由效果/日志判断。
+        assertFalse(page.vitals.spiritStanceActive)
         assertEquals(4.5f, page.vitals.overchargeOrbs, 0.01f)
         assertEquals(112, page.vitals.overchargePercent)
 
@@ -182,5 +184,41 @@ class BattleParserTest {
         assertEquals("Rainbow Dash", riddle.options[3].ponyNameEn)
         assertEquals("aj", riddle.options[5].value)
         assertEquals("Applejack", riddle.options[5].ponyNameEn)
+    }
+
+    @Test
+    fun `spirit stance active state follows effect and toggle log`() {
+        val withEffect = parser.parse(
+            """
+            <html><body>
+              <div id="pane_vitals"><div id="vrhd">1000</div></div>
+              <div id="pane_effects">
+                <img src="/y/e/spiritstance.png" onmouseover="battle.set_infopane_effect('Spirit Stance','You are in a spirit stance.','permanent')">
+              </div>
+              <div id="textlog"><table><tr><td>Spirit Stance Engaged.</td></tr></table></div>
+            </body></html>
+            """.trimIndent(),
+        )
+        assertTrue(withEffect.vitals.spiritStanceActive)
+
+        val engagedByLog = parser.parse(
+            """
+            <html><body>
+              <div id="pane_vitals"><div id="vrhd">1000</div></div>
+              <div id="textlog"><table><tr><td>Spirit Stance Engaged.</td></tr></table></div>
+            </body></html>
+            """.trimIndent(),
+        )
+        assertTrue(engagedByLog.vitals.spiritStanceActive)
+
+        val disabledByLog = parser.parse(
+            """
+            <html><body>
+              <div id="pane_vitals"><div id="vrhd">1000</div></div>
+              <div id="textlog"><table><tr><td>Spirit Stance Disabled.</td></tr></table></div>
+            </body></html>
+            """.trimIndent(),
+        )
+        assertFalse(disabledByLog.vitals.spiritStanceActive)
     }
 }

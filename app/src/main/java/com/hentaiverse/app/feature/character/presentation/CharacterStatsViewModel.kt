@@ -1,4 +1,4 @@
-﻿package com.hentaiverse.app.feature.character.presentation
+package com.hentaiverse.app.feature.character.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -8,6 +8,7 @@ import com.hentaiverse.app.core.data.preferences.UiLayoutRepository
 import com.hentaiverse.app.core.network.HvHttpClient
 import com.hentaiverse.app.feature.bazaar.data.BazaarLotteryPage
 import com.hentaiverse.app.feature.bazaar.data.BazaarSubPagesParser
+import com.hentaiverse.app.feature.bazaar.data.LotteryAutoRefresher
 import com.hentaiverse.app.feature.battle.data.PreBattleCheckRepository
 import com.hentaiverse.app.feature.battle.data.PreBattleCheckState
 import com.hentaiverse.app.feature.battle.domain.BattleStateManager
@@ -72,6 +73,7 @@ class CharacterStatsViewModel @Inject constructor(
     private val preBattleCheckRepository: PreBattleCheckRepository,
     private val homeCacheStore: HomeCacheStore,
     private val uiLayoutRepository: UiLayoutRepository,
+    private val lotteryAutoRefresher: LotteryAutoRefresher,
 ) : ViewModel() {
 
     fun toggleStatGroup(groupKey: String) {
@@ -118,6 +120,13 @@ class CharacterStatsViewModel @Inject constructor(
             equippedGearCache.syncFromServer(force = false)
         }
         refreshLotteries(force = false)
+        // 保活服务/其他入口在后台刷新彩票缓存后，这里同步重新读取（不再触发网络请求）
+        viewModelScope.launch {
+            lotteryAutoRefresher.revision.collect {
+                val isIsekai = runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
+                if (!isIsekai) applyCachedLottery(isIsekai = false)
+            }
+        }
     }
 
     fun refreshAll() {
@@ -132,65 +141,38 @@ class CharacterStatsViewModel @Inject constructor(
         if (_lotteryState.value.isLoading) return
         viewModelScope.launch {
             val isIsekai = runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
-            val now = System.currentTimeMillis()
-            val cachedWeapon = homeCacheStore.loadLottery(isIsekai, isWeapon = true)
-            val cachedArmor = homeCacheStore.loadLottery(isIsekai, isWeapon = false)
-
-            // 冷启动或切换世界时先立即展示本地缓存的当期彩票
-            if (cachedWeapon != null || cachedArmor != null) {
-                _lotteryState.update {
-                    it.copy(
-                        weaponLottery = cachedWeapon?.page ?: it.weaponLottery,
-                        armorLottery = cachedArmor?.page ?: it.armorLottery,
-                    )
-                }
+            if (isIsekai) {
+                _lotteryState.value = HomeLotteryState()
+                return@launch
             }
-
-            // 武器彩票 UTC 00:00 开奖，防具彩票 UTC 12:00 开奖：未开奖且已有本期缓存时跳过网络请求
-            val needWeapon = force || HomeCacheStore.shouldRefreshLottery(
-                lastFetchedMillis = cachedWeapon?.fetchedAtMillis ?: 0L,
-                nowMillis = now,
-                isWeapon = true,
-            )
-            val needArmor = force || HomeCacheStore.shouldRefreshLottery(
-                lastFetchedMillis = cachedArmor?.fetchedAtMillis ?: 0L,
-                nowMillis = now,
-                isWeapon = false,
-            )
-            if (!needWeapon && !needArmor) return@launch
-
-            _lotteryState.update { it.copy(isLoading = true) }
+            // 1) 先秒开本地缓存（不产生任何网络请求）
+            applyCachedLottery(isIsekai)
+            // 2) 只有手动刷新或跨过开奖边界时才真正请求；日常进入页面只读缓存，避免频繁请求。
+            _lotteryState.update { it.copy(isLoading = force) }
             try {
-                val weaponDeferred = if (needWeapon) async { httpClient.get(WEAPON_LOTTERY_URL) } else null
-                val armorDeferred = if (needArmor) async { httpClient.get(ARMOR_LOTTERY_URL) } else null
-                val weaponRes = weaponDeferred?.await()
-                val armorRes = armorDeferred?.await()
-                val weaponPage = if (weaponRes != null && weaponRes.isSuccess) {
-                    bazaarParser.parseLottery(weaponRes.body, isWeapon = true).takeIf { it.isLoggedIn }
-                } else null
-                val armorPage = if (armorRes != null && armorRes.isSuccess) {
-                    bazaarParser.parseLottery(armorRes.body, isWeapon = false).takeIf { it.isLoggedIn }
-                } else null
-                val fetchedAt = System.currentTimeMillis()
-                if (weaponPage != null) {
-                    homeCacheStore.saveLottery(isIsekai, isWeapon = true, page = weaponPage, fetchedAtMillis = fetchedAt)
+                val refreshed = if (force) {
+                    lotteryAutoRefresher.refreshNow()
+                } else {
+                    lotteryAutoRefresher.refreshIfDue()
                 }
-                if (armorPage != null) {
-                    homeCacheStore.saveLottery(isIsekai, isWeapon = false, page = armorPage, fetchedAtMillis = fetchedAt)
-                }
-                if (weaponPage != null || armorPage != null) {
-                    lastLotteryFetchAtMs = fetchedAt
-                }
-                _lotteryState.update {
-                    it.copy(
-                        isLoading = false,
-                        weaponLottery = weaponPage ?: it.weaponLottery,
-                        armorLottery = armorPage ?: it.armorLottery,
-                    )
-                }
-            } catch (_: Throwable) {
+                if (refreshed) applyCachedLottery(isIsekai)
+            } finally {
                 _lotteryState.update { it.copy(isLoading = false) }
             }
+        }
+    }
+
+    /** 从本地缓存刷新界面状态（不做任何网络请求）。 */
+    private suspend fun applyCachedLottery(isIsekai: Boolean) {
+        val cachedWeapon = homeCacheStore.loadLottery(isIsekai, isWeapon = true)
+        val cachedArmor = homeCacheStore.loadLottery(isIsekai, isWeapon = false)
+        if (cachedWeapon == null && cachedArmor == null) return
+        lastLotteryFetchAtMs = maxOf(cachedWeapon?.fetchedAtMillis ?: 0L, cachedArmor?.fetchedAtMillis ?: 0L)
+        _lotteryState.update {
+            it.copy(
+                weaponLottery = cachedWeapon?.page ?: it.weaponLottery,
+                armorLottery = cachedArmor?.page ?: it.armorLottery,
+            )
         }
     }
 
@@ -379,6 +361,9 @@ class CharacterStatsViewModel @Inject constructor(
     fun switchWorld(toIsekai: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setIsekaiMode(toIsekai)
+            _staminaDialog.value = StaminaDialogState()
+            _difficultyDialog.value = DifficultyDialogState()
+            _lotteryState.value = HomeLotteryState()
             repository.hydrateFromCacheIfEmpty(forceApply = true)
             repository.refreshAll()
             equippedGearCache.syncFromServer(force = true)

@@ -80,9 +80,23 @@ class CharacterOverviewRepository @Inject constructor(
     suspend fun hydrateFromCacheIfEmpty(forceApply: Boolean = false) {
         if (!forceApply && _state.value.page != null) return
         val isIsekai = runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
-        val cached = homeCacheStore.loadOverview(isIsekai) ?: return
+        val cached = homeCacheStore.loadOverview(isIsekai)
         _state.update { cur ->
-            if (!forceApply && cur.page != null) cur
+            if (forceApply) {
+                // 切世界时只覆盖数据字段：目标世界没有缓存就保留当前数据，
+                // 绝不再把 page 写成 null（否则主世界主页/物品入口会整块变空）。
+                cur.copy(
+                    page = cached?.page ?: cur.page,
+                    currencies = if (cached != null && cached.currencies.updatedAtMillis > 0L) {
+                        cached.currencies
+                    } else {
+                        cur.currencies
+                    },
+                    pendingDeltas = emptyMap(),
+                    errorMessageRes = null,
+                    statusMessageRes = null,
+                )
+            } else if (cur.page != null || cached == null) cur
             else cur.copy(
                 page = cached.page ?: cur.page,
                 currencies = if (cached.currencies.updatedAtMillis > 0L) cached.currencies else cur.currencies,
@@ -149,9 +163,11 @@ class CharacterOverviewRepository @Inject constructor(
 
     private suspend fun fetchCharacterOverviewInternal() {
         if (_state.value.isLoadingCharacter) return
+        val requestWorld = preferencesRepository.prefs.first().isekaiMode
         _state.update { it.copy(isLoadingCharacter = true, errorMessageRes = null) }
         try {
-            val res = httpClient.get(CHARACTER_URL)
+            val res = httpClient.get(HvHttpClient.rewriteUrlForWorld(CHARACTER_URL, requestWorld))
+            if (preferencesRepository.prefs.first().isekaiMode != requestWorld) return
             if (!res.isSuccess) {
                 _state.update {
                     it.copy(isLoadingCharacter = false, errorMessageRes = R.string.character_load_failed)
@@ -194,6 +210,7 @@ class CharacterOverviewRepository @Inject constructor(
             }
             val latest = _state.value
             val isIsekai = runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
+            handleIsekaiSeasonRollover(parsed)
             homeCacheStore.saveOverview(isIsekai, latest.page, latest.currencies)
         } catch (e: CancellationException) {
             throw e
@@ -202,10 +219,46 @@ class CharacterOverviewRepository @Inject constructor(
             _state.update {
                 it.copy(isLoadingCharacter = false, errorMessageRes = R.string.character_load_failed)
             }
+        } finally {
+            // 期间切换世界会提前 return；这里兜底复位，否则 isLoadingCharacter 永久为 true，
+            // 之后所有刷新都会被开头的闸门静默丢弃（表现为主页/物品栏一直“加载中”）。
+            _state.update { if (it.isLoadingCharacter) it.copy(isLoadingCharacter = false) else it }
         }
     }
 
+    /**
+     * 异世界是赛季服，每赛季整体重置。
+     *
+     * 页面会给出赛季文本（例如 "2026 Season 2"）。一旦发现与本地记录不同，
+     * 说明已经进入新赛季：旧赛季的主页快照、彩票缓存与装备快照全部作废，
+     * 否则新赛季账号会继续显示上赛季的等级/货币，战斗规则也会拿上赛季的武器做条件判断。
+     */
+    private suspend fun handleIsekaiSeasonRollover(parsed: CharacterOverviewPage) {
+        val prefs = runCatching { preferencesRepository.prefs.first() }.getOrNull() ?: return
+        if (!prefs.isekaiMode) return
+        val current = parsed.worldSeasonText.trim()
+        if (current.isEmpty()) return
+        val stored = prefs.lastIsekaiSeasonText.trim()
+        val rolledOver = stored.isNotEmpty() && !stored.equals(current, ignoreCase = true)
+        if (rolledOver) {
+            Timber.i("Isekai season changed (%s -> %s); clearing stale caches", stored, current)
+            homeCacheStore.clear(isIsekai = true)
+            preferencesRepository.saveLastMainHand("", "EMPTY", isekai = true)
+            preferencesRepository.saveLastOffHand("", "EMPTY", isekai = true)
+        }
+        if (stored != current) preferencesRepository.setLastIsekaiSeasonText(current)
+    }
+
     private suspend fun fetchCurrenciesInternal() = withContext(Dispatchers.Default) {
+        val requestWorld = preferencesRepository.prefs.first().isekaiMode
+        if (requestWorld) {
+            val result = httpClient.get("https://hentaiverse.org/isekai/?s=Bazaar&ss=is")
+            if (result.isSuccess && preferencesRepository.prefs.first().isekaiMode == requestWorld) {
+                val credits = currencyParser.parseExchangePage(result.body).credits
+                _state.update { it.copy(currencies = CurrencyBalances(credits = credits ?: "-", updatedAtMillis = System.currentTimeMillis())) }
+            }
+            return@withContext
+        }
         if (_state.value.isLoadingCurrencies) return@withContext
         _state.update { it.copy(isLoadingCurrencies = true) }
         try {
@@ -248,6 +301,7 @@ class CharacterOverviewRepository @Inject constructor(
                 }
             }
 
+            if (preferencesRepository.prefs.first().isekaiMode != requestWorld) return@withContext
             val formattedGp = gpRaw?.let(CurrencyParser::formatGp)
 
             _state.update { cur ->
@@ -270,6 +324,9 @@ class CharacterOverviewRepository @Inject constructor(
         } catch (e: Exception) {
             Timber.e(e, "Failed to load currency balances")
             _state.update { it.copy(isLoadingCurrencies = false) }
+        } finally {
+            // 与角色数据一致：切世界提前 return 时也要复位，避免永久“加载中”挡住后续刷新。
+            _state.update { if (it.isLoadingCurrencies) it.copy(isLoadingCurrencies = false) else it }
         }
     }
 

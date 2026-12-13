@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -512,15 +513,18 @@ fun CharacterStatsScreen(
                                         modifier = Modifier.padding(start = 4.dp, top = 4.dp),
                                     )
                                 }
-                                items(
+                                itemsIndexed(
                                     items = page.combatStatGroups,
-                                    key = { "combat_group_${it.title}" },
-                                    contentType = { "combat_group" },
-                                ) { group ->
+                                    key = { index, group -> "combat_group_${index}_${group.title}" },
+                                    contentType = { _, _ -> "combat_group" },
+                                ) { index, group ->
+                                    val groupKey = if (page.combatStatGroups.count { it.title == group.title } > 1) {
+                                        "combat_group_${index}_${group.title}"
+                                    } else group.title
                                     CombatStatGroupCard(
                                         group = group,
-                                        isExpanded = group.title in expandedGroups,
-                                        onToggle = { onToggleGroup(group.title) },
+                                        isExpanded = groupKey in expandedGroups,
+                                        onToggle = { onToggleGroup(groupKey) },
                                     )
                                 }
                             }
@@ -600,6 +604,7 @@ private fun CurrencyBalancesCard(
     onRefresh: () -> Unit,
     onOpenExchange: () -> Unit,
 ) {
+    val isIsekai = com.hentaiverse.app.core.data.preferences.LocalIsIsekai.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)),
@@ -621,7 +626,7 @@ private fun CurrencyBalancesCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Surface(
+                    if (!isIsekai) Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                         modifier = Modifier.clickable(onClick = onOpenExchange),
@@ -657,13 +662,13 @@ private fun CurrencyBalancesCard(
                     accent = "💰",
                     modifier = Modifier.weight(1f),
                 )
-                CurrencyTile(
+                if (!isIsekai) CurrencyTile(
                     label = stringResource(R.string.currency_hath),
                     value = currencies.hath,
                     accent = "💎",
                     modifier = Modifier.weight(1f),
                 )
-                CurrencyTile(
+                if (!isIsekai) CurrencyTile(
                     label = stringResource(R.string.currency_gp),
                     value = if (currencies.gpUnit == GpUnit.KGP && currencies.gp != "-" && currencies.gp != "—") {
                         "${currencies.gp} k"
@@ -1848,21 +1853,22 @@ private fun HomeLotteryRow(
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             val rawName = page?.grandPrizeName.orEmpty()
-            val displayName = if (rawName.isBlank()) "-" else HvDictionary.equipment(rawName, language)
-            Text(
-                text = displayName,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (rawName.isNotBlank() && displayName != rawName) {
+            if (rawName.isBlank()) {
                 Text(
-                    text = rawName,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = "-",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                // 与彩票页一致：中文重排 + 品质/词缀着色
+                com.hentaiverse.app.core.ui.components.EquipmentStyledName(
+                    rawName = rawName,
+                    quality = com.hentaiverse.app.feature.character.data.EquipmentQuality.fromName(rawName),
+                    language = language,
+                    nameStyle = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
                 )
             }
             if (page != null && rawName.isNotBlank()) {

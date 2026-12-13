@@ -1,8 +1,13 @@
 package com.hentaiverse.app.core.ui.components
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.material3.Surface
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
@@ -22,8 +27,51 @@ fun HvSubTabRow(
     selectedIndex: Int,
     onTabSelected: (Int) -> Unit,
     scrollable: Boolean = false,
+    contentWeighted: Boolean = false,
 ) {
-    if (scrollable) {
+    if (contentWeighted) {
+        val style = MaterialTheme.typography.labelLarge
+        val measurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        val textWidths = tabs.map { measurer.measure(AnnotatedString(it), style, softWrap = false).size.width.toFloat() }
+        Surface(color = MaterialTheme.colorScheme.surface) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val widthPx = with(density) { maxWidth.toPx() }
+                val paddingPx = with(density) { 12.dp.toPx() }
+                val textTotal = textWidths.sum().coerceAtLeast(1f)
+                val scale = ((widthPx - paddingPx * tabs.size).coerceAtLeast(1f) / textTotal).coerceAtMost(1f)
+                val widths = textWidths.map { it * scale + paddingPx }
+                Row(Modifier.fillMaxWidth()) {
+                    tabs.forEachIndexed { index, title ->
+                        val selected = selectedIndex == index
+                        Tab(
+                            selected = selected,
+                            onClick = { onTabSelected(index) },
+                            modifier = Modifier.weight(widths[index].coerceAtLeast(1f)),
+                            selectedContentColor = MaterialTheme.colorScheme.primary,
+                            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        title,
+                                        style = style.copy(fontSize = style.fontSize * scale),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Clip,
+                                    )
+                                }
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth().height(2.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                ) {}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else if (scrollable) {
         ScrollableTabRow(
             selectedTabIndex = selectedIndex,
             modifier = Modifier.fillMaxWidth(),
@@ -39,6 +87,8 @@ fun HvSubTabRow(
                         Text(
                             text = title,
                             style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     },
                 )
@@ -59,6 +109,8 @@ fun HvSubTabRow(
                         Text(
                             text = title,
                             style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     },
                 )

@@ -98,6 +98,7 @@ private enum class ActiveFilterDialog {
     QUALITY,
     PREFIX,
     SUFFIX,
+    KEYWORD,
 }
 
 /**
@@ -120,6 +121,7 @@ fun EquipmentFilterSortBar(
         EquipSortOption.QUALITY_ASC -> stringResource(R.string.eqa_filter_sort_quality_asc)
         EquipSortOption.PREFIX_ASC -> stringResource(R.string.eqa_filter_sort_prefix)
         EquipSortOption.SUFFIX_ASC -> stringResource(R.string.eqa_filter_sort_suffix)
+        EquipSortOption.NAME_ASC -> "名称排序"
     }
 
     val qualityLabel = when (state.selectedQualities.size) {
@@ -210,6 +212,23 @@ fun EquipmentFilterSortBar(
             )
         }
 
+        // 名称关键词：例如 "cotton, phase" 同时命中棉布 + 相位
+        FilterChip(
+            selected = state.keywordList.isNotEmpty(),
+            onClick = { activeDialog = ActiveFilterDialog.KEYWORD },
+            label = {
+                Text(
+                    text = if (state.keywordList.isEmpty()) {
+                        "关键词"
+                    } else {
+                        "关键词: " + state.keywordList.joinToString(" + ")
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+        )
+
         if (state.hasActiveFilters && totalCount > 0) {
             Text(
                 text = stringResource(R.string.eqa_filter_count_badge, matchedCount, totalCount),
@@ -257,6 +276,42 @@ fun EquipmentFilterSortBar(
                 onDismiss = { activeDialog = null },
             )
         }
+        ActiveFilterDialog.KEYWORD -> {
+            var draft by remember(state.nameKeywords) { mutableStateOf(state.nameKeywords) }
+            AlertDialog(
+                onDismissRequest = { activeDialog = null },
+                title = { Text("名称关键词") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = draft,
+                            onValueChange = { draft = it },
+                            label = { Text("关键词（逗号分隔，需全部命中）") },
+                            placeholder = { Text("例如：cotton, phase") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            "按装备名称匹配，不区分大小写；多个关键词按「且」组合，" +
+                                "配合前缀/后缀筛选即可定位「风暴 棉布+相位甲」这类目标。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            onStateChange(state.copy(nameKeywords = draft))
+                            activeDialog = null
+                        },
+                    ) { Text("确定") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { activeDialog = null }) { Text("取消") }
+                },
+            )
+        }
         null -> Unit
     }
 }
@@ -299,6 +354,7 @@ private fun EquipSortPickerDialog(
         EquipSortOption.QUALITY_ASC to stringResource(R.string.eqa_filter_sort_quality_asc),
         EquipSortOption.PREFIX_ASC to stringResource(R.string.eqa_filter_sort_prefix),
         EquipSortOption.SUFFIX_ASC to stringResource(R.string.eqa_filter_sort_suffix),
+        EquipSortOption.NAME_ASC to "名称排序（同一名称按品质从高到低）",
     )
     AlertDialog(
         onDismissRequest = onDismiss,

@@ -99,6 +99,26 @@ class HomeCacheStore @Inject constructor(
         else -> KEY_ARMOR_LOTTERY_PERSISTENT
     }
 
+    /**
+     * 清空指定世界的缓存快照。
+     * 用于异世界赛季重置：旧赛季的角色属性/货币/彩票快照必须丢弃，否则会被当作当前赛季数据展示。
+     */
+    suspend fun clear(isIsekai: Boolean) {
+        runCatching {
+            context.homeCacheDataStore.edit { prefs ->
+                if (isIsekai) {
+                    prefs.remove(KEY_OVERVIEW_ISEKAI)
+                    prefs.remove(KEY_WEAPON_LOTTERY_ISEKAI)
+                    prefs.remove(KEY_ARMOR_LOTTERY_ISEKAI)
+                } else {
+                    prefs.remove(KEY_OVERVIEW_PERSISTENT)
+                    prefs.remove(KEY_WEAPON_LOTTERY_PERSISTENT)
+                    prefs.remove(KEY_ARMOR_LOTTERY_PERSISTENT)
+                }
+            }
+        }.onFailure { Timber.w(it, "Failed to clear home cache") }
+    }
+
     companion object {
         private const val DAY_MS = 24L * 60L * 60L * 1000L
         private const val HALF_DAY_MS = 12L * 60L * 60L * 1000L

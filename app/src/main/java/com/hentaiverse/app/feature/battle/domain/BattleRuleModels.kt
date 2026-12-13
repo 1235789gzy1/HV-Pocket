@@ -302,12 +302,51 @@ sealed interface RuleAction {
     @Serializable
     @SerialName("pause_hold")
     data class PauseHoldAttack(val message: String = "") : RuleAction
+
+    /** 播放系统提示音（不消耗回合，仅本机提醒）。 */
+    @Serializable
+    @SerialName("play_sound")
+    data class PlaySound(
+        /** 提示音类型：[RuleAlertSound] 名称，见 [RuleAlertSound.entries]。 */
+        val sound: String = RuleAlertSound.NOTIFICATION.name,
+        /** 音量 0..100（按系统媒体音量的百分比缩放）。 */
+        val volumePercent: Int = 80,
+    ) : RuleAction
+
+    /** 触发系统振动（不消耗回合，仅本机提醒）。 */
+    @Serializable
+    @SerialName("vibrate")
+    data class Vibrate(
+        /** 振动时长（毫秒）。 */
+        val durationMs: Int = 300,
+        /** 振动强度 1..255（Android amplitude），部分设备不支持时会被忽略。 */
+        val amplitude: Int = 180,
+    ) : RuleAction
+}
+
+/** 规则可用的提示音类型（用系统 ToneGenerator，无需打包音频资源）。 */
+enum class RuleAlertSound(val labelZh: String) {
+    NOTIFICATION("通知"),
+    ALARM("警报"),
+    CLICK("点击"),
+    BEEP("蜂鸣"),
+    ;
+
+    companion object {
+        fun fromName(raw: String?): RuleAlertSound =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: NOTIFICATION
+    }
 }
 
 /**
  * 可嵌套的条件判断规则节点：
  * 当 [conditions] 按 [logic] 满足时，优先按顺序评估 [childRules]；
- * 若子规则均未命中可执行动作，则回退执行本节点的 [action]。
+ * 若子规则均未命中可执行动作，则回退执行本节点自己的动作。
+ *
+ * 动作执行支持「多条」：
+ * - [actions] 是新的多动作列表，按数组顺序依次执行；
+ * - [action] 是历史单动作字段，仅用于兼容旧存档（新数据写入 [actions]）。
+ * 读取时统一通过 [effectiveActions] 取值，避免两套字段各写一份。
  */
 @Serializable
 data class BattleRule(
@@ -318,7 +357,18 @@ data class BattleRule(
     val conditions: List<RuleCondition> = emptyList(),
     val childRules: List<BattleRule> = emptyList(),
     val action: RuleAction? = null,
-)
+    val actions: List<RuleAction> = emptyList(),
+) {
+    /** 实际要执行的动作序列（自动兼容旧的单动作字段）。 */
+    val effectiveActions: List<RuleAction>
+        get() = if (actions.isNotEmpty()) actions else listOfNotNull(action)
+
+    /** 写入动作时同时维护旧字段，保证回退旧版本也能读到第一个动作。 */
+    fun withActions(newActions: List<RuleAction>): BattleRule = copy(
+        actions = newActions,
+        action = newActions.firstOrNull(),
+    )
+}
 
 /**
  * 规则引擎求值输出：清晰区分“战斗执行指令”和“GUI 提醒指令”。
@@ -363,5 +413,19 @@ sealed interface BattleRuleDecision {
     data class PauseHoldAttack(
         val ruleName: String,
         val message: String,
+    ) : BattleRuleDecision
+
+    /** 播放提示音（本机提醒，不占回合）。 */
+    data class PlaySound(
+        val ruleName: String,
+        val sound: RuleAlertSound,
+        val volumePercent: Int,
+    ) : BattleRuleDecision
+
+    /** 触发振动（本机提醒，不占回合）。 */
+    data class Vibrate(
+        val ruleName: String,
+        val durationMs: Int,
+        val amplitude: Int,
     ) : BattleRuleDecision
 }

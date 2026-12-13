@@ -133,16 +133,67 @@ object HvDictionary {
      */
     fun equipment(name: String, language: String): String {
         if (!isZh(language)) return name
-        return EquipmentNameTranslator.translate(name.trim()) ?: name
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return name
+        EquipmentNameTranslator.translate(trimmed)?.let { return it }
+        // 规则条件里常常只存一个孤立的前缀/后缀词（如 "Tempestuous"、"of the Fleet"），
+        // 完整装备名翻译器不会处理这种单词，这里补上词表查询。
+        return equipmentAffix(trimmed) ?: name
+    }
+
+    /**
+     * 单个装备前缀/后缀词翻译（条件判断引擎预览与详情使用）。
+     * 未收录、或本身就是中文时返回 null，由调用方决定回退。
+     */
+    fun equipmentAffix(raw: String, language: String = "zh"): String? {
+        if (!isZh(language)) return null
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val lower = trimmed.lowercase(Locale.ROOT)
+        EquipmentDictZh.prefixes[lower]?.let { return it }
+        EquipmentDictZh.suffixes[lower]?.let { return it }
+        for (prefix in listOf("of the ", "of ")) {
+            if (lower.startsWith(prefix)) {
+                EquipmentDictZh.suffixes[lower.removePrefix(prefix)]?.let { return it }
+            }
+        }
+        return null
     }
 
     /** Translate an equipment stat / category / status term (e.g. "Attack Damage", "Soulbound", "One-Handed"). */
     fun equipTerm(term: String, language: String): String {
         if (!isZh(language)) return term
         val trimmed = term.trim()
-        return EquipmentDictZh.terms[trimmed]
-            ?: EquipmentDictZh.termsLower[trimmed.lowercase(Locale.ROOT)]
-            ?: term
+        if (trimmed.isEmpty()) return term
+        EquipmentDictZh.terms[trimmed]?.let { return it }
+        EquipmentDictZh.termsLower[trimmed.lowercase(Locale.ROOT)]?.let { return it }
+        // 组合词回退：装备属性里大量出现「伤害类型 + 属性」的写法，
+        // 例如 "Crushing Mitigation"、"Void Damage"、"Fire Accuracy"。
+        return compositeEquipTerm(trimmed) ?: term
+    }
+
+    /** 组合属性的后缀（按长度降序匹配，避免 "Critical Chance" 被 "Crit Chance" 抢先）。 */
+    private val compositeEquipSuffixes = listOf(
+        "Critical Chance", "Crit Chance", "Mitigation", "Accuracy", "Damage",
+        "Speed", "Resist", "Bonus",
+    )
+
+    private fun compositeEquipTerm(term: String): String? {
+        val lower = term.lowercase(Locale.ROOT)
+        for (suffix in compositeEquipSuffixes) {
+            val suffixLower = suffix.lowercase(Locale.ROOT)
+            if (lower.length <= suffixLower.length || !lower.endsWith(suffixLower)) continue
+            val head = term.dropLast(suffix.length).trim()
+            if (head.isEmpty()) continue
+            val headZh = EquipmentDictZh.terms[head]
+                ?: EquipmentDictZh.termsLower[head.lowercase(Locale.ROOT)]
+                ?: continue
+            val suffixZh = EquipmentDictZh.terms[suffix]
+                ?: EquipmentDictZh.termsLower[suffixLower]
+                ?: continue
+            return headZh + suffixZh
+        }
+        return null
     }
 
     /** Translate a generic HV UI phrase (page headings, buttons, column titles). */

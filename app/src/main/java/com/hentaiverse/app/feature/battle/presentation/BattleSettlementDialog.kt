@@ -1,4 +1,4 @@
-﻿package com.hentaiverse.app.feature.battle.presentation
+package com.hentaiverse.app.feature.battle.presentation
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -88,10 +88,29 @@ private data class SettlementItemBalanceRow(
     val netValue: Double get() = net * unitPrice
 }
 
+/**
+ * 判断一条结算条目是否真的像物品名。
+ *
+ * 战斗日志里含 "dropped [..]" / "gains the effect .." / "was hit for .." 之类的句子
+ * 会被掉落/使用解析当成候选，这里把这类句子过滤掉，避免物品表出现英文长句。
+ */
+private fun looksLikeItemName(name: String): Boolean {
+    val trimmed = name.trim()
+    if (trimmed.isEmpty()) return false
+    if (trimmed.length > 40) return false
+    if (trimmed.contains("[") || trimmed.contains("]")) return false
+    val lower = trimmed.lowercase(Locale.ROOT)
+    val sentenceMarkers = listOf(
+        " dropped", " drops", " gains the", " has been", " partially ",
+        " was hit", " hits for", " resists", " dodges", " parries",
+        " you ", " your ", " the effect", " is now", " for ",
+    )
+    return sentenceMarkers.none { lower.contains(it) }
+}
+
 private enum class UsedSkillCategory {
     WEAPON_SKILL,
-    SUPPORT_MAGIC,
-    OFFENSE_MAGIC,
+    SUPPORT_MAGIC,    OFFENSE_MAGIC,
     DEBUFF_MAGIC,
     MISC,
 }
@@ -180,6 +199,7 @@ internal fun BattleSettlementDialog(
         val byLower = linkedMapOf<String, SettlementItemBalanceRow>()
         stats.loot.entries
             .filter { it.key.kind != BattleLootKind.Equipment }
+            .filter { looksLikeItemName(it.key.name) }
             .forEach { (lootItem, count) ->
                 val key = lootItem.name.lowercase(Locale.ROOT)
                 val price = itemPrices[lootItem.name] ?: lowerPrices[key] ?: 0.0
@@ -194,6 +214,7 @@ internal fun BattleSettlementDialog(
             }
         stats.items.forEach { (itemName, count) ->
             if (itemName.endsWith(" Gem", ignoreCase = true)) return@forEach
+            if (!looksLikeItemName(itemName)) return@forEach
             val key = itemName.lowercase(Locale.ROOT)
             val price = itemPrices[itemName] ?: lowerPrices[key] ?: 0.0
             val prev = byLower[key]

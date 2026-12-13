@@ -105,6 +105,21 @@ private val IsekaiStarryColors = darkColorScheme(
 )
 
 // ─── Main Theme Composable ───────────────────────────────────────────────────
+
+/**
+ * 局部强制使用异世界星空配色。
+ *
+ * 战斗界面可能和全局设置不在同一个世界（例如在异世界爬塔时通过通知进入主世界遭遇战），
+ * 因此战斗页必须按「这场战斗实际所在的世界」覆盖配色，而不是跟着全局 isekaiMode 走。
+ */
+@Composable
+fun IsekaiStarryThemeOverride(enabled: Boolean = true, content: @Composable () -> Unit) {
+    if (enabled) {
+        MaterialTheme(colorScheme = IsekaiStarryColors, content = content)
+    } else {
+        content()
+    }
+}
 @Composable
 fun HentaiverseTheme(
     themeStyle: AppThemeStyle = AppThemeStyle.MATERIAL,

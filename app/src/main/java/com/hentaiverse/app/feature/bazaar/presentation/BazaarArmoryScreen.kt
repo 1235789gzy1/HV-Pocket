@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Refresh
@@ -62,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -72,6 +76,8 @@ import com.hentaiverse.app.core.ui.components.EquipFilterEmptyState
 import com.hentaiverse.app.core.ui.components.EquipmentFilterSortBar
 import com.hentaiverse.app.core.ui.components.EquipmentStyledName
 import com.hentaiverse.app.core.ui.components.HvSubTabRow
+import com.hentaiverse.app.feature.bazaar.data.ArmoryStatusTranslator
+import com.hentaiverse.app.feature.battle.data.BattleLogTranslator
 import com.hentaiverse.app.core.ui.components.rememberFilteredEquipment
 import com.hentaiverse.app.navigation.Screen
 import com.hentaiverse.app.core.ui.theme.HvColors
@@ -183,6 +189,8 @@ fun BazaarArmoryScreen(navController: NavController) {
         .mapNotNull { screenTabByKey[it] }
 
     val allFilters = listOf(
+        // 「全部」始终放在最前：不附加 filter 参数，一次列出整个军械库
+        ArmoryFilter.ALL to "全部",
         ArmoryFilter.EQUIPPED to stringResource(R.string.eqa_armory_type_equipped),
         ArmoryFilter.NEW to stringResource(R.string.armory_type_new),
         ArmoryFilter.WEAPON_1H to stringResource(R.string.armory_type_onehanded),
@@ -197,21 +205,31 @@ fun BazaarArmoryScreen(navController: NavController) {
 
     val visibleFilters = remember(state.page?.availableFilters, state.selectedScreen) {
         val avail = state.page?.availableFilters.orEmpty()
-        if (avail.isNotEmpty()) {
-            allFilters.filter { it.first in avail }
+        val base = if (avail.isNotEmpty()) {
+            allFilters.filter { it.first == ArmoryFilter.ALL || it.first in avail }
         } else {
             allFilters.filter { (f, _) ->
-                when (state.selectedScreen) {
+                f == ArmoryFilter.ALL || when (state.selectedScreen) {
                     ArmoryScreenTab.SALVAGE -> f != ArmoryFilter.SALVAGED && f != ArmoryFilter.EQUIPPED
                     ArmoryScreenTab.MODIFY -> f != ArmoryFilter.SALVAGED
                     else -> f != ArmoryFilter.EQUIPPED
                 }
             }
         }
+        // 稳定排序：只把「全部」提到最前，其余保持原有顺序
+        base.sortedBy { if (it.first == ArmoryFilter.ALL) 0 else 1 }
     }
 
     var pendingConfirmAction by remember { mutableStateOf<Pair<String, ArmoryOrganizeAction?>?>(null) }
     var equipFilterState by remember(state.selectedScreen) { mutableStateOf(EquipFilterState()) }
+
+    // 比较：选中恰好两件时，在列表底部居中浮动一个「比较」按钮
+    var showCompare by remember { mutableStateOf(false) }
+
+    // 返回：分类是筛选项，不参与层级回退，直接交给导航栈
+    BackHandler(enabled = state.modifyPage == null && state.statFusePage == null) {
+        navController.popBackStack()
+    }
     LaunchedEffect(state.selectedFilter) {
         if (equipFilterState.selectedPrefixes.isNotEmpty() || equipFilterState.selectedSuffixes.isNotEmpty()) {
             equipFilterState = equipFilterState.copy(
@@ -219,6 +237,21 @@ fun BazaarArmoryScreen(navController: NavController) {
                 selectedSuffixes = emptySet(),
             )
         }
+    }
+
+    // 比较页：选中两件后点浮动按钮进入；返回时回到当前列表（不退出军械库）
+    val compareRows = remember(state.selectedIds, state.page) {
+        state.page?.items.orEmpty().filter { it.equipId in state.selectedIds }
+    }
+    if (showCompare && compareRows.size == 2) {
+        BackHandler { showCompare = false }
+        EquipmentComparePage(
+            left = compareRows[0],
+            right = compareRows[1],
+            language = language,
+            onBack = { showCompare = false },
+        )
+        return
     }
 
     Scaffold(
@@ -242,27 +275,41 @@ fun BazaarArmoryScreen(navController: NavController) {
                 ),
             )
         },
+        floatingActionButton = {
+            // 选中恰好两件时，底部居中浮动「比较」按钮（点击进入对比页）
+            if (state.selectedIds.size == 2 && state.page?.screen != ArmoryScreenTab.MODIFY) {
+                androidx.compose.material3.ExtendedFloatingActionButton(
+                    onClick = { showCompare = true },
+                    modifier = Modifier.padding(bottom = 72.dp),
+                ) {
+                    Text("比较", fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        floatingActionButtonPosition = androidx.compose.material3.FabPosition.Center,
     ) { ip ->
         Column(Modifier.fillMaxSize().padding(ip)) {
+            // 大墟市一级标签：恢复正常显示（HV 没有三级页面，不需要隐藏逻辑）
             BazaarSubTabRow(navController, selectedIndex = 4)
 
+            // 二级功能菜单（整理/改造/修理…）
+            val screenIndex = screenTabs.indexOfFirst { it.first == state.selectedScreen }.coerceAtLeast(0)
             HvSubTabRow(
                 tabs = screenTabs.map { it.second },
-                selectedIndex = screenTabs.indexOfFirst { it.first == state.selectedScreen }.coerceAtLeast(0),
-                onTabSelected = { idx -> viewModel.selectScreen(screenTabs[idx].first) },
+                selectedIndex = screenIndex,
+                onTabSelected = { idx -> screenTabs.getOrNull(idx)?.let { viewModel.selectScreen(it.first) } },
                 scrollable = true,
             )
 
-            if (state.modifyPage == null) {
-                HvSubTabRow(
-                    tabs = visibleFilters.map { it.second },
-                    selectedIndex = visibleFilters.indexOfFirst { it.first == state.selectedFilter }.coerceAtLeast(0),
-                    onTabSelected = { idx ->
-                        visibleFilters.getOrNull(idx)?.let { viewModel.selectFilter(it.first) }
-                    },
-                    scrollable = true,
-                )
-            }
+            // 装备分类（全部/单手/双手/…）：只是筛选条件，不是导航层级
+            HvSubTabRow(
+                tabs = visibleFilters.map { it.second },
+                selectedIndex = visibleFilters.indexOfFirst { it.first == state.selectedFilter }.coerceAtLeast(0),
+                onTabSelected = { idx ->
+                    visibleFilters.getOrNull(idx)?.let { viewModel.selectFilter(it.first) }
+                },
+                scrollable = true,
+            )
 
             if (state.isLoading || state.isLoadingModify || state.isLoadingCharmEdit || state.isLoadingStatFuse) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -313,7 +360,10 @@ fun BazaarArmoryScreen(navController: NavController) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = msg,
+                            // 服务器返回的是多行英文（Salvaged … / Acquired 10x … / Sold …），按行就地翻译
+                            text = remember(msg, language) {
+                                ArmoryStatusTranslator.translate(msg, language)
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.weight(1f),
@@ -2181,3 +2231,245 @@ private fun translateFusionStatKey(key: String, language: String): String {
 
 private fun formatNumber(value: Long): String =
     NumberFormat.getNumberInstance(Locale.US).format(value)
+
+/** 从属性值里取出可比较的数字（"12.5%" -> 12.5，"1,234" -> 1234）。 */
+private fun parseStatNumber(raw: String?): Double? =
+    raw?.let { Regex("""-?\d+(?:\.\d+)?""").find(it.replace(",", ""))?.value?.toDoubleOrNull() }
+
+/** 越低越好的属性：差值方向反转着色（候选更低 = 更好）。 */
+private val LOWER_IS_BETTER = setOf("burden", "interference", "负重", "干扰", "负荷")
+
+/** 属性名翻译：先走装备词典，仍为英文时再用通用效果/装备词条兜底。 */
+private fun compareLabel(raw: String, language: String): String {
+    if (raw.isBlank()) return raw
+    val direct = HvDictionary.equipTerm(raw, language)
+    if (direct != raw) return direct
+    val equip = HvDictionary.equipment(raw, language)
+    if (equip != raw) return equip
+    val effect = BattleLogTranslator.displayEffectName(raw, language)
+    return effect
+}
+
+private data class CompareEntry(val label: String, val left: String?, val right: String?) {
+    val different: Boolean get() = left != right
+}
+
+private data class CompareSection(val title: String?, val entries: List<CompareEntry>)
+
+/**
+ * 全屏装备对比页（不是弹窗），按装备详情页的形态组织：
+ * 基础属性 → 各属性分组；每组内部「有差异的条目排在最前面」，其余保持原有顺序。
+ */
+@Composable
+private fun EquipmentComparePage(
+    left: ArmoryEquipRow,
+    right: ArmoryEquipRow,
+    language: String,
+    onBack: () -> Unit,
+) {
+    val leftDetail = left.inlineDetail
+    val rightDetail = right.inlineDetail
+
+    val sections = remember(leftDetail, rightDetail, language) {
+        val result = mutableListOf<CompareSection>()
+
+        // 基础段：负重 / 干扰 / 状态 / 能量 + 战斗属性
+        val baseEntries = mutableListOf<CompareEntry>()
+        // 元数据字段自带英文前缀（"Burden: None" / "Condition: 63%"），先剥离前缀再把取值翻译掉
+        fun metaValue(raw: String?): String? {
+            if (raw.isNullOrBlank()) return null
+            val tail = raw.substringAfter(":", raw).trim()
+            return when {
+                tail.equals("None", ignoreCase = true) -> "无"
+                tail.startsWith("N/A", ignoreCase = true) -> "—"
+                else -> tail
+            }
+        }
+        listOf(
+            "Burden" to (metaValue(leftDetail?.burden) to metaValue(rightDetail?.burden)),
+            "Interference" to (metaValue(leftDetail?.interference) to metaValue(rightDetail?.interference)),
+            "Condition" to (metaValue(leftDetail?.condition) to metaValue(rightDetail?.condition)),
+            "Energy" to (metaValue(leftDetail?.energy) to metaValue(rightDetail?.energy)),
+        ).forEach { (label, pair) ->
+            if (pair.first != null || pair.second != null) {
+                baseEntries += CompareEntry(compareLabel(label, language), pair.first, pair.second)
+            }
+        }
+        val leftBase = leftDetail?.combatStats.orEmpty().associate { it.label to it.value }
+        val rightBase = rightDetail?.combatStats.orEmpty().associate { it.label to it.value }
+        (leftBase.keys + rightBase.keys).distinct().forEach { label ->
+            baseEntries += CompareEntry(compareLabel(label, language), leftBase[label], rightBase[label])
+        }
+        if (baseEntries.isNotEmpty()) {
+            // 有差异的排前面（稳定排序，其余保持详情页原顺序）
+            result += CompareSection(null, baseEntries.sortedByDescending { it.different })
+        }
+
+        // 分组段
+        val leftGroups = leftDetail?.statGroups.orEmpty().associateBy { it.title }
+        val rightGroups = rightDetail?.statGroups.orEmpty().associateBy { it.title }
+        (leftGroups.keys + rightGroups.keys).distinct().forEach { title ->
+            val le = leftGroups[title]?.entries.orEmpty().associate { it.label to it.value }
+            val re = rightGroups[title]?.entries.orEmpty().associate { it.label to it.value }
+            val entries = (le.keys + re.keys).distinct()
+                .map { label -> CompareEntry(compareLabel(label, language), le[label], re[label]) }
+                .sortedByDescending { it.different }
+            if (entries.isNotEmpty()) {
+                result += CompareSection(compareLabel(title, language), entries)
+            }
+        }
+        result
+    }
+
+    val better = Color(0xFF66BB6A)
+    val worse = Color(0xFFEF5350)
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                expandedHeight = 44.dp,
+                title = { Text("装备对比", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
+            )
+        },
+    ) { ip ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(ip),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 28.dp),
+        ) {
+            item(key = "names") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    CompareNameRow("当前", left.name, language)
+                    CompareNameRow("候选", right.name, language)
+                    Spacer(Modifier.height(10.dp))
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    CompareHeaderCell("属性", 1.4f)
+                    CompareHeaderCell("当前", 1f)
+                    CompareHeaderCell("候选", 1f)
+                    CompareHeaderCell("差值", 0.9f)
+                }
+                HorizontalDivider()
+            }
+
+            if (sections.isEmpty()) {
+                item(key = "empty") {
+                    Text(
+                        "这两件装备还没有可对比的属性（需要先加载过它们的详情）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 16.dp),
+                    )
+                }
+            }
+
+            sections.forEachIndexed { sectionIndex, section ->
+                item(key = "section_$sectionIndex") {
+                    if (section.title != null) {
+                        Text(
+                            text = section.title,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
+                        )
+                    } else {
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+                items(section.entries.size, key = { "${sectionIndex}_$it" }) { index ->
+                    val entry = section.entries[index]
+                    val ln = parseStatNumber(entry.left)
+                    val rn = parseStatNumber(entry.right)
+                    val diff = if (ln != null && rn != null) rn - ln else null
+                    val lowerBetter = LOWER_IS_BETTER.any { entry.label.contains(it, ignoreCase = true) }
+                    val diffText = when {
+                        diff == null -> "—"
+                        kotlin.math.abs(diff) < 0.0001 -> "0"
+                        else -> (if (diff > 0) "+" else "") + formatCompact(diff)
+                    }
+                    val diffColor = when {
+                        diff == null || kotlin.math.abs(diff) < 0.0001 ->
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        (diff > 0) != lowerBetter -> better
+                        else -> worse
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = entry.label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1.4f),
+                        )
+                        Text(
+                            text = entry.left ?: "—",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = entry.right ?: "—",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = diffText,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = diffColor,
+                            modifier = Modifier.weight(0.9f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompareNameRow(tag: String, name: String, language: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = tag,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(44.dp),
+        )
+        EquipmentStyledName(
+            rawName = name,
+            quality = EquipmentQuality.UNKNOWN,
+            language = language,
+            nameStyle = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun RowScope.CompareHeaderCell(text: String, weight: Float) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.weight(weight),
+    )
+}
+
+/** 差值显示：整数不带小数，非整数保留两位。 */
+private fun formatCompact(value: Double): String =
+    if (kotlin.math.abs(value - value.toLong()) < 0.0001) {
+        value.toLong().toString()
+    } else {
+        String.format(java.util.Locale.US, "%.2f", value)
+    }

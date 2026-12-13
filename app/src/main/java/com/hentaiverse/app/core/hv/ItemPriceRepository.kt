@@ -6,12 +6,16 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.Serializable
@@ -54,14 +58,25 @@ enum class PriceSource { BID, ASK }
 @Singleton
 class ItemPriceRepository @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val preferencesRepository: AppPreferencesRepository,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val dataKey = stringPreferencesKey("item_prices_json")
+    private val dataKeyIsekai = stringPreferencesKey("item_prices_isekai_json")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    val snapshot: StateFlow<ItemPriceSnapshot> = context.itemPriceDataStore.data
-        .map { prefs -> decode(prefs[dataKey]) }
-        .stateIn(scope, SharingStarted.Eagerly, ItemPriceSnapshot(prices = defaultPrices()))
+    /**
+     * 主世界与异世界（赛季服）的市场、货币完全不互通，参考价必须各自维护：
+     * 异世界一套价格表，赛季结束把物品寄回主世界时也不会污染主世界行情。
+     */
+    private fun keyFor(isekai: Boolean) = if (isekai) dataKeyIsekai else dataKey
+
+    val snapshot: StateFlow<ItemPriceSnapshot> = combine(
+        context.itemPriceDataStore.data,
+        preferencesRepository.prefs.map { it.isekaiMode }.distinctUntilChanged(),
+    ) { prefs, isekai ->
+        decode(prefs[keyFor(isekai)], isekai)
+    }.stateIn(scope, SharingStarted.Eagerly, ItemPriceSnapshot(prices = defaultPrices()))
 
     /** Current reference price of [name] in Credits, or null/0 when unknown. */
     fun priceOf(name: String): Double? = snapshot.value.prices[name]?.takeIf { it > 0.0 }
@@ -102,19 +117,35 @@ class ItemPriceRepository @Inject constructor(
         cur.copy(prices = m)
     }
 
-    suspend fun resetPrices() = update { cur -> cur.copy(prices = defaultPrices()) }
-
-    private suspend fun update(transform: (ItemPriceSnapshot) -> ItemPriceSnapshot) {
+    suspend fun resetPrices() {
+        val isekai = currentWorldIsekai()
         context.itemPriceDataStore.edit { prefs ->
-            val cur = decode(prefs[dataKey])
-            prefs[dataKey] = json.encodeToString(transform(cur).copy(updatedAtMillis = System.currentTimeMillis()))
+            val key = keyFor(isekai)
+            prefs[key] = json.encodeToString(
+                ItemPriceSnapshot(
+                    prices = defaultPricesFor(isekai),
+                    updatedAtMillis = System.currentTimeMillis(),
+                ),
+            )
         }
     }
 
-    private fun decode(raw: String?): ItemPriceSnapshot {
-        if (raw.isNullOrBlank()) return ItemPriceSnapshot(prices = defaultPrices())
+    private suspend fun currentWorldIsekai(): Boolean =
+        runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
+
+    private suspend fun update(transform: (ItemPriceSnapshot) -> ItemPriceSnapshot) {
+        val isekai = currentWorldIsekai()
+        context.itemPriceDataStore.edit { prefs ->
+            val key = keyFor(isekai)
+            val cur = decode(prefs[key], isekai)
+            prefs[key] = json.encodeToString(transform(cur).copy(updatedAtMillis = System.currentTimeMillis()))
+        }
+    }
+
+    private fun decode(raw: String?, isekai: Boolean): ItemPriceSnapshot {
+        if (raw.isNullOrBlank()) return ItemPriceSnapshot(prices = defaultPricesFor(isekai))
         return runCatching { json.decodeFromString<ItemPriceSnapshot>(raw) }
-            .getOrElse { ItemPriceSnapshot(prices = defaultPrices()) }
+            .getOrElse { ItemPriceSnapshot(prices = defaultPricesFor(isekai)) }
     }
 
     companion object {
@@ -184,5 +215,18 @@ class ItemPriceRepository @Inject constructor(
             m.putAll(DEFAULTS)
             return m
         }
+
+        /**
+         * 异世界参考价起点：保留全部条目（便于录入）但一律为 0。
+         * 主世界的内置默认价（如 Core 500k）是主世界经济体量下的数值，套到赛季服会严重误导。
+         */
+        fun emptyPrices(): Map<String, Double> {
+            val m = linkedMapOf<String, Double>()
+            GROUPS.values.forEach { g -> g.forEach { m[it] = 0.0 } }
+            return m
+        }
+
+        fun defaultPricesFor(isekai: Boolean): Map<String, Double> =
+            if (isekai) emptyPrices() else defaultPrices()
     }
 }
