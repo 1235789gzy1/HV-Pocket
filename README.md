@@ -4,7 +4,9 @@ English | [简体中文](README.zh-CN.md)
 
 An unofficial native Android client for [HentaiVerse](https://hentaiverse.org), built with Kotlin, Jetpack Compose and Material 3. Game pages are parsed into native screens; an embedded WebView handles sign-in and interactive verification.
 
-**Current version: 0.3.0-beta3** · **Android 15+ (API 35)** · **arm64-v8a**
+**Current version: 0.3.0-beta4** · **Android 15+ (API 35)** · **arm64-v8a**
+
+> **0.3.0-beta4 is a bug-fix heavy release.** It fixes a large batch of serious defects: battle rule actions could not chain, rule/brick drag reordering did not work, rule deletion had no confirmation, Armory navigation dropped you back to the home page, the "All" category bounced to another tab, price comparison disappeared outside a single category, equipment caches went stale after switching gear sets, settlement tables mixed battle-log lines into the item list, and several messages were left untranslated.
 
 [Download releases](https://github.com/1235789gzy1/HentaiverseAPP/releases) · [Report an issue](https://github.com/1235789gzy1/HentaiverseAPP/issues)
 

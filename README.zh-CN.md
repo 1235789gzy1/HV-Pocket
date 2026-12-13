@@ -4,7 +4,9 @@
 
 [HentaiVerse](https://hentaiverse.org) 的非官方原生 Android 客户端，使用 Kotlin、Jetpack Compose 和 Material 3 开发。客户端将游戏网页解析为原生界面，登录与交互验证通过内置 WebView 完成。
 
-**当前版本：0.3.0-beta3** · **Android 15+（API 35）** · **arm64-v8a**
+**当前版本：0.3.0-beta4** · **Android 15+（API 35）** · **arm64-v8a**
+
+> **0.3.0-beta4 以修复为主。** 集中修复了一批严重缺陷：战斗规则的多动作无法串联、积木长按拖动排序失效、删除规则没有二次确认、军械库返回直接退出到大墟市之外、「全部」类别会弹回其他标签、比价只在单一类别下可见、切换装备套装后装备缓存不更新、结算表把战斗日志当成物品列出，以及多处消息未本地化。
 
 [下载版本](https://github.com/1235789gzy1/HentaiverseAPP/releases) · [问题反馈](https://github.com/1235789gzy1/HentaiverseAPP/issues)
 
