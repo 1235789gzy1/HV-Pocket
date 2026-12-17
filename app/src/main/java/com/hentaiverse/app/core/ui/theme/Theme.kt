@@ -114,11 +114,8 @@ private val IsekaiStarryColors = darkColorScheme(
  */
 @Composable
 fun IsekaiStarryThemeOverride(enabled: Boolean = true, content: @Composable () -> Unit) {
-    if (enabled) {
-        MaterialTheme(colorScheme = IsekaiStarryColors, content = content)
-    } else {
-        content()
-    }
+    val scheme = if (enabled) IsekaiStarryColors else MaterialTheme.colorScheme
+    MaterialTheme(colorScheme = scheme, content = content)
 }
 @Composable
 fun HentaiverseTheme(

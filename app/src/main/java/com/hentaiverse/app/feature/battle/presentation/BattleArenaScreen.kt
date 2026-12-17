@@ -128,6 +128,58 @@ fun BattleArenaScreen(
                     }
                 }
 
+                uiState.needsCustomFont && uiState.challenges.isEmpty() -> {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(20.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = "检测到未开启 HV 自定义字体",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                                Text(
+                                    text = "当前账号仍在使用 HV 原版位图字体引擎，页面没有纯文本导致无法解析竞技场列表。点击下方按钮将自动在游戏设置中开启 Use Custom Font（字体设为 sans-serif，其余设置不变）。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                                uiState.serverError?.let { err ->
+                                    Text(
+                                        text = err,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                                Button(
+                                    onClick = { viewModel.enableCustomFontAndReload() },
+                                    enabled = !uiState.isEnablingCustomFont,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    if (uiState.isEnablingCustomFont) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                    }
+                                    Text("一键开启自定义字体并刷新")
+                                }
+                            }
+                        }
+                    }
+                }
+
                 message != null && uiState.challenges.isEmpty() -> {
                     Column(
                         modifier = Modifier.fillMaxSize().padding(16.dp),
@@ -244,7 +296,9 @@ internal fun ArenaChallengeCard(
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 StatChip(stringResource(R.string.battle_entry_cost), battleLobbyTerm(ch.entryCost), emphasize = ch.hasCooldown)
-                StatChip(stringResource(R.string.battle_clear_bonus), battleLobbyTerm(ch.clearBonus))
+                if (ch.clearBonus.isNotBlank()) {
+                    StatChip(stringResource(R.string.battle_clear_bonus), battleLobbyTerm(ch.clearBonus))
+                }
             }
         }
     }

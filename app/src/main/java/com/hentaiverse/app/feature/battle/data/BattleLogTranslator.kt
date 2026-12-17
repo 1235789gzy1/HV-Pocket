@@ -146,13 +146,16 @@ object BattleLogTranslator {
         // 状态效果（含玩家 Buff、药水/魔药状态、怪物 Debuff 与特殊 Boss 状态）
         "Blessing of the RiddleMaster" to "御谜士的祝福",
         "Lamentations of the Future" to "未来的悲叹",
+        "Wails of the Present" to "现世的哀嚎",
         "Overwhelming Strikes" to "压制打击",
         "Fury of the Sisters" to "姊妹们的盛怒",
         "Screams of the Past" to "昔日的凄叫",
         "Cloak of the Fallen" to "陨落斗篷",
+        "Penetrated Armor" to "破甲",
         "Infused Lightning" to "雷电缠身",
         "Infused Divinity" to "神圣附体",
         "Infused Darkness" to "黑暗笼罩",
+        "Infused Gaia" to "大地注入",
         "Breached Defense" to "防御崩溃",
         "Spreading Poison" to "扩散之毒",
         "Magically Snared" to "魔磁网",
@@ -164,6 +167,8 @@ object BattleLogTranslator {
         "Freezing Limbs" to "冰封肢体",
         "Blunted Attack" to "攻击钝化",
         "Turbulent Air" to "空气湍流",
+        "Spirit Stance" to "灵动架势",
+        "Spike Shield" to "尖刺护盾",
         "Replenishment" to "魔力饮剂",
         "Regeneration" to "生命饮剂",
         "Refreshment" to "灵力饮剂",
@@ -181,13 +186,26 @@ object BattleLogTranslator {
         "Deep Burns" to "深层灼伤",
         "Ether Tap" to "魔力回流",
         "Immobilized" to "固定",
+        "Caffeinated" to "咖啡因亢奋",
+        "Overcharged" to "过载",
+        "Exhausted" to "精疲力竭",
         "Energized" to "带劲",
         "Imperiled" to "陷危",
         "Weakened" to "虚弱",
         "Hastened" to "加速",
         "Confused" to "混乱",
         "Silenced" to "沉默",
+        "Poisoned" to "中毒",
+        "Protected" to "守护",
+        "Stunned" to "眩晕",
         "Blinded" to "盲目",
+        "Drained" to "枯竭",
+        "Enraged" to "狂暴",
+        "Burning" to "灼烧",
+        "Chilled" to "寒冷",
+        "Shocked" to "麻痹",
+        "Cursed" to "诅咒",
+        "Frozen" to "冰冻",
         "Slowed" to "缓慢",
         "Asleep" to "沉眠",
 
@@ -319,19 +337,33 @@ object BattleLogTranslator {
     fun displayText(raw: String, language: String): String =
         if (language == "zh") translate(raw) else raw
 
-    /** 状态标签匹配完整名称（兼容 `(Scroll)` 后缀与大小写），避免误译未知专名。 */
+    /** 状态标签匹配完整名称（兼容 `(Scroll)` 与 `(x2)` 叠层后缀及大小写），避免误译未知专名。 */
     fun displayEffectName(raw: String, language: String): String {
         if (language != "zh") return raw
-        val trimmed = raw.trim()
-        val hasScroll = trimmed.endsWith("(Scroll)", ignoreCase = true)
-        val base = if (hasScroll) trimmed.dropLast(8).trim() else trimmed
+        var base = raw.trim()
+        var hasScroll = false
+        var stackSuffix = ""
+        val scrollMatch = Regex("""\s*\(Scroll\)\s*$""", RegexOption.IGNORE_CASE).find(base)
+        if (scrollMatch != null) {
+            hasScroll = true
+            base = base.removeRange(scrollMatch.range).trim()
+        }
+        val stackMatch = Regex("""\s*\((x\d+)\)\s*$""", RegexOption.IGNORE_CASE).find(base)
+        if (stackMatch != null) {
+            stackSuffix = " (${stackMatch.groupValues[1].lowercase()})"
+            base = base.removeRange(stackMatch.range).trim()
+        }
         val translated = exactDictionary.firstOrNull { it.first.equals(base, ignoreCase = true) }?.second
             // 兜底：忽略大小写/空格/连字符/下划线的宽松匹配。
             // HV 的效果名会随来源变化（如 "Ether Tap" / "Ethertap" / "Ether-Tap"），
             // 严格 equals 会让这些合法状态直接漏译显示英文。
             ?: exactDictionary.firstOrNull { looseKey(it.first) == looseKey(base) }?.second
             ?: base
-        return if (hasScroll) "$translated (卷轴)" else translated
+        return buildString {
+            append(translated)
+            append(stackSuffix)
+            if (hasScroll) append(" (卷轴)")
+        }
     }
 
     private fun looseKey(text: String): String =
@@ -352,7 +384,10 @@ object BattleLogTranslator {
                 }
             }
         }
-        val baseName = nameEn.trim().removeSuffix("(Scroll)").trim()
+        val baseName = nameEn.trim()
+            .replace(Regex("""\s*\(Scroll\)\s*$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s*\(x\d+\)\s*$""", RegexOption.IGNORE_CASE), "")
+            .trim()
         val byName = effectDescriptionsZh.entries.firstOrNull { it.key.equals(baseName, ignoreCase = true) }?.value
         if (byName != null) return byName
         if (raw.isEmpty()) return ""
@@ -431,6 +466,16 @@ object BattleLogTranslator {
         "Ether Theft" to "魔力吸窃：持续吸取目标魔力值回复自身。",
         "Spirit Theft" to "灵力吸窃：持续吸取目标灵力值回复自身。",
         "Bleeding Wound" to "流血伤口：持续受到物理流血伤害。",
+        "Stunned" to "目标陷入眩晕：短时间内无法行动，且更易受到攻击。",
+        "Penetrated Armor" to "破甲状态：目标护甲被击穿，承受的物理伤害提高。",
+        "Drained" to "目标处于枯竭状态：持续被吸取魔力或属性。",
+        "Frozen" to "目标被冰冻：行动受阻。",
+        "Spirit Stance" to "灵动架势已开启：攻击、法术与防御全面强化，但每次行动会持续消耗灵力。",
+        "Overwhelming Strikes" to "压制打击：提升命中、物理伤害并降低目标格挡与招架。",
+        "Coalesced Mana" to "魔力合流：目标体内聚集了不稳定魔力，释放法术或受击时可能触发额外效果。",
+        "Spike Shield" to "尖刺护盾：近战攻击目标时会受到反伤。",
+        "Ether Tap" to "魔力回流：持续恢复魔力值。",
+        "Infused Gaia" to "你被大地之力环绕（物理与抗性强化）。",
         "Fury of the Sisters" to "世界之树的毁灭激怒了它的守护者，增加了她们的命中。",
         "Lamentations of the Future" to "诗蔻蒂被击倒，消灭了“未来”，其他友军的攻击力被强化了。",
         "Screams of the Past" to "兀儿德被击倒，消灭了“过去”，其他友军的防御力被强化了。",

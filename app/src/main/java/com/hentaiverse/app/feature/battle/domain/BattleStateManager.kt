@@ -4,6 +4,7 @@ import com.hentaiverse.app.core.network.HvHttpClient
 import com.hentaiverse.app.feature.battle.data.BattleEntryAction
 import com.hentaiverse.app.feature.battle.data.BattleLobbyParser
 import com.hentaiverse.app.feature.battle.data.BattleParser
+import com.hentaiverse.app.feature.battle.data.BattleWorldSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +34,7 @@ sealed interface BattleEntryResult {
 class BattleStateManager @Inject constructor(
     private val httpClient: HvHttpClient,
     private val parser: BattleParser,
+    private val battleWorldSession: BattleWorldSession,
 ) {
     private val _inBattle = MutableStateFlow(false)
     val inBattle: StateFlow<Boolean> = _inBattle.asStateFlow()
@@ -42,8 +44,19 @@ class BattleStateManager @Inject constructor(
      * 未登录、网络失败、非战斗页面均视为「不在战斗中」。
      */
     suspend fun refresh(): Boolean {
-        val res = httpClient.get(BATTLE_URL)
-        val inBattle = res.isSuccess && parser.parse(res.body).isInBattle
+        val lockedWorld = battleWorldSession.isekai
+        val res = if (lockedWorld != null) {
+            httpClient.getInWorld(BATTLE_URL, lockedWorld)
+        } else {
+            httpClient.get(BATTLE_URL)
+        }
+        val parsed = if (res.isSuccess) parser.parse(res.body, res.finalUrl) else null
+        val inBattle = parsed?.isInBattle == true
+        if (parsed != null && parsed.isInBattle) {
+            battleWorldSession.enter(parsed.isIsekaiWorld)
+        } else if (res.isSuccess) {
+            battleWorldSession.clear()
+        }
         _inBattle.value = inBattle
         return inBattle
     }
@@ -54,6 +67,12 @@ class BattleStateManager @Inject constructor(
 
     fun markEnded() {
         _inBattle.value = false
+    }
+
+    /** 仅检测主世界是否已处于战斗中（不改写当前异世界战斗会话锁）。 */
+    suspend fun isInPersistentBattle(): Boolean {
+        val res = httpClient.getPersistent(BATTLE_URL)
+        return res.isSuccess && parser.parse(res.body, res.finalUrl).isInBattle
     }
 
     /**
@@ -69,7 +88,9 @@ class BattleStateManager @Inject constructor(
             if (!res.isSuccess) {
                 return BattleEntryResult.Failed(statusCode = res.statusCode)
             }
-            if (parser.parse(res.body).isInBattle) {
+            val parsed = parser.parse(res.body, res.finalUrl)
+            if (parsed.isInBattle) {
+                battleWorldSession.enter(parsed.isIsekaiWorld)
                 _inBattle.value = true
                 return BattleEntryResult.EnteredBattle
             }

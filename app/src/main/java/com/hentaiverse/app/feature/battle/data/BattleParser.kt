@@ -230,10 +230,15 @@ class BattleParser @Inject constructor() {
             ?.filter { it.isDigit() }
             ?.toIntOrNull()
             ?.coerceIn(0, 250)
+        // 兼容经典/现代两种血条样式（#vrhd/#dvrhd 与 #vrhb/#dvrhb/#vrh/#dvrh），并跳过空文本节点
+        fun firstNonBlankText(vararg selectors: String): String =
+            selectors.firstNotNullOfOrNull { sel ->
+                doc.selectFirst(sel)?.text()?.trim()?.takeIf { it.isNotEmpty() }
+            }.orEmpty()
         return BattleVitals(
-            hp = doc.selectFirst("#vrhd, #dvrhd")?.text()?.trim().orEmpty(),
-            mp = doc.selectFirst("#vrm, #dvrm")?.text()?.trim().orEmpty(),
-            sp = doc.selectFirst("#vrs, #dvrs")?.text()?.trim().orEmpty(),
+            hp = firstNonBlankText("#vrhd", "#dvrhd", "#vrhb", "#dvrhb", "#vrh", "#dvrh"),
+            mp = firstNonBlankText("#vrm", "#dvrm", "#vrmb", "#dvrmb"),
+            sp = firstNonBlankText("#vrs", "#dvrs", "#vrsb", "#dvrsb"),
             hpPercent = parsePlayerBarPercent(doc, "#vbh", "img[src$=green.png]"),
             mpPercent = parsePlayerBarPercent(doc, "#vbm", "img[src$=bar_blue.png]"),
             spPercent = parsePlayerBarPercent(doc, "#vbs", "img[src$=bar_red.png]"),
@@ -505,7 +510,9 @@ class BattleParser @Inject constructor() {
                 hp = hp,
                 targetIndex = targetIndex,
                 effects = effects,
-                hpPercent = parseBarPercent(el.selectFirst(".btm4 img[alt=health]")?.attr("style").orEmpty()),
+                // 凡是带有 commit_target(N) 的怪物在服务端仍处于存活可攻击状态；
+                // 丝血怪（<0.83%）像素取整后可能得到 0%，这里下限钳位为 1%，避免规则引擎和 UI 误判为已死亡。
+                hpPercent = parseBarPercent(el.selectFirst(".btm4 img[alt=health]")?.attr("style").orEmpty()).coerceAtLeast(1),
                 mpPercent = parseBarPercent(el.selectFirst(".btm4 img[alt=magic]")?.attr("style").orEmpty()),
                 spPercent = parseBarPercent(el.selectFirst(".btm4 img[alt=spirit]")?.attr("style").orEmpty()),
                 isElite = isElite,
@@ -555,8 +562,8 @@ class BattleParser @Inject constructor() {
         val quickIconById = quickSkills.filter { it.skillId > 0 && it.iconUrl.isNotBlank() }
             .associate { it.skillId to it.iconUrl }
         val elements = doc.select(
-            "#pane_magic .btsd, #pane_skill .btsd, #table_magic .btsd, #table_skill .btsd, " +
-                "#pane_magic .bts > div, #pane_skill .bts > div, #table_magic .bts > div, #table_skill .bts > div"
+            "#pane_magic .btsd, #pane_skill .btsd, #table_magic .btsd, #table_skill .btsd, #table_skills .btsd, " +
+                "#pane_magic .bts > div, #pane_skill .bts > div, #table_magic .bts > div, #table_skill .bts > div, #table_skills .bts > div"
         )
         return elements.mapNotNull { el ->
             val skillId = el.id().toIntOrNull() ?: return@mapNotNull null

@@ -805,8 +805,8 @@ fun EquipmentDetailSheet(
                 }
 
                 // Header meta chips (Category, Tier/Level, Trade Status)
-                val formattedLevelOrTier = remember(detail, displayMode) {
-                    EquipmentStatScaler.formatLevelOrTier(detail, displayMode)
+                val formattedLevelOrTier = remember(detail, displayMode, language) {
+                    EquipmentStatScaler.formatLevelOrTier(detail, displayMode, language)
                 }
                 Row(
                     modifier = Modifier

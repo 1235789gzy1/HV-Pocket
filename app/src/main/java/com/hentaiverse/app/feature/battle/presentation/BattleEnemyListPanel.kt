@@ -129,6 +129,7 @@ fun BattleEnemyListHost(
     var listCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var holdActive by remember { mutableStateOf(false) }
     var holdTargetIndex by remember { mutableStateOf<Int?>(null) }
+    var holdRootPos by remember { mutableStateOf<Offset?>(null) }
 
     val latestEnemies by rememberUpdatedState(page.enemies)
     val latestBusy by rememberUpdatedState(isActionBusy)
@@ -155,19 +156,41 @@ fun BattleEnemyListHost(
         if (pauseHoldSignal > 0L && holdActive) {
             holdActive = false
             holdTargetIndex = null
+            holdRootPos = null
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         }
     }
 
-    // 长按连点循环：按住并拖动到任意存活怪物上时，紧贴网络往返节奏自动连续触发点击/规则动作
+    fun findEnemyAtRootOffset(rootPos: Offset): Int? {
+        return enemyBounds.entries.firstOrNull { (idx, rect) ->
+            rect.contains(rootPos) && latestEnemies.any { it.targetIndex == idx }
+        }?.key
+    }
+
+    // 长按连点循环：按住任意怪物（或拖动切换目标）时紧贴网络往返节奏自动连续触发；
+    // 当原目标死亡或切换轮次时，无需挪动手指：优先自动命中当前手指位置下顶上来的新怪物，
+    // 若手指处已无怪物则自动顺延锁定列表首个存活目标，保持全程连贯不中断。
+    // 注：page.enemies 仅包含带 commit_target(N) 的存活可攻击目标，不再按 hpPercent > 0 过滤，
+    // 防止最后一只丝血怪被误跳过导致长按卡住。
     LaunchedEffect(holdActive) {
         if (!holdActive) return@LaunchedEffect
         while (holdActive) {
-            val targetIdx = holdTargetIndex
-            if (targetIdx != null && !latestBusy) {
-                val target = latestEnemies.firstOrNull { it.targetIndex == targetIdx && it.hpPercent > 0f }
-                if (target != null) {
-                    latestOnEnemyClick(target)
+            if (!latestBusy) {
+                val directTarget = holdTargetIndex?.let { idx ->
+                    latestEnemies.firstOrNull { it.targetIndex == idx }
+                }
+                val resolvedTarget = directTarget
+                    ?: holdRootPos?.let { pos ->
+                        findEnemyAtRootOffset(pos)?.let { idx ->
+                            latestEnemies.firstOrNull { it.targetIndex == idx }
+                        }
+                    }
+                    ?: latestEnemies.firstOrNull()
+                if (resolvedTarget != null) {
+                    if (holdTargetIndex != resolvedTarget.targetIndex) {
+                        holdTargetIndex = resolvedTarget.targetIndex
+                    }
+                    latestOnEnemyClick(resolvedTarget)
                     // 等待本次动作进入提交态（最多 80ms，避免规则弹窗/跳过时卡死）
                     var waitStart = 0
                     while (holdActive && !latestBusy && waitStart < 80) {
@@ -185,12 +208,6 @@ fun BattleEnemyListHost(
             }
             delay(35L)
         }
-    }
-
-    fun findEnemyAtRootOffset(rootPos: Offset): Int? {
-        return enemyBounds.entries.firstOrNull { (idx, rect) ->
-            rect.contains(rootPos) && latestEnemies.any { it.targetIndex == idx && it.hpPercent > 0f }
-        }?.key
     }
 
     when (layoutStyle) {
@@ -262,6 +279,7 @@ fun BattleEnemyListHost(
                                     val rootPos = coords.localToRoot(localOffset)
                                     val targetIdx = findEnemyAtRootOffset(rootPos)
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    holdRootPos = rootPos
                                     holdTargetIndex = targetIdx
                                     holdActive = true
                                 },
@@ -269,15 +287,18 @@ fun BattleEnemyListHost(
                                     change.consume()
                                     val coords = listCoords ?: return@detectDragGesturesAfterLongPress
                                     val rootPos = coords.localToRoot(change.position)
+                                    holdRootPos = rootPos
                                     holdTargetIndex = findEnemyAtRootOffset(rootPos)
                                 },
                                 onDragEnd = {
                                     holdActive = false
                                     holdTargetIndex = null
+                                    holdRootPos = null
                                 },
                                 onDragCancel = {
                                     holdActive = false
                                     holdTargetIndex = null
+                                    holdRootPos = null
                                 },
                             )
                         },

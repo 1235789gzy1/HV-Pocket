@@ -9,7 +9,13 @@ import org.junit.Test
 class BattleLobbyNavigationTest {
     @Test
     fun 各大厅都能切换到其余三项且不会重复导航() {
-        val expected = listOf(Screen.BattleArena, Screen.BattleRingOfBlood, Screen.BattleGrindFest, Screen.BattleItemWorld)
+        val expected = listOf(
+            Screen.BattleArena,
+            Screen.BattleTower,
+            Screen.BattleRingOfBlood,
+            Screen.BattleGrindFest,
+            Screen.BattleItemWorld,
+        )
         assertEquals(expected.size, Battlefield.entries.size)
         Battlefield.entries.forEachIndexed { currentIndex, battlefield ->
             expected.forEachIndexed { destinationIndex, destination ->
@@ -22,7 +28,7 @@ class BattleLobbyNavigationTest {
 
     @Test
     fun 官方入口只指向固定大厅() {
-        val sections = listOf("ar", "rb", "gr", "iw")
+        val sections = listOf("ar", "tw", "rb", "gr", "iw")
         assertEquals(sections.map { "https://hentaiverse.org/?s=Battle&ss=$it" }, Battlefield.entries.map { it.lobbyUrl })
     }
 

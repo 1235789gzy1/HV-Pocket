@@ -2,6 +2,7 @@ package com.hentaiverse.app.navigation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.hentaiverse.app.feature.battle.data.BattleWorldSession
 import com.hentaiverse.app.feature.battle.data.PreBattleCheckRepository
 import com.hentaiverse.app.feature.battle.data.PreBattleCheckState
 import com.hentaiverse.app.feature.battle.domain.BattleStateManager
@@ -20,22 +21,24 @@ import javax.inject.Inject
 @HiltViewModel
 class MainViewModel @Inject constructor(
     private val battleStateManager: BattleStateManager,
+    private val battleWorldSession: BattleWorldSession,
     private val newsMonitorManager: NewsMonitorManager,
     private val preBattleCheckRepository: PreBattleCheckRepository,
 ) : ViewModel() {
 
     val inBattle: StateFlow<Boolean> = battleStateManager.inBattle
+    val battleWorldIsIsekai: StateFlow<Boolean?> = battleWorldSession.isekaiFlow
     val preBattleCheck: StateFlow<PreBattleCheckState> = preBattleCheckRepository.state
 
     private val _isEnteringEncounter = MutableStateFlow(false)
     val isEnteringEncounter: StateFlow<Boolean> = _isEnteringEncounter.asStateFlow()
 
     fun loadPreBattleCheck(force: Boolean = false) {
-        viewModelScope.launch { preBattleCheckRepository.load(force) }
+        viewModelScope.launch { preBattleCheckRepository.load(force = force, forcePersistent = true) }
     }
 
     fun quickRepairEquipped() {
-        viewModelScope.launch { preBattleCheckRepository.quickRepairEquipped() }
+        viewModelScope.launch { preBattleCheckRepository.quickRepairEquipped(forcePersistent = true) }
     }
 
     fun refreshBattleState() {
@@ -46,15 +49,23 @@ class MainViewModel @Inject constructor(
 
     fun markBattleEnded() = battleStateManager.markEnded()
 
-    /** 点击遭遇战通知确认后进入缓存的遭遇战；若当前已在战斗中则静默忽略，保留缓存 key。 */
+    /**
+     * 点击遭遇战通知确认后进入缓存的主世界遭遇战：
+     * - 若当前已在**主世界**战斗中，静默忽略并保留缓存 key；
+     * - 若当前处于**异世界**战斗中，允许直接切入主世界遭遇战（两边战斗状态在服务端相互独立，打完后自动回到异世界战斗）。
+     */
     fun enterCachedEncounterFromNotification(onFailed: () -> Unit) {
-        if (_isEnteringEncounter.value || battleStateManager.inBattle.value) return
+        val inIsekaiBattle = battleStateManager.inBattle.value && battleWorldSession.isekai == true
+        if (_isEnteringEncounter.value || (battleStateManager.inBattle.value && !inIsekaiBattle)) return
         _isEnteringEncounter.value = true
         viewModelScope.launch {
             try {
-                // 冷启动兜底：先向服务端确认是否已在其他战斗（如竞技场）中，避免误消费缓存 key
-                battleStateManager.refresh()
-                if (battleStateManager.inBattle.value) return@launch
+                // 仅检查主世界是否已处于战斗中，避免异世界战斗误拦主世界遭遇战
+                if (battleStateManager.isInPersistentBattle()) {
+                    battleWorldSession.enter(isekai = false, forceSwitch = true)
+                    battleStateManager.markInBattle()
+                    return@launch
+                }
 
                 when (newsMonitorManager.tryEnterCachedEncounter()) {
                     is EncounterEnterResult.EnteredBattle -> {

@@ -37,8 +37,8 @@ object AttributeExpCalculator {
      */
     fun deltaCost(baseStat: Int, delta: Int): Long {
         if (delta == 0) return 0L
-        val target = (baseStat + delta).coerceAtLeast(1)
-        return totalExpForStat(target) - totalExpForStat(baseStat.coerceAtLeast(1))
+        val target = (baseStat + delta).coerceAtLeast(0)
+        return totalExpForStat(target) - totalExpForStat(baseStat.coerceAtLeast(0))
     }
 
     fun formatExp(value: Long): String =

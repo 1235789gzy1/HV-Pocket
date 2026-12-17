@@ -534,7 +534,7 @@ fun BattleRulesPage(
                                 }
                         },
                     ) {
-                        Text("转换并导入 (${selectedJpxModes.size})", fontWeight = FontWeight.Bold)
+                        Text("转换并替换导入 (${selectedJpxModes.size})", fontWeight = FontWeight.Bold)
                     }
                 },
                 dismissButton = {

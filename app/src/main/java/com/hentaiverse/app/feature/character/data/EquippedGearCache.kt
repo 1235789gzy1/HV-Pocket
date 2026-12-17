@@ -144,42 +144,62 @@ class EquippedGearCache @Inject constructor(
     @Volatile
     private var currentWorldIsekai: Boolean = false
 
-    /** 两个世界各自的内存快照，避免切换世界时互相覆盖。 */
+    /** 两个世界各自的内存快照，避免切换世界或跨世界打遭遇战时互相覆盖。 */
     private val worldSnapshots =
-        mutableMapOf<Boolean, Pair<EquippedWeaponSnapshot, EquippedWeaponSnapshot>>()
+        java.util.concurrent.ConcurrentHashMap<Boolean, Pair<EquippedWeaponSnapshot, EquippedWeaponSnapshot>>()
 
     init {
         scope.launch {
-            // 世界切换时切换快照：异世界与主世界的角色、装备完全隔离。
-            val prefs = preferencesRepository.prefs
-            prefs.map { it.isekaiMode }.distinctUntilChanged().collect { isekai ->
-                applyWorld(isekai, prefs.first())
+            // 启动时预先加载两个世界的本地快照（确保在异世界打主世界遭遇战时也能立刻读到主世界武器）。
+            val prefsFlow = preferencesRepository.prefs
+            val initialPrefs = prefsFlow.first()
+            loadWorldFromPrefs(false, initialPrefs)
+            loadWorldFromPrefs(true, initialPrefs)
+            // 世界切换时切换当前展示快照：异世界与主世界的角色、装备完全隔离。
+            prefsFlow.map { it.isekaiMode }.distinctUntilChanged().collect { isekai ->
+                applyWorld(isekai, prefsFlow.first())
             }
         }
     }
 
-    private fun applyWorld(isekai: Boolean, prefs: com.hentaiverse.app.core.data.preferences.AppPreferences) {
-        currentWorldIsekai = isekai
-        worldSnapshots[isekai]?.let { (main, off) ->
-            _mainHand.value = main
-            _offHand.value = off
-            return
-        }
+    /** 读取指定世界的主手武器快照（战斗条件引擎按战斗实际所在世界读取，避免异世界打主世界遭遇战拿错武器）。 */
+    fun mainHandForWorld(isIsekai: Boolean): EquippedWeaponSnapshot =
+        worldSnapshots[isIsekai]?.first
+            ?: if (isIsekai == currentWorldIsekai) _mainHand.value else EquippedWeaponSnapshot()
+
+    /** 读取指定世界的副手装备快照。 */
+    fun offHandForWorld(isIsekai: Boolean): EquippedWeaponSnapshot =
+        worldSnapshots[isIsekai]?.second
+            ?: if (isIsekai == currentWorldIsekai) _offHand.value else EquippedWeaponSnapshot()
+
+    private fun loadWorldFromPrefs(
+        isekai: Boolean,
+        prefs: com.hentaiverse.app.core.data.preferences.AppPreferences,
+    ): Pair<EquippedWeaponSnapshot, EquippedWeaponSnapshot> {
         val mainName = if (isekai) prefs.lastMainHandNameIsekai else prefs.lastMainHandName
         val mainCat = if (isekai) prefs.lastMainHandCategoryIsekai else prefs.lastMainHandCategory
         val offName = if (isekai) prefs.lastOffHandNameIsekai else prefs.lastOffHandName
         val offCat = if (isekai) prefs.lastOffHandCategoryIsekai else prefs.lastOffHandCategory
-        _mainHand.value = if (mainName.isNotBlank()) {
+        val main = if (mainName.isNotBlank()) {
             EquippedWeaponSnapshot.fromRawName(rawName = mainName, slotCategoryHint = mainCat)
         } else {
             EquippedWeaponSnapshot()
         }
-        _offHand.value = if (offName.isNotBlank() || offCat.equals("EMPTY", ignoreCase = true)) {
+        val off = if (offName.isNotBlank() || offCat.equals("EMPTY", ignoreCase = true)) {
             EquippedWeaponSnapshot.fromRawName(rawName = offName, slotCategoryHint = offCat)
         } else {
             EquippedWeaponSnapshot()
         }
-        worldSnapshots[isekai] = _mainHand.value to _offHand.value
+        val pair = main to off
+        worldSnapshots[isekai] = pair
+        return pair
+    }
+
+    private fun applyWorld(isekai: Boolean, prefs: com.hentaiverse.app.core.data.preferences.AppPreferences) {
+        currentWorldIsekai = isekai
+        val (main, off) = worldSnapshots[isekai] ?: loadWorldFromPrefs(isekai, prefs)
+        _mainHand.value = main
+        _offHand.value = off
     }
 
     private fun rememberSnapshot() {
@@ -208,23 +228,25 @@ class EquippedGearCache @Inject constructor(
         }.onFailure { Timber.w(it, "Silent main/off-hand gear sync failed") }
     }
 
-    fun updateFromEquipmentPage(page: CharacterEquipmentPage) {
-        val isekai = currentWorldIsekai
+    fun updateFromEquipmentPage(page: CharacterEquipmentPage, targetIsekai: Boolean = currentWorldIsekai) {
+        val isekai = targetIsekai
+        val existingPair = worldSnapshots[isekai]
+        var nextMain = existingPair?.first ?: if (isekai == currentWorldIsekai) _mainHand.value else EquippedWeaponSnapshot()
+        var nextOff = existingPair?.second ?: if (isekai == currentWorldIsekai) _offHand.value else EquippedWeaponSnapshot()
+
         val mainSlot = page.slots.firstOrNull {
             it.slotId == 1 || it.slotName.contains("Main Hand", ignoreCase = true)
         }
         if (mainSlot != null) {
             if (mainSlot.isEmpty) {
-                _mainHand.value = EquippedWeaponSnapshot.emptySlot()
-                rememberSnapshot()
+                nextMain = EquippedWeaponSnapshot.emptySlot()
                 scope.launch { preferencesRepository.saveLastMainHand("", "EMPTY", isekai) }
             } else {
                 val catHint = mainSlot.inlineDetail?.category.orEmpty()
-                _mainHand.value = EquippedWeaponSnapshot.fromRawName(
+                nextMain = EquippedWeaponSnapshot.fromRawName(
                     rawName = mainSlot.itemName,
                     slotCategoryHint = catHint,
                 )
-                rememberSnapshot()
                 scope.launch { preferencesRepository.saveLastMainHand(mainSlot.itemName, catHint, isekai) }
             }
         }
@@ -234,18 +256,22 @@ class EquippedGearCache @Inject constructor(
         }
         if (offSlot != null) {
             if (offSlot.isEmpty || offSlot.isUnavailable) {
-                _offHand.value = EquippedWeaponSnapshot.emptySlot()
-                rememberSnapshot()
+                nextOff = EquippedWeaponSnapshot.emptySlot()
                 scope.launch { preferencesRepository.saveLastOffHand("", "EMPTY", isekai) }
             } else {
                 val catHint = offSlot.inlineDetail?.category.orEmpty()
-                _offHand.value = EquippedWeaponSnapshot.fromRawName(
+                nextOff = EquippedWeaponSnapshot.fromRawName(
                     rawName = offSlot.itemName,
                     slotCategoryHint = catHint,
                 )
-                rememberSnapshot()
                 scope.launch { preferencesRepository.saveLastOffHand(offSlot.itemName, catHint, isekai) }
             }
+        }
+
+        worldSnapshots[isekai] = nextMain to nextOff
+        if (isekai == currentWorldIsekai) {
+            _mainHand.value = nextMain
+            _offHand.value = nextOff
         }
     }
 

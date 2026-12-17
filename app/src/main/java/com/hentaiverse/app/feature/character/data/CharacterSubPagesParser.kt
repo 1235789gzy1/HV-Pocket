@@ -112,6 +112,7 @@ data class AbilityEntry(
 
 data class CharacterAbilitiesPage(
     val isLoggedIn: Boolean = true,
+    val playerLevel: Int? = null,
     val abilityPoints: Int? = null,
     val masteryPoints: Int? = null,
     val categories: List<AbilityCategoryTab> = emptyList(),
@@ -528,16 +529,23 @@ class CharacterSubPagesParser @Inject constructor() {
             val slotType = detectSlotType(slotBoxDiv?.attr("style").orEmpty(), abilityId.toIntOrNull() ?: 0)
 
             // Tier bar counting: f.png = filled, u.png = upgradeable, x.png = level-locked
+            val isNotAcquired = effect.equals("Not Acquired", ignoreCase = true) ||
+                status.equals("Not Acquired", ignoreCase = true)
             val filledBars = el.select("[style*=f.png]").size
             val totalBars = el.select("[style*=f.png], [style*=u.png], [style*=x.png]").size
-            val isMaxed = status.contains("Maximum", ignoreCase = true) ||
-                el.text().contains("Maxed", ignoreCase = true) ||
-                (meta != null && filledBars > 0 && filledBars >= meta.unlockLevels.size)
+            // 注意：HP/MP/SP Tank 与 Cloth MP 的下一级说明里含 "+10% Maximum Health/Magic/Spirit"，
+            // 不能用宽泛的 contains("Maximum") 判定满级，必须匹配 "At Maximum" / "Maxed" 且排除 Not Acquired。
+            val isMaxed = !isNotAcquired && (
+                status.contains("At Maximum", ignoreCase = true) ||
+                    el.text().contains("Maxed", ignoreCase = true) ||
+                    (totalBars > 0 && filledBars == totalBars) ||
+                    (meta != null && filledBars > 0 && filledBars >= meta.unlockLevels.size)
+                )
 
             val inferredTier = when {
+                isNotAcquired -> 0
                 filledBars > 0 -> filledBars
                 isMaxed && meta != null -> meta.unlockLevels.size
-                effect.contains("Not Acquired", ignoreCase = true) || status.contains("Not Acquired", ignoreCase = true) -> 0
                 meta != null -> {
                     val reqLv = levelReqRegex.find("$effectRaw $statusRaw")?.groupValues?.getOrNull(1)?.toIntOrNull()
                     if (reqLv != null) {
@@ -600,9 +608,12 @@ class CharacterSubPagesParser @Inject constructor() {
         val activeCat = categories.firstOrNull { it.isSelected }?.nameEn
             ?: abilitiesByKey.values.firstOrNull()?.group
             ?: "General"
+        val playerLevel = doc.selectFirst("#level_readout")?.text()
+            ?.let { Regex("""Lv\.?\s*(\d+)""", RegexOption.IGNORE_CASE).find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
 
         return CharacterAbilitiesPage(
             isLoggedIn = true,
+            playerLevel = playerLevel,
             abilityPoints = abilityPoints,
             masteryPoints = masteryPoints,
             categories = categories,

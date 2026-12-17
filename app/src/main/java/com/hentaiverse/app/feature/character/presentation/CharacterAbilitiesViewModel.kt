@@ -77,7 +77,29 @@ class CharacterAbilitiesViewModel @Inject constructor(
     /** 升级技能（#form_unlockability -> unlock_ability） */
     fun upgradeAbility(abilityId: String) {
         if (_uiState.value.isSubmitting || abilityId.isBlank()) return
-        submitPost(mapOf("unlock_ability" to abilityId))
+        val prevPage = _uiState.value.page
+        val prevAb = prevPage.abilities.firstOrNull { it.id == abilityId }
+        val prevLevel = prevPage.playerLevel
+        val reqLevel = prevAb?.nextLevelReq
+        if (prevLevel != null && reqLevel != null && reqLevel > 0 && prevLevel < reqLevel) {
+            _uiState.update {
+                it.copy(statusMessage = "等级不足：需要 Lv.$reqLevel（当前 Lv.$prevLevel）")
+            }
+            return
+        }
+        submitPost(
+            params = mapOf("unlock_ability" to abilityId),
+            fallbackMessage = { parsed ->
+                val nextAb = parsed.abilities.firstOrNull { it.id == abilityId }
+                val tierUnchanged = prevAb != null && nextAb != null && nextAb.currentTier <= prevAb.currentTier
+                if (tierUnchanged) {
+                    val lvHint = reqLevel?.takeIf { it > 0 }?.let { "（需 Lv.$it）" }.orEmpty()
+                    "技能升级未生效：请检查角色等级$lvHint 或技能点是否满足要求"
+                } else {
+                    null
+                }
+            },
+        )
     }
 
     /** 重置单个技能（#form_resetability -> reset_ability） */
@@ -120,7 +142,10 @@ class CharacterAbilitiesViewModel @Inject constructor(
         )
     }
 
-    private fun submitPost(params: Map<String, String>) {
+    private fun submitPost(
+        params: Map<String, String>,
+        fallbackMessage: ((CharacterAbilitiesPage) -> String?)? = null,
+    ) {
         val url = _uiState.value.currentUrl
         viewModelScope.launch {
             _uiState.update { it.copy(isSubmitting = true, errorMessage = null, statusMessage = null) }
@@ -136,7 +161,7 @@ class CharacterAbilitiesViewModel @Inject constructor(
                         isSubmitting = false,
                         page = parsed,
                         spriteSheets = spriteCache.toMap(),
-                        statusMessage = parsed.serverMessage,
+                        statusMessage = parsed.serverMessage ?: fallbackMessage?.invoke(parsed),
                     )
                 }
                 loadMissingSpriteSheets(parsed)

@@ -998,6 +998,7 @@ private fun translateBattleName(raw: String, language: String): String {
         trimmed.equals("the arena", ignoreCase = true) || trimmed.equals("arena", ignoreCase = true) -> "竞技场"
         trimmed.equals("ring of blood", ignoreCase = true) -> "浴血擂台"
         trimmed.equals("grindfest", ignoreCase = true) -> "压榨界"
+        trimmed.equals("the tower", ignoreCase = true) || trimmed.equals("tower", ignoreCase = true) -> "塔楼"
         trimmed.equals("item world", ignoreCase = true) -> "道具界"
         else -> BattleLogTranslator.displayText(trimmed, language)
     }

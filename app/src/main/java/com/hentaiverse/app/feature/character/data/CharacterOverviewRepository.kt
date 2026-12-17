@@ -63,6 +63,22 @@ class CharacterOverviewRepository @Inject constructor(
     @Volatile
     private var wasInBattle: Boolean = battleStateManager.inBattle.value
 
+    @Volatile
+    private var activeCharacterFetchWorld: Boolean? = null
+
+    @Volatile
+    private var characterFetchGeneration: Long = 0L
+
+    private fun CharacterOverviewPage.matchesWorld(isIsekai: Boolean): Boolean {
+        val w = worldName.trim()
+        if (w.isBlank()) return true
+        return if (isIsekai) {
+            w.contains("Isekai", ignoreCase = true)
+        } else {
+            !w.contains("Isekai", ignoreCase = true)
+        }
+    }
+
     init {
         scope.launch {
             hydrateFromCacheIfEmpty()
@@ -78,44 +94,51 @@ class CharacterOverviewRepository @Inject constructor(
     }
 
     suspend fun hydrateFromCacheIfEmpty(forceApply: Boolean = false) {
-        if (!forceApply && _state.value.page != null) return
         val isIsekai = runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
+        val currentPage = _state.value.page
+        if (!forceApply && currentPage != null && currentPage.matchesWorld(isIsekai)) return
         val cached = homeCacheStore.loadOverview(isIsekai)
+        val validCachedPage = cached?.page?.takeIf { it.matchesWorld(isIsekai) }
+        val validCachedCurrencies = if (validCachedPage != null && cached.currencies.updatedAtMillis > 0L) {
+            cached.currencies
+        } else {
+            null
+        }
         _state.update { cur ->
-            if (forceApply) {
-                // 切世界时只覆盖数据字段：目标世界没有缓存就保留当前数据，
-                // 绝不再把 page 写成 null（否则主世界主页/物品入口会整块变空）。
+            if (forceApply || (cur.page != null && !cur.page.matchesWorld(isIsekai))) {
+                // 切世界时严格隔离：绝不把另一个世界的人物属性残留到当前世界
                 cur.copy(
-                    page = cached?.page ?: cur.page,
-                    currencies = if (cached != null && cached.currencies.updatedAtMillis > 0L) {
-                        cached.currencies
-                    } else {
-                        cur.currencies
-                    },
+                    page = validCachedPage,
+                    currencies = validCachedCurrencies ?: CurrencyBalances(),
                     pendingDeltas = emptyMap(),
                     errorMessageRes = null,
                     statusMessageRes = null,
                 )
-            } else if (cur.page != null || cached == null) cur
-            else cur.copy(
-                page = cached.page ?: cur.page,
-                currencies = if (cached.currencies.updatedAtMillis > 0L) cached.currencies else cur.currencies,
-            )
+            } else if (cur.page != null || validCachedPage == null) {
+                cur
+            } else {
+                cur.copy(
+                    page = validCachedPage,
+                    currencies = validCachedCurrencies ?: cur.currencies,
+                )
+            }
         }
     }
 
     suspend fun ensureLoadedIfNeeded() {
-        hydrateFromCacheIfEmpty(forceApply = false)
+        val isIsekai = runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
+        val staleWorld = _state.value.page?.let { !it.matchesWorld(isIsekai) } == true
+        hydrateFromCacheIfEmpty(forceApply = staleWorld)
         val current = _state.value
-        if (!needsRefresh || current.isLoadingCharacter || current.isLoadingCurrencies) return
+        if (!staleWorld && (!needsRefresh || current.isLoadingCharacter || current.isLoadingCurrencies)) return
         needsRefresh = false
-        refreshAll()
+        refreshAll(force = staleWorld)
     }
 
-    suspend fun refreshAll() {
+    suspend fun refreshAll(force: Boolean = false) {
         needsRefresh = false
         coroutineScope {
-            val charJob = async { fetchCharacterOverviewInternal() }
+            val charJob = async { fetchCharacterOverviewInternal(force = force) }
             val currJob = async { fetchCurrenciesInternal() }
             charJob.await()
             currJob.await()
@@ -124,7 +147,7 @@ class CharacterOverviewRepository @Inject constructor(
 
     suspend fun refreshCharacter() {
         needsRefresh = false
-        fetchCharacterOverviewInternal()
+        fetchCharacterOverviewInternal(force = true)
     }
 
     suspend fun refreshCurrencies() {
@@ -158,16 +181,19 @@ class CharacterOverviewRepository @Inject constructor(
         }
         val isIsekai = preferencesRepository.prefs.first().isekaiMode
         val latest = _state.value
-        homeCacheStore.saveOverview(isIsekai, latest.page, latest.currencies)
+        val validPage = latest.page?.takeIf { it.matchesWorld(isIsekai) }
+        homeCacheStore.saveOverview(isIsekai, validPage, latest.currencies)
     }
 
-    private suspend fun fetchCharacterOverviewInternal() {
-        if (_state.value.isLoadingCharacter) return
+    private suspend fun fetchCharacterOverviewInternal(force: Boolean = false) {
         val requestWorld = preferencesRepository.prefs.first().isekaiMode
+        if (!force && _state.value.isLoadingCharacter && activeCharacterFetchWorld == requestWorld) return
+        val gen = ++characterFetchGeneration
+        activeCharacterFetchWorld = requestWorld
         _state.update { it.copy(isLoadingCharacter = true, errorMessageRes = null) }
         try {
             val res = httpClient.get(HvHttpClient.rewriteUrlForWorld(CHARACTER_URL, requestWorld))
-            if (preferencesRepository.prefs.first().isekaiMode != requestWorld) return
+            if (gen != characterFetchGeneration || preferencesRepository.prefs.first().isekaiMode != requestWorld) return
             if (!res.isSuccess) {
                 _state.update {
                     it.copy(isLoadingCharacter = false, errorMessageRes = R.string.character_load_failed)
@@ -179,6 +205,7 @@ class CharacterOverviewRepository @Inject constructor(
                 val nw = if (p.isLoggedIn && !p.isInBattle) currencyParser.parseExchangePage(res.body) else null
                 p to nw
             }
+            if (gen != characterFetchGeneration || preferencesRepository.prefs.first().isekaiMode != requestWorld) return
             if (parsed.isInBattle) {
                 needsRefresh = true
                 battleStateManager.markInBattle()
@@ -209,20 +236,25 @@ class CharacterOverviewRepository @Inject constructor(
                 )
             }
             val latest = _state.value
-            val isIsekai = runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
             handleIsekaiSeasonRollover(parsed)
-            homeCacheStore.saveOverview(isIsekai, latest.page, latest.currencies)
+            if (parsed.matchesWorld(requestWorld)) {
+                homeCacheStore.saveOverview(requestWorld, latest.page, latest.currencies)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Timber.e(e, "Failed to load character overview")
-            _state.update {
-                it.copy(isLoadingCharacter = false, errorMessageRes = R.string.character_load_failed)
+            if (gen == characterFetchGeneration) {
+                _state.update {
+                    it.copy(isLoadingCharacter = false, errorMessageRes = R.string.character_load_failed)
+                }
             }
         } finally {
-            // 期间切换世界会提前 return；这里兜底复位，否则 isLoadingCharacter 永久为 true，
-            // 之后所有刷新都会被开头的闸门静默丢弃（表现为主页/物品栏一直“加载中”）。
-            _state.update { if (it.isLoadingCharacter) it.copy(isLoadingCharacter = false) else it }
+            // 仅当本批次仍是最新请求时复位，避免旧世界请求提前结束时把新世界加载态清掉
+            if (gen == characterFetchGeneration) {
+                activeCharacterFetchWorld = null
+                _state.update { if (it.isLoadingCharacter) it.copy(isLoadingCharacter = false) else it }
+            }
         }
     }
 
@@ -345,7 +377,7 @@ class CharacterOverviewRepository @Inject constructor(
 
         _state.update { cur ->
             val oldDelta = cur.pendingDeltas[key] ?: 0
-            var newDelta = (oldDelta + delta).coerceAtLeast(1 - attr.base)
+            var newDelta = (oldDelta + delta).coerceAtLeast(-attr.base)
             if (delta > 0 && usableExp != null) {
                 // 逐点校验经验预算，最多加到剩余经验允许的最大值
                 var candidate = oldDelta
@@ -373,7 +405,7 @@ class CharacterOverviewRepository @Inject constructor(
         val current = _state.value
         val page = current.page ?: return
         val attr = page.attributes.firstOrNull { it.key == key } ?: return
-        val desiredDelta = (targetValue.coerceAtLeast(1)) - attr.base
+        val desiredDelta = (targetValue.coerceAtLeast(0)) - attr.base
         val usableExp = page.usableExp
 
         _state.update { cur ->

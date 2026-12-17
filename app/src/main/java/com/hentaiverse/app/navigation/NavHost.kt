@@ -73,6 +73,7 @@ import com.hentaiverse.app.feature.auth.presentation.LoginScreen
 import com.hentaiverse.app.feature.battle.presentation.BattleArenaScreen
 import com.hentaiverse.app.feature.battle.presentation.BattleScreen
 import com.hentaiverse.app.feature.battle.presentation.BattleGrindFestScreen
+import com.hentaiverse.app.feature.battle.presentation.BattleTowerScreen
 import com.hentaiverse.app.feature.battle.presentation.BattleItemWorldScreen
 import com.hentaiverse.app.feature.battle.presentation.BattleRingOfBloodScreen
 import com.hentaiverse.app.feature.battle.presentation.DebugRiddleTestScreen
@@ -117,6 +118,36 @@ import com.hentaiverse.app.feature.settings.presentation.SettingsUiLayoutScreen
 import com.hentaiverse.app.feature.settings.presentation.SettingsUiLayoutViewModel
 
 private const val NAV_ANIM_DURATION = 280
+private const val TAB_FADE_DURATION = 140
+
+/** 顶层底栏与同级子标签页路由集合：彼此切换时使用原地淡入淡出，保持标题栏与标签栏稳固不整屏横滑。 */
+private val TAB_SWITCH_ROUTES = setOf(
+    Screen.CharacterStats.route,
+    Screen.CharacterEquipment.route,
+    Screen.CharacterAbilities.route,
+    Screen.CharacterTraining.route,
+    Screen.CharacterInventory.route,
+    Screen.CharacterHathPerks.route,
+    Screen.CharacterSettings.route,
+    Screen.BazaarMonsterLab.route,
+    Screen.BazaarMarket.route,
+    Screen.BazaarArmory.route,
+    Screen.BazaarShrine.route,
+    Screen.BazaarMoogleMail.route,
+    Screen.BazaarItemShop.route,
+    Screen.BazaarWeaponLottery.route,
+    Screen.BazaarArmorLottery.route,
+    Screen.BazaarCurrencyExchange.route,
+    Screen.BattleArena.route,
+    Screen.BattleTower.route,
+    Screen.BattleRingOfBlood.route,
+    Screen.BattleGrindFest.route,
+    Screen.BattleItemWorld.route,
+    Screen.SettingsHome.route,
+)
+
+private fun isTabSwitchTransition(fromRoute: String?, toRoute: String?): Boolean =
+    fromRoute != null && toRoute != null && fromRoute in TAB_SWITCH_ROUTES && toRoute in TAB_SWITCH_ROUTES
 
 private val HIDE_BOTTOM_BAR_ROUTES = setOf(
     Screen.Start.route,
@@ -144,6 +175,8 @@ fun HentaiverseNavHost(
 
     val mainViewModel: MainViewModel = hiltViewModel()
     val inBattle by mainViewModel.inBattle.collectAsStateWithLifecycle()
+    val battleWorldIsIsekai by mainViewModel.battleWorldIsIsekai.collectAsStateWithLifecycle()
+    val isInIsekaiBattle = inBattle && battleWorldIsIsekai == true
 
     // 启动时检测一次战斗状态（例如从遭遇战进入后重启 APP，仍处于战斗则强制进入）
     LaunchedEffect(Unit) {
@@ -165,21 +198,25 @@ fun HentaiverseNavHost(
         }
     }
 
-    // 点击遭遇战通知：等待路由离开 Start/Login/Onboarding 后弹出战前准备确认框
-    LaunchedEffect(pendingEnterEncounter, currentDestination?.route, inBattle) {
+    // 点击遭遇战通知：等待路由离开 Start/Login/Onboarding 后弹出战前准备确认框。
+    // 若当前在「异世界」战斗中，允许弹出确认框并直接切入主世界遭遇战（打完后再自动回到异世界战斗）。
+    LaunchedEffect(pendingEnterEncounter, currentDestination?.route, inBattle, isInIsekaiBattle) {
         if (!pendingEnterEncounter) return@LaunchedEffect
         val curRoute = currentDestination?.route ?: return@LaunchedEffect
         if (curRoute == Screen.Start.route || curRoute == Screen.Login.route || curRoute == Screen.Onboarding.route) {
             return@LaunchedEffect
         }
         onConsumeEnterEncounter()
-        if (inBattle || curRoute == Screen.Battle.route || curRoute == Screen.DebugBattleTest.route) {
+        if (curRoute == Screen.DebugBattleTest.route) {
+            return@LaunchedEffect
+        }
+        if ((inBattle || curRoute == Screen.Battle.route) && !isInIsekaiBattle) {
             return@LaunchedEffect
         }
         showNotifEncounterPreBattle = true
     }
 
-    if (showNotifEncounterPreBattle && !inBattle) {
+    if (showNotifEncounterPreBattle && (!inBattle || isInIsekaiBattle)) {
         PreBattleConfirmDialog(
             title = stringResource(R.string.encounter_title),
             details = stringResource(R.string.encounter_prebattle_details),
@@ -250,11 +287,12 @@ fun HentaiverseNavHost(
         Screen.BazaarCurrencyExchange.route,
     )
     LaunchedEffect(isIsekai, currentDestination?.route, inBattle) {
-        if (!isIsekai || inBattle) return@LaunchedEffect
+        if (inBattle) return@LaunchedEffect
         val route = currentDestination?.route ?: return@LaunchedEffect
         val fallback = when {
-            route in unavailableCharacterRoutes -> Screen.CharacterStats.route
-            route in unavailableBazaarRoutes -> bazaarHomeRoute
+            isIsekai && route in unavailableCharacterRoutes -> Screen.CharacterStats.route
+            isIsekai && route in unavailableBazaarRoutes -> bazaarHomeRoute
+            !isIsekai && route == Screen.BattleTower.route -> Screen.BattleArena.route
             else -> return@LaunchedEffect
         }
         navController.navigate(fallback) {
@@ -303,6 +341,7 @@ fun HentaiverseNavHost(
                 else -> Screen.BazaarMonsterLab.route
             }
             Screen.BattleGraph -> when (uiLayoutConfig.normalizedBattleTabs().firstOrNull()) {
+                UiLayoutConfig.BATTLE_TOWER -> Screen.BattleTower.route
                 UiLayoutConfig.BATTLE_ROB -> Screen.BattleRingOfBlood.route
                 UiLayoutConfig.BATTLE_GRINDFEST -> Screen.BattleGrindFest.route
                 UiLayoutConfig.BATTLE_ITEM_WORLD -> Screen.BattleItemWorld.route
@@ -378,34 +417,50 @@ fun HentaiverseNavHost(
             startDestination = Screen.Start.route,
             modifier = Modifier.fillMaxSize(),
             enterTransition = {
-                fadeIn(animationSpec = tween(NAV_ANIM_DURATION)) +
-                    slideIntoContainer(
-                        towards = AnimatedContentTransitionScope.SlideDirection.Start,
-                        animationSpec = tween(NAV_ANIM_DURATION),
-                    )
+                if (isTabSwitchTransition(initialState.destination.route, targetState.destination.route)) {
+                    fadeIn(animationSpec = tween(TAB_FADE_DURATION))
+                } else {
+                    fadeIn(animationSpec = tween(NAV_ANIM_DURATION)) +
+                        slideIntoContainer(
+                            towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                            animationSpec = tween(NAV_ANIM_DURATION),
+                        )
+                }
             },
             exitTransition = {
-                fadeOut(animationSpec = tween(NAV_ANIM_DURATION)) +
-                    slideOutOfContainer(
-                        towards = AnimatedContentTransitionScope.SlideDirection.Start,
-                        animationSpec = tween(NAV_ANIM_DURATION),
-                    )
+                if (isTabSwitchTransition(initialState.destination.route, targetState.destination.route)) {
+                    fadeOut(animationSpec = tween(TAB_FADE_DURATION))
+                } else {
+                    fadeOut(animationSpec = tween(NAV_ANIM_DURATION)) +
+                        slideOutOfContainer(
+                            towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                            animationSpec = tween(NAV_ANIM_DURATION),
+                        )
+                }
             },
             popEnterTransition = {
-                fadeIn(animationSpec = tween(NAV_ANIM_DURATION)) +
-                    scaleIn(initialScale = 0.94f, animationSpec = tween(NAV_ANIM_DURATION)) +
-                    slideIntoContainer(
-                        towards = AnimatedContentTransitionScope.SlideDirection.End,
-                        animationSpec = tween(NAV_ANIM_DURATION),
-                    )
+                if (isTabSwitchTransition(initialState.destination.route, targetState.destination.route)) {
+                    fadeIn(animationSpec = tween(TAB_FADE_DURATION))
+                } else {
+                    fadeIn(animationSpec = tween(NAV_ANIM_DURATION)) +
+                        scaleIn(initialScale = 0.94f, animationSpec = tween(NAV_ANIM_DURATION)) +
+                        slideIntoContainer(
+                            towards = AnimatedContentTransitionScope.SlideDirection.End,
+                            animationSpec = tween(NAV_ANIM_DURATION),
+                        )
+                }
             },
             popExitTransition = {
-                fadeOut(animationSpec = tween(NAV_ANIM_DURATION)) +
-                    scaleOut(targetScale = 0.88f, animationSpec = tween(NAV_ANIM_DURATION)) +
-                    slideOutOfContainer(
-                        towards = AnimatedContentTransitionScope.SlideDirection.End,
-                        animationSpec = tween(NAV_ANIM_DURATION),
-                    )
+                if (isTabSwitchTransition(initialState.destination.route, targetState.destination.route)) {
+                    fadeOut(animationSpec = tween(TAB_FADE_DURATION))
+                } else {
+                    fadeOut(animationSpec = tween(NAV_ANIM_DURATION)) +
+                        scaleOut(targetScale = 0.88f, animationSpec = tween(NAV_ANIM_DURATION)) +
+                        slideOutOfContainer(
+                            towards = AnimatedContentTransitionScope.SlideDirection.End,
+                            animationSpec = tween(NAV_ANIM_DURATION),
+                        )
+                }
             },
         ) {
             // ── Startup Router ────────────────────────────────────────────────
@@ -563,6 +618,10 @@ fun HentaiverseNavHost(
                     composable(Screen.BattleArena.route) {
                         HierarchicalBackHandler(navController, Screen.CharacterStats.route)
                         BattleArenaScreen(navController)
+                    }
+                    composable(Screen.BattleTower.route) {
+                        HierarchicalBackHandler(navController, Screen.BattleArena.route)
+                        if (isIsekai) BattleTowerScreen(navController)
                     }
                     composable(Screen.BattleRingOfBlood.route) {
                         HierarchicalBackHandler(navController, Screen.BattleArena.route)
@@ -741,6 +800,7 @@ private fun rememberLandscapeSubTabs(
         inBattle -> {
             uiLayoutConfig.normalizedBattleTabs().map { key ->
                 val field = when (key) {
+                    UiLayoutConfig.BATTLE_TOWER -> com.hentaiverse.app.feature.battle.presentation.Battlefield.TOWER
                     UiLayoutConfig.BATTLE_ROB -> com.hentaiverse.app.feature.battle.presentation.Battlefield.RING_OF_BLOOD
                     UiLayoutConfig.BATTLE_GRINDFEST -> com.hentaiverse.app.feature.battle.presentation.Battlefield.GRINDFEST
                     UiLayoutConfig.BATTLE_ITEM_WORLD -> com.hentaiverse.app.feature.battle.presentation.Battlefield.ITEM_WORLD

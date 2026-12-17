@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -13,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -44,6 +47,9 @@ private val TIER_REGEX = Regex("""Tier\s+(\d+)\s*/\s*(\d+)\s*/\s*(\d+)""", Regex
 fun formatCompactEquipLevel(levelOrTier: String?, tradeStatus: String? = null, isZh: Boolean = true): String? {
     val raw = levelOrTier?.trim().orEmpty()
     if (raw.isEmpty()) return null
+    if (raw.contains("unassigned", ignoreCase = true)) {
+        return if (isZh) "等级未定" else "Unassigned"
+    }
     LEVEL_REGEX.find(raw)?.let { m ->
         return "Lv.${m.groupValues[1]}"
     }
@@ -53,6 +59,54 @@ fun formatCompactEquipLevel(levelOrTier: String?, tradeStatus: String? = null, i
         return "${prefix}T${m.groupValues[1]}/${m.groupValues[3]}"
     }
     return raw
+}
+
+private val ONE_HAND_REGEX = Regex("""\b(?:Dagger|Shortsword|Wakizashi|Axe|Club|Rapier)\b""", RegexOption.IGNORE_CASE)
+private val TWO_HAND_REGEX = Regex("""\b(?:Longsword|Scythe|Katana|Mace|Estoc|Battleaxe|Greatsword|Halberd)\b""", RegexOption.IGNORE_CASE)
+private val STAFF_REGEX = Regex("""\bStaff\b""", RegexOption.IGNORE_CASE)
+private val SHIELD_REGEX = Regex("""\b(?:Buckler|Kite Shield|Tower Shield|Force Shield|Shield)\b""", RegexOption.IGNORE_CASE)
+private val CLOTH_REGEX = Regex("""\b(?:Cotton|Gossamer|Phase|Silk)\b""", RegexOption.IGNORE_CASE)
+private val LIGHT_REGEX = Regex("""\b(?:Leather|Kevlar|Shade|Dragonhide)\b""", RegexOption.IGNORE_CASE)
+private val HEAVY_REGEX = Regex("""\b(?:Plate|Power|Chainmail)\b""", RegexOption.IGNORE_CASE)
+
+/** 从 `detail.category` 或装备英文原名提取紧凑装备类型标签（单手/双手/法杖/盾牌/布甲/轻甲/重甲）。 */
+fun formatCompactEquipCategory(
+    category: String?,
+    rawName: String,
+    isZh: Boolean = true,
+): String? {
+    val cat = category?.trim().orEmpty()
+    if (cat.isNotEmpty()) {
+        return when {
+            cat.contains("One-handed", ignoreCase = true) || cat.contains("1H", ignoreCase = true) ->
+                if (isZh) "单手" else "1H"
+            cat.contains("Two-handed", ignoreCase = true) || cat.contains("2H", ignoreCase = true) ->
+                if (isZh) "双手" else "2H"
+            cat.contains("Staff", ignoreCase = true) ->
+                if (isZh) "法杖" else "Staff"
+            cat.contains("Shield", ignoreCase = true) ->
+                if (isZh) "盾牌" else "Shield"
+            cat.contains("Cloth", ignoreCase = true) ->
+                if (isZh) "布甲" else "Cloth"
+            cat.contains("Light", ignoreCase = true) ->
+                if (isZh) "轻甲" else "Light"
+            cat.contains("Heavy", ignoreCase = true) ->
+                if (isZh) "重甲" else "Heavy"
+            else -> null
+        }
+    }
+    val name = rawName.trim()
+    if (name.isEmpty()) return null
+    return when {
+        STAFF_REGEX.containsMatchIn(name) -> if (isZh) "法杖" else "Staff"
+        SHIELD_REGEX.containsMatchIn(name) -> if (isZh) "盾牌" else "Shield"
+        TWO_HAND_REGEX.containsMatchIn(name) -> if (isZh) "双手" else "2H"
+        ONE_HAND_REGEX.containsMatchIn(name) -> if (isZh) "单手" else "1H"
+        CLOTH_REGEX.containsMatchIn(name) -> if (isZh) "布甲" else "Cloth"
+        LIGHT_REGEX.containsMatchIn(name) -> if (isZh) "轻甲" else "Light"
+        HEAVY_REGEX.containsMatchIn(name) -> if (isZh) "重甲" else "Heavy"
+        else -> null
+    }
 }
 
 /** 词缀语义配色（深/浅色主题自适应，与品质徽章互不干扰）。 */
@@ -112,6 +166,9 @@ fun EquipmentStyledName(
     val ratingBadgeText = remember(resolvedRating) {
         resolvedRating?.let { "${it.grade}(${String.format(Locale.US, "%.1f%%", it.scorePercent)})" }
     }
+    val categoryBadge = remember(detail?.category, rawName, isZh) {
+        formatCompactEquipCategory(detail?.category, rawName, isZh)
+    }
     val ratingBadgeColor = when (resolvedRating?.tone) {
         StatHighlightTone.GOOD -> if (isDark) Color(0xFF66BB6A) else Color(0xFF2E7D32)
         StatHighlightTone.MID -> if (isDark) Color(0xFFFFB74D) else Color(0xFFE65100)
@@ -143,52 +200,75 @@ fun EquipmentStyledName(
     }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        if (parts.qualityLabel.isNotEmpty() || levelBadge != null || ratingBadgeText != null) {
-            FlowRow(
+        if (parts.qualityLabel.isNotEmpty() || levelBadge != null || ratingBadgeText != null || categoryBadge != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (parts.qualityLabel.isNotEmpty() && parts.quality != EquipmentQuality.UNKNOWN) {
-                    val qColor = parts.quality.color
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = qColor.copy(alpha = 0.16f),
-                        border = BorderStroke(0.75.dp, qColor.copy(alpha = 0.55f)),
-                    ) {
-                        Text(
-                            text = parts.qualityLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            fontWeight = FontWeight.Bold,
-                            color = qColor,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                        )
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    if (parts.qualityLabel.isNotEmpty() && parts.quality != EquipmentQuality.UNKNOWN) {
+                        val qColor = parts.quality.color
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = qColor.copy(alpha = 0.16f),
+                            border = BorderStroke(0.75.dp, qColor.copy(alpha = 0.55f)),
+                        ) {
+                            Text(
+                                text = parts.qualityLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = qColor,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                    if (levelBadge != null) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                        ) {
+                            Text(
+                                text = levelBadge,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                    if (ratingBadgeText != null) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = ratingBadgeColor.copy(alpha = 0.14f),
+                            border = BorderStroke(0.75.dp, ratingBadgeColor.copy(alpha = 0.45f)),
+                        ) {
+                            Text(
+                                text = ratingBadgeText,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = ratingBadgeColor,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
                     }
                 }
-                if (levelBadge != null) {
+                if (categoryBadge != null) {
                     Surface(
                         shape = RoundedCornerShape(4.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
                     ) {
                         Text(
-                            text = levelBadge,
+                            text = categoryBadge,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                        )
-                    }
-                }
-                if (ratingBadgeText != null) {
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = ratingBadgeColor.copy(alpha = 0.14f),
-                        border = BorderStroke(0.75.dp, ratingBadgeColor.copy(alpha = 0.45f)),
-                    ) {
-                        Text(
-                            text = ratingBadgeText,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            fontWeight = FontWeight.Bold,
-                            color = ratingBadgeColor,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                         )
                     }

@@ -789,8 +789,8 @@ private fun HvEndpointWithPingSection(
         pingState.lastResult?.let { res ->
             val (badgeColor, summaryText) = when {
                 !res.success -> PING_ERR_COLOR to "连接失败：${res.error ?: "HTTP ${res.statusCode}"}"
-                (res.latencyMs ?: 9999L) < 150L -> PING_OK_COLOR to "延迟 ${res.latencyMs} ms · HTTP ${res.statusCode}（流畅）"
-                (res.latencyMs ?: 9999L) <= 350L -> PING_WARN_COLOR to "延迟 ${res.latencyMs} ms · HTTP ${res.statusCode}（一般）"
+                (res.latencyMs ?: 9999L) <= 300L -> PING_OK_COLOR to "延迟 ${res.latencyMs} ms · HTTP ${res.statusCode}（流畅）"
+                (res.latencyMs ?: 9999L) <= 600L -> PING_WARN_COLOR to "延迟 ${res.latencyMs} ms · HTTP ${res.statusCode}（一般）"
                 else -> PING_ERR_COLOR to "延迟 ${res.latencyMs} ms · HTTP ${res.statusCode}（偏高）"
             }
             Surface(

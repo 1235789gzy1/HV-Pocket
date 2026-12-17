@@ -273,6 +273,7 @@ fun BazaarItemShopScreen(navController: NavController) {
                 } else {
                     adaptiveItems(filteredList, isLandscape = isLandscapeShop, key = { "${it.isStoreItem}_${it.itemId}_${it.name}" }) { item ->
                         val translated = HvDictionary.item(item.name, language)
+                        val desc = HvDictionary.itemDescription(item.name, language)
                         val marketRef = state.marketPrices[item.name]?.takeIf { it > 0.0 }
                         val belowMarketSell = !item.isStoreItem && marketRef != null && item.price < marketRef
                         val ownedQty = if (!item.isStoreItem) {
@@ -287,6 +288,13 @@ fun BazaarItemShopScreen(navController: NavController) {
                                 Column {
                                     if (translated != item.name) {
                                         Text(item.name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    if (desc != null) {
+                                        Text(
+                                            desc,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Text(
@@ -344,13 +352,13 @@ fun BazaarItemShopScreen(navController: NavController) {
             item = item,
             ownedQty = ownedQty,
             translatedName = HvDictionary.item(item.name, language),
+            description = HvDictionary.itemDescription(item.name, language),
             marketRef = state.marketPrices[item.name]?.takeIf { it > 0.0 },
             numberFmt = numberFmt,
             onDismiss = { selectedItem = null },
             onConfirm = { qty ->
                 selectedItem = null
-                val mode = if (item.isStoreItem) "buy" else "sell"
-                viewModel.submitTransaction(mode = mode, itemId = item.itemId, count = qty)
+                viewModel.submitTransaction(mode = item.actionMode, itemId = item.itemId, count = qty)
             },
         )
     }
@@ -361,6 +369,7 @@ private fun ShopTransactionDialog(
     item: ShopItemEntry,
     ownedQty: Long,
     translatedName: String,
+    description: String?,
     marketRef: Double?,
     numberFmt: NumberFormat,
     onDismiss: () -> Unit,
@@ -407,6 +416,13 @@ private fun ShopTransactionDialog(
         title = { com.hentaiverse.app.core.ui.components.HvItemLabel(item.name, translatedName, style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!description.isNullOrBlank()) {
+                    Text(
+                        description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Text(
                     "${stringResource(R.string.market_col_stock)}: ×${numberFmt.format(ownedQty)}",
                     style = MaterialTheme.typography.labelLarge,

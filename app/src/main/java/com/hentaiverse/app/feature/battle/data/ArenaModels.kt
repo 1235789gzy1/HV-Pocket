@@ -41,13 +41,32 @@ data class ParsedArenaPage(
     val challenges: List<ArenaChallenge> = emptyList(),
     val tokensOfBlood: String = "",
     val errorMessage: String? = null,
+    val needsCustomFont: Boolean = false,
 )
 
-/** 压榨界 (?s=Battle&ss=gr) 页面解析结果。 */
+/** 异世界塔楼 (?s=Battle&ss=gr) 实时进度与每日次数。 */
+data class TowerStatus(
+    val ranking: String = "",
+    val currentFloor: String = "",
+    val rounds: String = "",
+    val difficulty: String = "",
+    val monsterLevel: String = "",
+    val dailyAttempts: String = "",
+    val dailyClears: String = "",
+) {
+    val hasAny: Boolean
+        get() = ranking.isNotBlank() || currentFloor.isNotBlank() ||
+            difficulty.isNotBlank() || monsterLevel.isNotBlank() ||
+            dailyAttempts.isNotBlank() || dailyClears.isNotBlank()
+}
+
+/** 压榨界 / 异世界塔楼 (?s=Battle&ss=gr) 页面解析结果。 */
 data class GrindFestPage(
     val isLoggedIn: Boolean,
     val isInBattle: Boolean = false,
     val infoLines: List<String> = emptyList(),
+    val towerStatus: TowerStatus? = null,
+    val needsCustomFont: Boolean = false,
     val entryAction: BattleEntryAction? = null,
     val canStart: Boolean = false,
     val errorMessage: String? = null,

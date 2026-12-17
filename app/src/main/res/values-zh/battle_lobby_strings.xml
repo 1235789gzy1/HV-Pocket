@@ -45,6 +45,7 @@
     <string name="battle_tab_arena">竞技场</string>
     <string name="battle_tab_rob">浴血擂台</string>
     <string name="battle_tab_grindfest">压榨界</string>
+    <string name="battle_tab_tower">塔楼</string>
     <string name="battle_tab_itemworld">道具界</string>
     <string name="battle_warning_no_enter">查看列表不会开始战斗。</string>
     <string name="battle_arena_title">竞技场挑战</string>
@@ -58,6 +59,18 @@
     <string name="grindfest_max_rounds">最多 1,000 场战斗。</string>
     <string name="itemworld_desc">只有未装备的灵魂绑定装备才能进入道具界。消耗的世界之种数量取决于装备品质和已通关次数。</string>
     <string name="grindfest_credit_reward">完成全部压榨界战斗可获得 Credits 奖励。</string>
+    <string name="tower_desc">塔楼是异世界专属的爬塔挑战，难度会随层数不断攀升。</string>
+    <string name="tower_rounds">连续挑战更高楼层，层数越高怪物实力越强。</string>
+    <string name="tower_stamina_cost">进入塔楼消耗 1 点体力。</string>
+    <string name="tower_reward">攀登塔楼可获得经验、Credits 与赛季掉落奖励。</string>
+    <string name="tower_ranking_label">当前排名</string>
+    <string name="tower_unranked">未上榜</string>
+    <string name="tower_floor_label">当前楼层</string>
+    <string name="tower_floor_value">第 %1$s 层</string>
+    <string name="tower_floor_rounds_value">第 %1$s 层（%2$s 回合）</string>
+    <string name="tower_monster_level_label">难度与怪物等级</string>
+    <string name="tower_daily_attempts_label">今日挑战</string>
+    <string name="tower_daily_clears_label">今日通关</string>
     <string name="itemworld_soulbound_list_hint">前往官方大厅查看可用装备和世界之种数量。</string>
     <string name="battle_lobby_highest_clear">最高通过难度</string>
     <string name="battle_lobby_open">打开官方大厅</string>
@@ -69,6 +82,7 @@
     <plurals name="battle_lobby_blood_token_cost"><item quantity="other">%d 鲜血令牌</item></plurals>
     <string name="battle_enter_challenge">开始挑战</string>
     <string name="battle_enter_grindfest">进入压榨界</string>
+    <string name="battle_enter_tower">进入塔楼</string>
     <string name="battle_enter_itemworld">进入道具界</string>
     <string name="battle_entering">正在进入战斗…</string>
     <string name="battle_enter_confirm_title">确定开始 %1$s？</string>

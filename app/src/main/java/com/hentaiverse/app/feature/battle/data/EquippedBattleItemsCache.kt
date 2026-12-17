@@ -1,9 +1,17 @@
 package com.hentaiverse.app.feature.battle.data
 
+import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
 import com.hentaiverse.app.feature.character.data.BattleSlotEntry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -22,12 +30,19 @@ data class RuleSkillCatalogEntry(
 )
 
 /**
- * 内存级战斗携带物品与技能图标缓存：
+ * 内存级战斗携带物品与技能图标缓存（按主世界 / 异世界隔离）：
  * - 在进入战斗页或角色-物品页时自动刷新；
  * - 供全屏战斗规则编辑器提供带槽位的携带物品列表与带图标的技能选择列表，并用于检测槽位/物品变动提醒。
  */
 @Singleton
-class EquippedBattleItemsCache @Inject constructor() {
+class EquippedBattleItemsCache @Inject constructor(
+    private val preferencesRepository: AppPreferencesRepository,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val worldCarriedItems = ConcurrentHashMap<Boolean, List<CarriedBattleItem>>()
+
+    @Volatile
+    private var currentWorldIsekai: Boolean = false
 
     private val _carriedItems = MutableStateFlow<List<CarriedBattleItem>>(emptyList())
     val carriedItems: StateFlow<List<CarriedBattleItem>> = _carriedItems.asStateFlow()
@@ -35,7 +50,19 @@ class EquippedBattleItemsCache @Inject constructor() {
     private val _skillCatalog = MutableStateFlow<List<RuleSkillCatalogEntry>>(DEFAULT_SKILL_CATALOG)
     val skillCatalog: StateFlow<List<RuleSkillCatalogEntry>> = _skillCatalog.asStateFlow()
 
-    fun updateFromBattleItems(items: List<BattleItem>) {
+    init {
+        scope.launch {
+            preferencesRepository.prefs
+                .map { it.isekaiMode }
+                .distinctUntilChanged()
+                .collect { isekai ->
+                    currentWorldIsekai = isekai
+                    _carriedItems.value = worldCarriedItems[isekai].orEmpty()
+                }
+        }
+    }
+
+    fun updateFromBattleItems(items: List<BattleItem>, isIsekaiWorld: Boolean = currentWorldIsekai) {
         val list = items
             .filter { !it.isBattleGem && it.name.isNotBlank() }
             .map { item ->
@@ -46,11 +73,14 @@ class EquippedBattleItemsCache @Inject constructor() {
                 )
             }
         if (list.isNotEmpty()) {
-            _carriedItems.value = list
+            worldCarriedItems[isIsekaiWorld] = list
+            if (isIsekaiWorld == currentWorldIsekai) {
+                _carriedItems.value = list
+            }
         }
     }
 
-    fun updateFromInventorySlots(slots: List<BattleSlotEntry>) {
+    fun updateFromInventorySlots(slots: List<BattleSlotEntry>, targetIsekai: Boolean = currentWorldIsekai) {
         val list = slots
             .filter { it.isOccupied && it.itemName.isNotBlank() }
             .map { slot ->
@@ -67,7 +97,10 @@ class EquippedBattleItemsCache @Inject constructor() {
                     itemName = slot.itemName.trim(),
                 )
             }
-        _carriedItems.value = list
+        worldCarriedItems[targetIsekai] = list
+        if (targetIsekai == currentWorldIsekai) {
+            _carriedItems.value = list
+        }
     }
 
     fun updateSkillsFromBattle(quickSkills: List<QuickSkill>, spells: List<Spell>) {

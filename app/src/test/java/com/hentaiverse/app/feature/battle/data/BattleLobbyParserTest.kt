@@ -115,4 +115,147 @@ class BattleLobbyParserTest {
         assertEquals(1, iw.items.size)
         assertEquals("98765", iw.items.first().entryAction?.params?.get("select_equip"))
     }
+
+    @Test
+    fun `parses isekai tower status with nbsp and external stats container`() {
+        val html = """
+            <html><body>
+              <div id="navbar"></div>
+              <div id="tower_stats">
+                <p>Your&nbsp;Ranking:&nbsp;12th</p>
+                <p>Current&nbsp;Floor:&nbsp;25 (15&nbsp;Rounds)</p>
+                <p>Hell,&nbsp;Monster&nbsp;Level&nbsp;180</p>
+                <p>Daily&nbsp;Attempts:&nbsp;1 / 3</p>
+                <p>Daily&nbsp;Clears:&nbsp;0 / 1</p>
+              </div>
+              <div id="grindfest">
+                <form id="initform" method="post" action="https://hentaiverse.org/isekai/?s=Battle&amp;ss=tw">
+                  <input type="hidden" name="initid" value="1">
+                  <img src="/y/battle/starttower.png" onclick="document.getElementById('initform').submit()">
+                </form>
+              </div>
+            </body></html>
+        """.trimIndent()
+
+        val page = lobbyParser.parseGrindFest(html, "https://hentaiverse.org/isekai/?s=Battle&ss=tw")
+        assertTrue(page.isLoggedIn)
+        assertTrue(page.canStart)
+        val status = page.towerStatus
+        assertEquals("12th", status?.ranking)
+        assertEquals("25", status?.currentFloor)
+        assertEquals("15", status?.rounds)
+        assertEquals("Hell", status?.difficulty)
+        assertEquals("180", status?.monsterLevel)
+        assertEquals("1 / 3", status?.dailyAttempts)
+        assertEquals("0 / 1", status?.dailyClears)
+    }
+
+    @Test
+    fun `parses arena cooldown colspan rows and extracts submit form inside if block`() {
+        val html = """
+            <html><body>
+              <div id="navbar"></div>
+              <form id="initform" method="post" action="https://hentaiverse.org/?s=Battle&amp;ss=ar">
+                <input type="hidden" id="initid" name="initid" value="">
+                <input type="hidden" id="postoken" name="postoken" value="tok123">
+              </form>
+              <script>
+                function init_battle(id, cost) {
+                  if (cost > 0) { console.log(cost); }
+                  document.getElementById('initid').value = id;
+                  document.getElementById('initform').submit();
+                }
+              </script>
+              <table id="arena_list">
+                <tr>
+                  <th>Challenge</th><th>Highest Clear</th><th>Min Level</th><th>Rounds</th><th>EXP Mod</th><th>Entry Cost</th><th>Clear Bonus</th><th></th>
+                </tr>
+                <tr>
+                  <td>Killzone</td><td>Normal</td><td>Lv. 90</td><td>30</td><td>x1.0</td>
+                  <td colspan="2">Cooldown: 4H 26M</td>
+                  <td><img src="/y/arena/startchallenge_d.png"></td>
+                </tr>
+                <tr>
+                  <td>Endgame</td><td>-</td><td>Lv. 100</td><td>35</td><td>x1.0</td>
+                  <td colspan="3">Requires Lv. 100</td>
+                </tr>
+                <tr>
+                  <td>First Blood</td><td>Normal</td><td>Lv. 1</td><td>2</td><td>x1.0</td><td>-</td><td>100 C</td>
+                  <td><img src="/y/arena/startchallenge.png" onclick="init_battle(42, 0)"></td>
+                </tr>
+              </table>
+            </body></html>
+        """.trimIndent()
+
+        val page = arenaParser.parse(html)
+        assertTrue(page.isLoggedIn)
+        assertEquals(3, page.challenges.size)
+
+        val killzone = page.challenges[0]
+        assertEquals("Killzone", killzone.name)
+        assertEquals("Cooldown: 4H 26M", killzone.entryCost)
+        assertEquals("", killzone.clearBonus)
+        assertTrue(killzone.hasCooldown)
+        assertFalse(killzone.canEnter)
+
+        val endgame = page.challenges[1]
+        assertEquals("Endgame", endgame.name)
+        assertEquals("Requires Lv. 100", endgame.entryCost)
+        assertFalse(endgame.canEnter)
+
+        val firstBlood = page.challenges[2]
+        assertEquals("First Blood", firstBlood.name)
+        assertEquals("100 C", firstBlood.clearBonus)
+        assertTrue(firstBlood.canEnter)
+        assertEquals("42", firstBlood.entryAction?.params?.get("initid"))
+        assertEquals("tok123", firstBlood.entryAction?.params?.get("postoken"))
+    }
+
+    @Test
+    fun `treats single colspan notice row in rob or arena as empty list instead of fake challenge`() {
+        val html = """
+            <html><body>
+              <div id="navbar"></div>
+              <table id="arena_list">
+                <tr>
+                  <th>Challenge</th><th>Highest Clear</th><th>Min Level</th><th>Rounds</th><th>EXP Mod</th><th>Entry Cost</th><th>Clear Bonus</th><th></th>
+                </tr>
+                <tr>
+                  <td colspan="8">There are no challenges available at your level. Check back later!</td>
+                </tr>
+              </table>
+            </body></html>
+        """.trimIndent()
+
+        val page = lobbyParser.parseRingOfBlood(html)
+        assertTrue(page.isLoggedIn)
+        assertTrue(page.challenges.isEmpty())
+        assertTrue(page.errorMessage?.contains("当前等级暂无可挑战") == true)
+    }
+
+    @Test
+    fun `flags needsCustomFont when arena uses bitmap sprite font engine`() {
+        val html = """
+            <html><body>
+              <div id="navbar"></div>
+              <table id="arena_list">
+                <tr>
+                  <td><div class="f4b"><div></div></div></td>
+                  <td><div class="f2b"><div></div></div></td>
+                  <td><div class="f2b"><div></div></div></td>
+                  <td><div class="f2b"><div></div></div></td>
+                  <td><div class="f2b"><div></div></div></td>
+                  <td><div class="f2b"><div></div></div></td>
+                  <td><div class="f2b"><div></div></div></td>
+                  <td><img src="/y/arena/startchallenge.png" onclick="init_battle(1,0)"></td>
+                </tr>
+              </table>
+            </body></html>
+        """.trimIndent()
+
+        val page = arenaParser.parse(html)
+        assertTrue(page.isLoggedIn)
+        assertTrue(page.challenges.isEmpty())
+        assertTrue(page.needsCustomFont)
+    }
 }

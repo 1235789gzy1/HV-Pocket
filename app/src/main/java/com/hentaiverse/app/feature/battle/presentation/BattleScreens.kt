@@ -1,5 +1,6 @@
 package com.hentaiverse.app.feature.battle.presentation
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -13,6 +14,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
@@ -43,6 +50,7 @@ internal fun BattleSubTabRow(navController: NavController, selected: Battlefield
     val orderedKeys = com.hentaiverse.app.core.data.preferences.LocalUiLayoutConfig.current.normalizedBattleTabs()
     val orderedFields = orderedKeys.map { key ->
         when (key) {
+            com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BATTLE_TOWER -> Battlefield.TOWER
             com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BATTLE_ROB -> Battlefield.RING_OF_BLOOD
             com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BATTLE_GRINDFEST -> Battlefield.GRINDFEST
             com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BATTLE_ITEM_WORLD -> Battlefield.ITEM_WORLD
@@ -70,6 +78,7 @@ internal fun BattleSubTabRow(navController: NavController, selected: Battlefield
 @Composable
 internal fun OfficialBattleLobbyButton(battlefield: Battlefield) {
     val uriHandler = LocalUriHandler.current
+    val isIsekai = com.hentaiverse.app.core.data.preferences.LocalIsIsekai.current
     var confirmOpen by rememberSaveable { mutableStateOf(false) }
     var openFailed by rememberSaveable { mutableStateOf(false) }
     val title = stringResource(battlefield.labelRes)
@@ -89,7 +98,7 @@ internal fun OfficialBattleLobbyButton(battlefield: Battlefield) {
                 TextButton(onClick = {
                     confirmOpen = false
                     try {
-                        uriHandler.openUri(battlefield.lobbyUrl)
+                        uriHandler.openUri(battlefield.lobbyUrl(isIsekai))
                     } catch (_: IllegalArgumentException) {
                         openFailed = true
                     }
@@ -290,11 +299,23 @@ fun BattleGrindFestScreen(
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(stringResource(R.string.grindfest_desc), style = MaterialTheme.typography.bodyMedium)
-                Card(Modifier.fillMaxWidth()) {
+                Card(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(stringResource(R.string.grindfest_max_rounds), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(stringResource(R.string.grindfest_stamina_cost), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(stringResource(R.string.grindfest_credit_reward), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            stringResource(R.string.grindfest_max_rounds),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            stringResource(R.string.grindfest_stamina_cost),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            stringResource(R.string.grindfest_credit_reward),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
                 val action = grPage?.entryAction
@@ -316,6 +337,432 @@ fun BattleGrindFestScreen(
                 }
                 OfficialBattleLobbyButton(Battlefield.GRINDFEST)
             }
+        }
+    }
+}
+
+// ─── The Tower (ss=tw, Isekai-only) ──────────────────────────────────────────
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BattleTowerScreen(
+    navController: NavController,
+    viewModel: BattleLobbyViewModel = hiltViewModel(),
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val preBattleCheck by viewModel.preBattleCheck.collectAsStateWithLifecycle()
+    val twPage = uiState.towerPage
+    var confirmAction by remember { mutableStateOf<BattleEntryAction?>(null) }
+
+    val screenTitle = stringResource(Battlefield.TOWER.labelRes)
+    val staminaCostText = stringResource(R.string.tower_stamina_cost)
+
+    LaunchedEffect(Unit) { viewModel.loadTower() }
+
+    confirmAction?.let { action ->
+        PreBattleConfirmDialog(
+            title = screenTitle,
+            details = staminaCostText,
+            isEntering = uiState.isEntering,
+            checkState = preBattleCheck,
+            onRequestLoad = { force -> viewModel.loadPreBattleCheck(force) },
+            onQuickRepair = { viewModel.quickRepairEquipped() },
+            onNavigateToRepair = {
+                confirmAction = null
+                navController.navigate(Screen.BazaarArmory.route)
+            },
+            onNavigateToInventory = {
+                confirmAction = null
+                navController.navigate(Screen.CharacterInventory.route)
+            },
+            onDismiss = { confirmAction = null },
+            onConfirm = {
+                confirmAction = null
+                viewModel.enterBattle(action) { viewModel.loadTower() }
+            },
+        )
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                expandedHeight = 44.dp,
+                title = { Text(stringResource(R.string.nav_battle)) },
+                actions = {
+                    IconButton(
+                        onClick = { viewModel.loadTower() },
+                        enabled = !uiState.isLoading && !uiState.isEntering,
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.common_refresh))
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+            )
+        },
+    ) { ip ->
+        Column(Modifier.fillMaxSize().padding(ip)) {
+            BattleSubTabRow(navController, Battlefield.TOWER)
+            Box(Modifier.fillMaxSize()) {
+                TowerSilhouetteBackground(modifier = Modifier.fillMaxSize())
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    LobbyErrorBanner(uiState.errorMessage, uiState.fallbackMessage)
+                    Text(
+                        screenTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        stringResource(R.string.tower_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (twPage?.towerStatus?.hasAny == true) {
+                        TowerStatusCard(status = twPage.towerStatus)
+                    } else if (twPage?.needsCustomFont == true) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "未开启 HV 自定义字体，无法读取塔楼排名与层数",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                                Text(
+                                    text = "异世界与主世界的游戏设置相互独立。点击下方按钮将自动为您开启当前世界的「Use Custom Font」（不改动其他设置）并刷新。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                                Button(
+                                    onClick = { viewModel.enableCustomFontAndReloadTower() },
+                                    enabled = !uiState.isEnablingCustomFont,
+                                ) {
+                                    if (uiState.isEnablingCustomFont) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("正在开启并刷新…")
+                                    } else {
+                                        Text("一键开启自定义字体并刷新")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.86f),
+                        ),
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                stringResource(R.string.tower_rounds),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                staminaCostText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                stringResource(R.string.tower_reward),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    val action = twPage?.entryAction
+                    Button(
+                        onClick = { if (action != null) confirmAction = action },
+                        enabled = twPage?.canStart == true && action != null && !uiState.isEntering && !uiState.isLoading,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (uiState.isEntering || uiState.isLoading) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                        } else {
+                            Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (uiState.isEntering) stringResource(R.string.battle_entering)
+                            else stringResource(R.string.battle_enter_tower),
+                        )
+                    }
+                    OfficialBattleLobbyButton(Battlefield.TOWER)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 异世界塔楼实时状态卡：展示官网同款的排名、当前楼层与回合数、难度与怪物等级、今日挑战/通关次数。
+ */
+@Composable
+private fun TowerStatusCard(status: com.hentaiverse.app.feature.battle.data.TowerStatus) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+        ),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (status.currentFloor.isNotBlank() || status.ranking.isNotBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (status.currentFloor.isNotBlank()) {
+                        Column {
+                            Text(
+                                text = stringResource(R.string.tower_floor_label),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                            )
+                            Text(
+                                text = if (status.rounds.isNotBlank()) {
+                                    stringResource(R.string.tower_floor_rounds_value, status.currentFloor, status.rounds)
+                                } else {
+                                    stringResource(R.string.tower_floor_value, status.currentFloor)
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                    if (status.ranking.isNotBlank()) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = stringResource(R.string.tower_ranking_label),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                            )
+                            val rankText = if (status.ranking.equals("Unranked", ignoreCase = true)) {
+                                stringResource(R.string.tower_unranked)
+                            } else {
+                                status.ranking
+                            }
+                            Text(
+                                text = rankText,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.tertiary,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (status.difficulty.isNotBlank() || status.monsterLevel.isNotBlank()) {
+                val diffLabel = status.difficulty.takeIf { it.isNotBlank() }?.let { battleLobbyTerm(it) }.orEmpty()
+                val lvLabel = status.monsterLevel.takeIf { it.isNotBlank() }?.let { "Lv.$it" }.orEmpty()
+                val combined = listOf(diffLabel, lvLabel).filter { it.isNotBlank() }.joinToString(" · ")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.tower_monster_level_label),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                    )
+                    Text(
+                        text = combined,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
+
+            if (status.dailyAttempts.isNotBlank() || status.dailyClears.isNotBlank()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.16f))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    if (status.dailyAttempts.isNotBlank()) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.tower_daily_attempts_label),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                            )
+                            Text(
+                                text = status.dailyAttempts,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                    if (status.dailyClears.isNotBlank()) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.tower_daily_clears_label),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                            )
+                            Text(
+                                text = status.dailyClears,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 异世界塔楼背景虚影：低透明度哥特尖塔剪影 + 微弱星辉光晕 + 拱窗微光，
+ * 贴合异世界星空主题且不干扰前景文案可读性。
+ */
+@Composable
+private fun TowerSilhouetteBackground(modifier: Modifier = Modifier) {
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w * 0.72f
+        val towerW = minOf(w * 0.42f, h * 0.36f).coerceAtLeast(110f)
+        val baseY = h
+        val spireTipY = (h * 0.10f).coerceAtLeast(24f)
+
+        // 背景星辉光晕
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    primary.copy(alpha = 0.14f),
+                    secondary.copy(alpha = 0.06f),
+                    Color.Transparent,
+                ),
+                center = Offset(cx, spireTipY + (baseY - spireTipY) * 0.32f),
+                radius = towerW * 1.45f,
+            ),
+            radius = towerW * 1.45f,
+            center = Offset(cx, spireTipY + (baseY - spireTipY) * 0.32f),
+        )
+
+        val towerBrush = Brush.verticalGradient(
+            colors = listOf(
+                primary.copy(alpha = 0.16f),
+                secondary.copy(alpha = 0.11f),
+                primary.copy(alpha = 0.05f),
+            ),
+            startY = spireTipY,
+            endY = baseY,
+        )
+
+        // 主塔尖顶
+        val spirePath = Path().apply {
+            moveTo(cx, spireTipY)
+            lineTo(cx - towerW * 0.17f, spireTipY + (baseY - spireTipY) * 0.24f)
+            lineTo(cx + towerW * 0.17f, spireTipY + (baseY - spireTipY) * 0.24f)
+            close()
+        }
+        drawPath(spirePath, brush = towerBrush)
+
+        // 上层塔身
+        val upperTop = spireTipY + (baseY - spireTipY) * 0.23f
+        val midTop = spireTipY + (baseY - spireTipY) * 0.46f
+        val lowerTop = spireTipY + (baseY - spireTipY) * 0.68f
+
+        drawRect(
+            brush = towerBrush,
+            topLeft = Offset(cx - towerW * 0.21f, upperTop),
+            size = Size(towerW * 0.42f, midTop - upperTop),
+        )
+
+        // 中层塔身 + 两侧小尖塔
+        drawRect(
+            brush = towerBrush,
+            topLeft = Offset(cx - towerW * 0.32f, midTop),
+            size = Size(towerW * 0.64f, lowerTop - midTop),
+        )
+        listOf(-1f, 1f).forEach { dir ->
+            val turretX = cx + dir * towerW * 0.36f
+            val turretTip = midTop - (baseY - spireTipY) * 0.10f
+            val turretPath = Path().apply {
+                moveTo(turretX, turretTip)
+                lineTo(turretX - towerW * 0.08f, midTop + 4f)
+                lineTo(turretX + towerW * 0.08f, midTop + 4f)
+                close()
+            }
+            drawPath(turretPath, brush = towerBrush)
+            drawRect(
+                brush = towerBrush,
+                topLeft = Offset(turretX - towerW * 0.07f, midTop),
+                size = Size(towerW * 0.14f, baseY - midTop),
+            )
+        }
+
+        // 底层基座
+        drawRect(
+            brush = towerBrush,
+            topLeft = Offset(cx - towerW * 0.46f, lowerTop),
+            size = Size(towerW * 0.92f, baseY - lowerTop),
+        )
+
+        // 拱形微光窗
+        val windowColor = primary.copy(alpha = 0.22f)
+        val winW = towerW * 0.07f
+        val winH = (baseY - spireTipY) * 0.055f
+        listOf(
+            Offset(cx - winW / 2f, upperTop + (midTop - upperTop) * 0.32f),
+            Offset(cx - towerW * 0.16f - winW / 2f, midTop + (lowerTop - midTop) * 0.28f),
+            Offset(cx + towerW * 0.16f - winW / 2f, midTop + (lowerTop - midTop) * 0.28f),
+            Offset(cx - winW / 2f, midTop + (lowerTop - midTop) * 0.52f),
+            Offset(cx - towerW * 0.22f - winW / 2f, lowerTop + (baseY - lowerTop) * 0.25f),
+            Offset(cx + towerW * 0.22f - winW / 2f, lowerTop + (baseY - lowerTop) * 0.25f),
+        ).forEach { pos ->
+            drawRoundRect(
+                color = windowColor,
+                topLeft = pos,
+                size = Size(winW, winH),
+                cornerRadius = CornerRadius(winW / 2f, winW / 2f),
+            )
+        }
+
+        // 塔尖周边微弱星点
+        listOf(
+            Triple(cx - towerW * 0.55f, spireTipY + 18f, 2.2f),
+            Triple(cx + towerW * 0.45f, spireTipY + 34f, 1.8f),
+            Triple(cx - towerW * 0.30f, spireTipY + 6f, 1.5f),
+            Triple(cx + towerW * 0.28f, spireTipY + 14f, 2.0f),
+            Triple(cx - towerW * 0.68f, midTop - 24f, 1.6f),
+        ).forEach { (sx, sy, r) ->
+            drawCircle(
+                color = tertiary.copy(alpha = 0.26f),
+                radius = r * density,
+                center = Offset(sx, sy),
+            )
         }
     }
 }

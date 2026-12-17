@@ -314,8 +314,8 @@ private fun PlayerStatusBar(
                             )
                             val latencyColor = when {
                                 lastLatencyMs == null -> MaterialTheme.colorScheme.onSurfaceVariant
-                                lastLatencyMs < 150L -> HP_COLOR
-                                lastLatencyMs <= 350L -> OC_COLOR
+                                lastLatencyMs <= 300L -> HP_COLOR
+                                lastLatencyMs <= 600L -> OC_COLOR
                                 else -> SP_COLOR
                             }
                             Text(
@@ -750,7 +750,7 @@ private fun VitalRow(
         }
         if (showLabels) {
             Text(
-                text = value,
+                text = value.ifBlank { "${percent.coerceIn(0, 100)}%" },
                 style = MaterialTheme.typography.labelSmall,
                 color = color,
                 modifier = Modifier.width(58.dp),
@@ -820,7 +820,9 @@ fun BattleScreen(
     }
 
     // 本场战斗实际所在的世界（可能与全局设置不同：异世界爬塔时通过通知进入主世界遭遇战）。
-    val battleIsIsekai = uiState.page?.isIsekaiWorld == true
+    // 首帧尚未拉到战斗页时暂沿用当前全局世界，避免异世界进战瞬间闪切配色。
+    val globalIsIsekai = com.hentaiverse.app.core.data.preferences.LocalIsIsekai.current
+    val battleIsIsekai = uiState.page?.isIsekaiWorld ?: globalIsIsekai
 
     IsekaiStarryThemeOverride(enabled = battleIsIsekai) {
     Box(Modifier.fillMaxSize()) {
@@ -939,7 +941,7 @@ fun BattleScreen(
                         name = spell.name,
                         fallback = spell.isFriendly,
                     )
-                    selectedSkill = QuickSkill(
+                    val chosen = QuickSkill(
                         skillId = spell.skillId,
                         name = spell.name,
                         iconUrl = spell.iconUrl,
@@ -947,6 +949,14 @@ fun BattleScreen(
                         isAvailable = spell.isAvailable,
                         actionMode = spell.actionMode,
                     )
+                    if (isSelf) {
+                        // 对自身生效的增益/治疗/逃跑技能，从技能列表点选后直接施放（逃跑仍走二次确认弹窗），
+                        // 避免未放入快捷栏的技能选中后无处二次点击而放不出来。
+                        viewModel.castSkill(chosen, null)
+                        selectedSkill = null
+                    } else {
+                        selectedSkill = chosen
+                    }
                     selectedAction = null
                     showSkillPanel = false
                 },
@@ -1218,19 +1228,6 @@ fun BattleScreen(
                 onRefresh = viewModel::refreshAfterRiddle,
             )
         }
-
-        // 世界标识：竖屏/相机旋转模式放右下角；原生横屏由怪物列表右上角展示，避免遮挡底部操作或技能键。
-        val isNativeLandscapeOverlay = LocalIsLandscape.current &&
-            kotlin.math.abs(com.hentaiverse.app.core.ui.rotation.LocalUiRotationTarget.current) != 90
-        if (!isNativeLandscapeOverlay) {
-            BattleWorldBadge(
-                isIsekai = battleIsIsekai,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .navigationBarsPadding()
-                    .padding(end = 10.dp, bottom = 6.dp),
-            )
-        }
     }
     }
 }
@@ -1402,22 +1399,30 @@ private fun BattleLayout(
                                         layoutStyle = BattleLogLayoutStyle.BOTTOM_DRAWER,
                                         modifier = Modifier.fillMaxSize(),
                                     ) { bottomOverlayPadding ->
-                                        BattleEnemyListHost(
-                                            page = page,
-                                            buffDisplay = buffDisplay,
-                                            aiming = aiming,
-                                            selectedTargetIndex = selectedTargetIndex,
-                                            hitPopups = hitPopups,
-                                            showHitEffects = prefs.battleShowHitEffects,
-                                            isActionBusy = isRefreshing,
-                                            pauseHoldSignal = pauseHoldSignal,
-                                            showFriendlySelfAction = selectedSkill?.isFriendly == true,
-                                            onCastFriendlySelf = onCastFriendlySelf,
-                                            onEnemyClick = onEnemyClick,
-                                            onEffectClick = onEffectClick,
-                                            layoutStyle = EnemyListLayoutStyle.COMPACT_CARDS,
-                                            modifier = Modifier.fillMaxSize().padding(bottom = bottomOverlayPadding),
-                                        )
+                                        Box(Modifier.fillMaxSize().padding(bottom = bottomOverlayPadding)) {
+                                            BattleEnemyListHost(
+                                                page = page,
+                                                buffDisplay = buffDisplay,
+                                                aiming = aiming,
+                                                selectedTargetIndex = selectedTargetIndex,
+                                                hitPopups = hitPopups,
+                                                showHitEffects = prefs.battleShowHitEffects,
+                                                isActionBusy = isRefreshing,
+                                                pauseHoldSignal = pauseHoldSignal,
+                                                showFriendlySelfAction = selectedSkill?.isFriendly == true,
+                                                onCastFriendlySelf = onCastFriendlySelf,
+                                                onEnemyClick = onEnemyClick,
+                                                onEffectClick = onEffectClick,
+                                                layoutStyle = EnemyListLayoutStyle.COMPACT_CARDS,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                            BattleWorldBadge(
+                                                isIsekai = page.isIsekaiWorld,
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .padding(end = 8.dp, bottom = 4.dp),
+                                            )
+                                        }
                                     }
                                 } else {
                                     BattleEnemyListHost(
@@ -1436,13 +1441,13 @@ private fun BattleLayout(
                                         layoutStyle = EnemyListLayoutStyle.COMPACT_CARDS,
                                         modifier = Modifier.fillMaxSize(),
                                     )
+                                    BattleWorldBadge(
+                                        isIsekai = page.isIsekaiWorld,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(end = 8.dp, bottom = 4.dp),
+                                    )
                                 }
-                                BattleWorldBadge(
-                                    isIsekai = page.isIsekaiWorld,
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(top = 4.dp, end = 8.dp),
-                                )
                             }
                         }
                     }
@@ -1511,6 +1516,33 @@ private fun BattleLayout(
                             layoutStyle = BattleLogLayoutStyle.BOTTOM_DRAWER,
                             modifier = slotModifier,
                         ) { bottomOverlayPadding ->
+                            Box(Modifier.fillMaxSize().padding(bottom = bottomOverlayPadding)) {
+                                BattleEnemyListHost(
+                                    page = page,
+                                    buffDisplay = buffDisplay,
+                                    aiming = aiming,
+                                    selectedTargetIndex = selectedTargetIndex,
+                                    hitPopups = hitPopups,
+                                    showHitEffects = prefs.battleShowHitEffects,
+                                    isActionBusy = isRefreshing,
+                                    pauseHoldSignal = pauseHoldSignal,
+                                    showFriendlySelfAction = selectedSkill?.isFriendly == true,
+                                    onCastFriendlySelf = onCastFriendlySelf,
+                                    onEnemyClick = onEnemyClick,
+                                    onEffectClick = onEffectClick,
+                                    layoutStyle = EnemyListLayoutStyle.COMPACT_CARDS,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                BattleWorldBadge(
+                                    isIsekai = page.isIsekaiWorld,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(end = 8.dp, bottom = 4.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        Box(modifier = slotModifier) {
                             BattleEnemyListHost(
                                 page = page,
                                 buffDisplay = buffDisplay,
@@ -1525,26 +1557,15 @@ private fun BattleLayout(
                                 onEnemyClick = onEnemyClick,
                                 onEffectClick = onEffectClick,
                                 layoutStyle = EnemyListLayoutStyle.COMPACT_CARDS,
-                                modifier = Modifier.fillMaxSize().padding(bottom = bottomOverlayPadding),
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            BattleWorldBadge(
+                                isIsekai = page.isIsekaiWorld,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 8.dp, bottom = 4.dp),
                             )
                         }
-                    } else {
-                        BattleEnemyListHost(
-                            page = page,
-                            buffDisplay = buffDisplay,
-                            aiming = aiming,
-                            selectedTargetIndex = selectedTargetIndex,
-                            hitPopups = hitPopups,
-                            showHitEffects = prefs.battleShowHitEffects,
-                            isActionBusy = isRefreshing,
-                            pauseHoldSignal = pauseHoldSignal,
-                            showFriendlySelfAction = selectedSkill?.isFriendly == true,
-                            onCastFriendlySelf = onCastFriendlySelf,
-                            onEnemyClick = onEnemyClick,
-                            onEffectClick = onEffectClick,
-                            layoutStyle = EnemyListLayoutStyle.COMPACT_CARDS,
-                            modifier = slotModifier,
-                        )
                     }
                 }
 
@@ -1964,8 +1985,8 @@ private fun LandscapePlayerStatusPanel(
                         )
                         val lsLatencyColor = when {
                             lastLatencyMs == null -> MaterialTheme.colorScheme.onSurfaceVariant
-                            lastLatencyMs < 150L -> HP_COLOR
-                            lastLatencyMs <= 350L -> OC_COLOR
+                            lastLatencyMs <= 300L -> HP_COLOR
+                            lastLatencyMs <= 600L -> OC_COLOR
                             else -> SP_COLOR
                         }
                         Text(
@@ -2137,7 +2158,7 @@ private fun LandscapeVitalBar(
                 color = color,
             )
             Text(
-                text = value,
+                text = value.ifBlank { "${percent.coerceIn(0, 100)}%" },
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                 fontWeight = FontWeight.SemiBold,
                 color = color,

@@ -48,6 +48,7 @@ data class UiLayoutConfig(
     fun normalizedBazaarTabs(): List<String> = normalizeOrder(bazaarTabOrder, DEFAULT_BAZAAR_TABS)
         .filterNot { isIsekaiLayout && it in ISEKAI_UNAVAILABLE_BAZAAR_TABS }
     fun normalizedBattleTabs(): List<String> = normalizeOrder(battleTabOrder, DEFAULT_BATTLE_TABS)
+        .filterNot { !isIsekaiLayout && it in PERSISTENT_UNAVAILABLE_BATTLE_TABS }
     fun normalizedArmoryTabs(): List<String> = normalizeOrder(armoryTabOrder, DEFAULT_ARMORY_TABS)
     fun normalizedMarketTabs(): List<String> = normalizeOrder(marketTabOrder, DEFAULT_MARKET_TABS)
     fun normalizedMailTabs(): List<String> = normalizeOrder(mailTabOrder, DEFAULT_MAIL_TABS)
@@ -113,13 +114,17 @@ data class UiLayoutConfig(
 
         // 二级菜单：战斗
         const val BATTLE_ARENA = "arena"
+        const val BATTLE_TOWER = "tower"
         const val BATTLE_ROB = "rob"
         const val BATTLE_GRINDFEST = "grindfest"
         const val BATTLE_ITEM_WORLD = "item_world"
 
         val DEFAULT_BATTLE_TABS = listOf(
-            BATTLE_ARENA, BATTLE_ROB, BATTLE_GRINDFEST, BATTLE_ITEM_WORLD,
+            BATTLE_ARENA, BATTLE_TOWER, BATTLE_ROB, BATTLE_GRINDFEST, BATTLE_ITEM_WORLD,
         )
+
+        /** 仅异世界拥有的战斗模式，主世界自动隐藏。 */
+        val PERSISTENT_UNAVAILABLE_BATTLE_TABS = setOf(BATTLE_TOWER)
 
         // 三级菜单：军械库
         val DEFAULT_ARMORY_TABS = listOf(

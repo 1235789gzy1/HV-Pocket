@@ -1012,24 +1012,64 @@ private fun translateMarketOrderMessage(message: String, language: String): Stri
     }
 }
 
-private val MARKET_INFO_BATCH_REGEX = Regex(
-    """This item is traded in batches of (\d+)\.(?:\s*You have ([\d,]+) available\.)?""",
+private val MARKET_INFO_AVAIL_SELL_REGEX = Regex(
+    """You have ([\d,]+) available to sell\.?""",
+    RegexOption.IGNORE_CASE,
+)
+private val MARKET_INFO_AVAIL_REGEX = Regex(
+    """You have ([\d,]+) available\.?""",
+    RegexOption.IGNORE_CASE,
+)
+private val MARKET_INFO_NONE_AVAIL_REGEX = Regex(
+    """You have none available(?: to sell)?\.?""",
+    RegexOption.IGNORE_CASE,
+)
+private val MARKET_INFO_BATCH_PER_BATCH_REGEX = Regex(
+    """This item is traded in batches of ([\d,]+)\s*;\s*all prices are per batch\.?""",
+    RegexOption.IGNORE_CASE,
+)
+private val MARKET_INFO_BATCH_ONLY_REGEX = Regex(
+    """This item is traded in batches of ([\d,]+)\.?""",
+    RegexOption.IGNORE_CASE,
+)
+private val MARKET_INFO_INDIVIDUAL_REGEX = Regex(
+    """This item is traded individually\.?""",
+    RegexOption.IGNORE_CASE,
+)
+private val MARKET_INFO_MIN_PRICE_REGEX = Regex(
+    """Min(?:imum)? price is ([\d,]+)\s*C(?:redits?)? for market orders\.?""",
+    RegexOption.IGNORE_CASE,
+)
+private val MARKET_INFO_MAX_PRICE_REGEX = Regex(
+    """Max(?:imum)? price is ([\d,]+)\s*C(?:redits?)? for market orders\.?""",
+    RegexOption.IGNORE_CASE,
+)
+private val MARKET_INFO_ALWAYS_BUY_REGEX = Regex(
+    """Can always be bought(?: from (?:the )?item\s*shop)? for ([\d,]+)\s*C(?:redits?)?\.?""",
+    RegexOption.IGNORE_CASE,
+)
+private val MARKET_INFO_ALWAYS_SELL_REGEX = Regex(
+    """Can always be sold(?: to (?:the )?item\s*shop)? for ([\d,]+)\s*C(?:redits?)?\.?""",
     RegexOption.IGNORE_CASE,
 )
 
-private fun translateMarketItemInfoText(infoText: String, language: String): String {
+internal fun translateMarketItemInfoText(infoText: String, language: String): String {
     if (!language.startsWith("zh", ignoreCase = true)) return infoText
-    val trimmed = infoText.trim()
-    MARKET_INFO_BATCH_REGEX.find(trimmed)?.let { m ->
-        val batch = m.groupValues[1]
-        val avail = m.groupValues[2]
-        return if (avail.isNotBlank()) {
-            "该物品以每组 $batch 个进行交易，当前可用 $avail 个。"
-        } else {
-            "该物品以每组 $batch 个进行交易。"
-        }
+    var result = infoText.trim()
+    result = MARKET_INFO_AVAIL_SELL_REGEX.replace(result) { "当前可出售 ${it.groupValues[1]} 个。" }
+    result = MARKET_INFO_AVAIL_REGEX.replace(result) { "当前可用 ${it.groupValues[1]} 个。" }
+    result = MARKET_INFO_NONE_AVAIL_REGEX.replace(result, "当前无可用库存。")
+    result = MARKET_INFO_BATCH_PER_BATCH_REGEX.replace(result) {
+        "该物品以每组 ${it.groupValues[1]} 个交易，所有价格均为每组单价。"
     }
-    return HvDictionary.translateEmbeddedItems(trimmed, language)
+    result = MARKET_INFO_BATCH_ONLY_REGEX.replace(result) { "该物品以每组 ${it.groupValues[1]} 个交易。" }
+    result = MARKET_INFO_INDIVIDUAL_REGEX.replace(result, "该物品按单个交易。")
+    result = MARKET_INFO_MIN_PRICE_REGEX.replace(result) { "市场挂单最低价为 ${it.groupValues[1]} C。" }
+    result = MARKET_INFO_MAX_PRICE_REGEX.replace(result) { "市场挂单最高价为 ${it.groupValues[1]} C。" }
+    result = MARKET_INFO_ALWAYS_BUY_REGEX.replace(result) { "随时可以 ${it.groupValues[1]} C 直接购买。" }
+    result = MARKET_INFO_ALWAYS_SELL_REGEX.replace(result) { "随时可以 ${it.groupValues[1]} C 直接出售。" }
+    result = result.replace(Regex("""。\s+"""), "。")
+    return HvDictionary.translateEmbeddedItems(result, language)
 }
 
 private fun translateMarketServerMessage(message: String, language: String): String {

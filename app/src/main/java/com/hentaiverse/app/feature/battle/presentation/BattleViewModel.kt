@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -358,9 +359,11 @@ class BattleViewModel @Inject constructor(
 
         val target = page.enemies.firstOrNull { it.targetIndex == selectedTargetIndex }
             ?: page.enemies.firstOrNull()
+        val battleMainHand = equippedGearCache.mainHandForWorld(page.isIsekaiWorld)
+        val battleOffHand = equippedGearCache.offHandForWorld(page.isIsekaiWorld)
         val context = BattleRuleContext(
-            equippedWeapon = equippedGearCache.mainHand.value,
-            equippedOffHand = equippedGearCache.offHand.value,
+            equippedWeapon = battleMainHand,
+            equippedOffHand = battleOffHand,
             playerVitals = page.vitals,
             playerEffects = page.playerEffects,
             sparkTriggered = page.sparkTriggered,
@@ -375,7 +378,7 @@ class BattleViewModel @Inject constructor(
         val decisions = BattleRuleEngine.evaluateAll(battleRules.value, context)
         if (decisions.isEmpty()) {
             if (fallbackBasicAttack && target != null) {
-                if (!equippedGearCache.mainHand.value.isKnown &&
+                if (!battleMainHand.isKnown &&
                     battleRules.value.any { it.enabled && BattleRuleEngine.usesWeaponCondition(it) } &&
                     !warnedUnknownWeapon
                 ) {
@@ -475,15 +478,58 @@ class BattleViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(ruleToast = "常用卷轴 Buff 已齐或未携带对应卷轴")
     }
 
-    private val ledger = BattleLogLedger()
+    private var ledger = BattleLogLedger()
     private val actionTimestamps = mutableListOf<Long>()
     private var battleSeen = false
     private var startedAtMillis: Long? = null
     private var lastBattleUrl = BATTLE_URL
 
-    /** 本场战斗实际所在的世界：已锁定则用锁定值，否则跟随全局世界设置。 */
-    private fun currentBattleWorld(): Boolean =
-        battleWorldSession.resolve(appPrefs.value.isekaiMode)
+    init {
+        var observedEpoch = battleWorldSession.sessionEpoch.value
+        viewModelScope.launch {
+            battleWorldSession.sessionEpoch.collect { epoch ->
+                if (epoch != observedEpoch) {
+                    observedEpoch = epoch
+                    if (!isDebugTestMode) {
+                        resetForBattleWorldSwitch()
+                    }
+                }
+            }
+        }
+    }
+
+    /** 异世界战斗中途通过通知切入主世界遭遇战时，清空旧场次缓存并立即拉取新世界战斗页。 */
+    private fun resetForBattleWorldSwitch() {
+        sequenceJob?.cancel()
+        sequenceJob = null
+        hitPopupClearJob?.cancel()
+        hitPopupClearJob = null
+        ledger = BattleLogLedger()
+        actionTimestamps.clear()
+        battleSeen = false
+        startedAtMillis = null
+        lastBattleUrl = BATTLE_URL
+        lastKnownItems = emptyMap()
+        vitalsBaseline = null
+        wasSparkTriggered = false
+        warnedUnknownWeapon = false
+        lastHitTurnSignature = ""
+        actionTurnCounter = 0
+        totalActionCounter = 0
+        skillLastUsedTurn.clear()
+        itemLastUsedAction.clear()
+        trackedItemsUsed.clear()
+        _uiState.value = BattleUiState(isLoading = true)
+        viewModelScope.launch { doFetchBattle() }
+    }
+
+    /**
+     * 本场战斗实际所在的世界：已锁定则用锁定值，否则从 DataStore 读取真实的 isekaiMode。
+     * 绝不能读 `appPrefs.value.isekaiMode`：刚进入 BattleScreen 时 StateFlow 仍处于
+     * `AppPreferences()` 初始值（isekaiMode=false），会导致异世界战斗首帧误拉主世界首页并反复踢回主界面。
+     */
+    private suspend fun currentBattleWorld(): Boolean =
+        battleWorldSession.isekai ?: appPreferencesRepository.prefs.first().isekaiMode
 
     /**
      * 战斗中物品栏是固定的。冷却/暂不可用的槽位可能直接从页面消失，

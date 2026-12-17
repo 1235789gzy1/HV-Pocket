@@ -461,7 +461,12 @@ object EquipmentStatScaler {
     /**
      * Format tier label for Soulbound items in `MAX_POTENCY` mode (e.g. `Tier 10+15 / 15+10 / 25`).
      */
-    fun formatLevelOrTier(detail: EquipmentDetail, mode: EquipStatDisplayMode): String {
+    fun formatLevelOrTier(
+        detail: EquipmentDetail,
+        mode: EquipStatDisplayMode,
+        language: String = "en",
+    ): String {
+        val isZh = language.startsWith("zh", ignoreCase = true)
         if (mode == EquipStatDisplayMode.MAX_POTENCY) {
             val tier = parseTierInfo(detail)
             if (tier.isSoulbound && tier.tierMax > 0 && (tier.tierMax > tier.tierUp || tier.tierMax > tier.tierIw)) {
@@ -470,10 +475,16 @@ object EquipmentStatScaler {
                 return "Tier $upStr / $iwStr / ${tier.tierMax}"
             }
         }
-        if (mode == EquipStatDisplayMode.LEVEL_500 && canScaleToLevel500(detail)) {
-            return "${detail.levelOrTier} → Lv.500"
+        val base = if (isZh && detail.levelOrTier.contains("unassigned", ignoreCase = true)) {
+            detail.levelOrTier.replace(Regex("""Level\s+Unassigned""", RegexOption.IGNORE_CASE), "等级未确定")
+                .replace(Regex("""Unassigned""", RegexOption.IGNORE_CASE), "未确定")
+        } else {
+            detail.levelOrTier
         }
-        return detail.levelOrTier
+        if (mode == EquipStatDisplayMode.LEVEL_500 && canScaleToLevel500(detail)) {
+            return "$base → Lv.500"
+        }
+        return base
     }
 
     fun level500Factor(level: Int, isDamage: Boolean): Double =

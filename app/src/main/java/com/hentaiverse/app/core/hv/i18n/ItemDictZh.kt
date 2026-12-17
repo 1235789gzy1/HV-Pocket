@@ -158,7 +158,7 @@ internal object ItemDictZh {
         "crystal of vigor" to ("在怪物实验室融合以提升怪物力量。" to "Fuse with a monster to increase Strength."),
         "crystal of finesse" to ("在怪物实验室融合以提升怪物灵巧。" to "Fuse with a monster to increase Dexterity."),
         "crystal of swiftness" to ("在怪物实验室融合以提升怪物敏捷。" to "Fuse with a monster to increase Agility."),
-        "crystal of fortitude" to ("在怪物实验室融合以提升怪物耐力。" to "Fuse with a monster to increase Endurance."),
+        "crystal of fortitude" to ("在怪物实验室融合以提升怪物体质。" to "Fuse with a monster to increase Endurance."),
         "crystal of cunning" to ("在怪物实验室融合以提升怪物智力。" to "Fuse with a monster to increase Intelligence."),
         "crystal of knowledge" to ("在怪物实验室融合以提升怪物智慧。" to "Fuse with a monster to increase Wisdom."),
         "crystal of flames" to ("在怪物实验室融合以提升怪物火焰抗性。" to "Fuse with a monster to increase Fire Resistance."),

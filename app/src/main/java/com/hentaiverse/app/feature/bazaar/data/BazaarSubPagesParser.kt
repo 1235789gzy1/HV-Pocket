@@ -14,6 +14,7 @@ data class ShopItemEntry(
     val quantity: Long,
     val price: Long,
     val isStoreItem: Boolean,
+    val actionMode: String = if (isStoreItem) "shop_pane" else "item_pane",
 )
 
 data class BazaarItemShopPage(
@@ -237,6 +238,8 @@ class BazaarSubPagesParser @Inject constructor() {
             val name = itemDiv.text().trim()
             if (name.isBlank()) return@forEach
             val match = itemShopOnclickRegex.find(itemDiv.attr("onclick"))
+            val actionMode = match?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+                ?: if (isStoreItem) "shop_pane" else "item_pane"
             val itemId = match?.groupValues?.getOrNull(2)
                 ?: itemDiv.id().removePrefix("item_")
             val qtyFromClick = match?.groupValues?.getOrNull(3)?.toLongOrNull()
@@ -248,6 +251,7 @@ class BazaarSubPagesParser @Inject constructor() {
                 quantity = qtyFromTd ?: qtyFromClick ?: 0L,
                 price = price,
                 isStoreItem = isStoreItem,
+                actionMode = actionMode,
             )
         }
         return list

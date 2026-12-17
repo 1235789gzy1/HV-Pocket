@@ -125,7 +125,7 @@ class NewsMonitorManager @Inject constructor(
         )
     }
 
-    suspend fun checkNewsNow(force: Boolean = false): Boolean {
+    suspend fun checkNewsNow(force: Boolean = false, renotifyIfActive: Boolean = false): Boolean {
         val currentBefore = repository.state.first()
         if (shouldSkipNewsRefresh(currentBefore, force)) {
             Timber.d("Skipping news.php refresh: active encounter cached (${currentBefore.currentEncounter?.encounterKey})")
@@ -163,6 +163,7 @@ class NewsMonitorManager @Inject constructor(
 
             // 2. Random Encounter check (keep cached until a NEW unique URL appears;
             // 若当前无有效缓存且用户手动/战后强制刷新时 news.php 仍挂着可用 key，也允许重新捕获)
+            var notifiedEncounter = false
             if (!parsed.encounterUrl.isNullOrBlank() && !parsed.encounterKey.isNullOrBlank() &&
                 (parsed.encounterKey != prevState.lastHandledEncounterKey || (force && prevState.currentEncounter == null))
             ) {
@@ -180,7 +181,15 @@ class NewsMonitorManager @Inject constructor(
                     )
                     repository.saveEncounter(newRecord)
                     notificationManager.notifyRandomEncounter(newRecord)
+                    notifiedEncounter = true
                     Timber.i("New Random Encounter captured: ${newRecord.url}")
+                }
+            }
+            if (!notifiedEncounter && renotifyIfActive) {
+                val activeCached = repository.state.first().currentEncounter
+                    ?.takeIf { it.status == EncounterStatus.ACTIVE }
+                if (activeCached != null) {
+                    notificationManager.notifyRandomEncounter(activeCached)
                 }
             }
 

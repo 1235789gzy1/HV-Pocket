@@ -126,7 +126,7 @@ class BattleRuleRepository @Inject constructor(
         saveRules(current)
     }
 
-    /** 从剪贴板或文件 JSON 导入单条或批量规则（兼容原生规则 JSON 与 JPX cfgBattle 配置），自动去重 ID 避免覆盖已有规则。 */
+    /** 从剪贴板或文件 JSON 导入规则配置（兼容原生规则 JSON 与 JPX cfgBattle 配置），采用整体替换策略避免旧规则顶掉导入配置。 */
     suspend fun importFromJson(rawJson: String): Result<Int> {
         val parsed = if (JpxConfigImporter.isJpxConfig(rawJson)) {
             JpxConfigImporter.convert(rawJson).map { it.rules }
@@ -134,19 +134,18 @@ class BattleRuleRepository @Inject constructor(
             BattleRuleCodec.decodeImportedRules(rawJson)
         }
         val imported = parsed.getOrElse { return Result.failure(it) }
-        val current = rules.first()
-        val existingIds = current.mapTo(HashSet(current.size)) { it.id }
+        val usedIds = HashSet<String>(imported.size)
         val normalized = imported.map { rule ->
-            if (rule.id.isBlank() || rule.id in existingIds) {
+            if (rule.id.isBlank() || rule.id in usedIds) {
                 val freshId = UUID.randomUUID().toString()
-                existingIds += freshId
+                usedIds += freshId
                 rule.copy(id = freshId)
             } else {
-                existingIds += rule.id
+                usedIds += rule.id
                 rule
             }
         }
-        saveRules(current + normalized)
+        saveRules(normalized)
         return Result.success(normalized.size)
     }
 

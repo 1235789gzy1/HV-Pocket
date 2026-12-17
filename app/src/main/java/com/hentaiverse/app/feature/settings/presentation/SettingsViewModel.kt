@@ -138,7 +138,9 @@ class SettingsViewModel @Inject constructor(
         newsMonitorManager.setAutoCheckEnabled(enabled)
     }
 
-    fun checkEncounterNow() = viewModelScope.launch { newsMonitorManager.checkNewsNow() }
+    fun checkEncounterNow() = viewModelScope.launch {
+        newsMonitorManager.checkNewsNow(force = true, renotifyIfActive = true)
+    }
 
     fun saveProxy(
         enabled: Boolean, type: String, host: String, port: Int,

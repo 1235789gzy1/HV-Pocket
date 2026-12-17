@@ -98,6 +98,8 @@ sealed class Screen(val route: String) {
     data object BattleGraph         : Screen("battle_graph")
     /** ss=ar — The Arena (14 challenges, lobby only) */
     data object BattleArena         : Screen("battle/arena")
+    /** ss=tw — The Tower (Isekai-only seasonal climb) */
+    data object BattleTower         : Screen("battle/tower")
     /** ss=rb — Ring of Blood (8 boss encounters) */
     data object BattleRingOfBlood   : Screen("battle/ringofblood")
     /** ss=gr — GrindFest (up to 1000 rounds) */

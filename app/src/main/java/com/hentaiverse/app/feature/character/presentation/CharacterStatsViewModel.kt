@@ -17,6 +17,7 @@ import com.hentaiverse.app.feature.character.data.CharacterOverviewUiState
 import com.hentaiverse.app.feature.character.data.CharacterSubPagesParser
 import com.hentaiverse.app.feature.character.data.EquippedGearCache
 import com.hentaiverse.app.feature.character.data.HomeCacheStore
+import com.hentaiverse.app.feature.character.data.HvCustomFontHelper
 import com.hentaiverse.app.feature.character.data.SettingsRadioOption
 import com.hentaiverse.app.feature.news.data.NewsMonitorState
 import com.hentaiverse.app.feature.news.domain.EncounterEnterResult
@@ -60,6 +61,12 @@ data class DifficultyDialogState(
     val errorMessage: String? = null,
 )
 
+data class CustomFontPromptState(
+    val visible: Boolean = false,
+    val isApplying: Boolean = false,
+    val errorMessage: String? = null,
+)
+
 @HiltViewModel
 class CharacterStatsViewModel @Inject constructor(
     private val newsMonitorManager: NewsMonitorManager,
@@ -74,6 +81,7 @@ class CharacterStatsViewModel @Inject constructor(
     private val homeCacheStore: HomeCacheStore,
     private val uiLayoutRepository: UiLayoutRepository,
     private val lotteryAutoRefresher: LotteryAutoRefresher,
+    private val customFontHelper: HvCustomFontHelper,
 ) : ViewModel() {
 
     fun toggleStatGroup(groupKey: String) {
@@ -84,12 +92,12 @@ class CharacterStatsViewModel @Inject constructor(
     val uiState: StateFlow<CharacterOverviewUiState> = repository.state
     val preBattleCheck: StateFlow<PreBattleCheckState> = preBattleCheckRepository.state
 
-    fun loadPreBattleCheck(force: Boolean = false) {
-        viewModelScope.launch { preBattleCheckRepository.load(force) }
+    fun loadPreBattleCheck(force: Boolean = false, forcePersistent: Boolean = false) {
+        viewModelScope.launch { preBattleCheckRepository.load(force = force, forcePersistent = forcePersistent) }
     }
 
-    fun quickRepairEquipped() {
-        viewModelScope.launch { preBattleCheckRepository.quickRepairEquipped() }
+    fun quickRepairEquipped(forcePersistent: Boolean = false) {
+        viewModelScope.launch { preBattleCheckRepository.quickRepairEquipped(forcePersistent = forcePersistent) }
     }
 
     val isIsekaiMode: StateFlow<Boolean> = preferencesRepository.prefs
@@ -112,6 +120,9 @@ class CharacterStatsViewModel @Inject constructor(
     private val _isEnteringEncounter = MutableStateFlow(false)
     val isEnteringEncounter: StateFlow<Boolean> = _isEnteringEncounter.asStateFlow()
 
+    private val _customFontPrompt = MutableStateFlow(CustomFontPromptState())
+    val customFontPrompt: StateFlow<CustomFontPromptState> = _customFontPrompt.asStateFlow()
+
     init {
         viewModelScope.launch {
             repository.ensureLoadedIfNeeded()
@@ -119,6 +130,7 @@ class CharacterStatsViewModel @Inject constructor(
         viewModelScope.launch {
             equippedGearCache.syncFromServer(force = false)
         }
+        checkCustomFontOnceForCurrentWorld()
         refreshLotteries(force = false)
         // 保活服务/其他入口在后台刷新彩票缓存后，这里同步重新读取（不再触发网络请求）
         viewModelScope.launch {
@@ -345,6 +357,7 @@ class CharacterStatsViewModel @Inject constructor(
             _difficultyDialog.update { it.copy(isSubmitting = true, errorMessage = null) }
             val form = LinkedHashMap(current.rawFormDefaults)
             form["difflevel"] = option.value
+            form["submit"] = "Apply Changes"
             val res = httpClient.postForm(SETTINGS_URL, form)
             if (!res.isSuccess) {
                 _difficultyDialog.update {
@@ -357,6 +370,43 @@ class CharacterStatsViewModel @Inject constructor(
         }
     }
 
+    private fun checkCustomFontOnceForCurrentWorld() {
+        viewModelScope.launch {
+            val isIsekai = runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
+            if (isIsekai in checkedCustomFontWorlds) return@launch
+            customFontHelper.checkCustomFontEnabled().onSuccess { enabled ->
+                checkedCustomFontWorlds += isIsekai
+                if (!enabled) {
+                    _customFontPrompt.value = CustomFontPromptState(visible = true)
+                }
+            }
+        }
+    }
+
+    fun enableCustomFontAndRefresh() {
+        if (_customFontPrompt.value.isApplying) return
+        viewModelScope.launch {
+            _customFontPrompt.update { it.copy(isApplying = true, errorMessage = null) }
+            customFontHelper.enableCustomFont()
+                .onSuccess {
+                    _customFontPrompt.value = CustomFontPromptState(visible = false)
+                    refreshAll()
+                }
+                .onFailure { err ->
+                    _customFontPrompt.update {
+                        it.copy(
+                            isApplying = false,
+                            errorMessage = err.message ?: "开启失败，请前往「角色 → 游戏设置」手动勾选 Use Custom Font",
+                        )
+                    }
+                }
+        }
+    }
+
+    fun dismissCustomFontPrompt() {
+        _customFontPrompt.value = CustomFontPromptState(visible = false)
+    }
+
     // ── World Switcher (Persistent <-> Isekai) ────────────────────────────────
     fun switchWorld(toIsekai: Boolean) {
         viewModelScope.launch {
@@ -365,13 +415,15 @@ class CharacterStatsViewModel @Inject constructor(
             _difficultyDialog.value = DifficultyDialogState()
             _lotteryState.value = HomeLotteryState()
             repository.hydrateFromCacheIfEmpty(forceApply = true)
-            repository.refreshAll()
+            repository.refreshAll(force = true)
             equippedGearCache.syncFromServer(force = true)
             refreshLotteries(force = true)
+            checkCustomFontOnceForCurrentWorld()
         }
     }
 
     companion object {
+        private val checkedCustomFontWorlds = java.util.Collections.synchronizedSet(mutableSetOf<Boolean>())
         private const val HOME_URL = "https://hentaiverse.org/"
         private const val INVENTORY_URL = "https://hentaiverse.org/?s=Character&ss=it"
         private const val SETTINGS_URL = "https://hentaiverse.org/?s=Character&ss=se"

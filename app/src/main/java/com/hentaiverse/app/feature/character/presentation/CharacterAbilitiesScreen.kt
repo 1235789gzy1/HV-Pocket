@@ -324,6 +324,7 @@ fun CharacterAbilitiesScreen(navController: NavController) {
                             isZh = isZh,
                             hasFreeMatchingSlot = matchingEmptySlots.isNotEmpty(),
                             availableAp = page.abilityPoints,
+                            playerLevel = page.playerLevel,
                             isSubmitting = state.isSubmitting,
                             onUpgradeClick = { pendingUpgrade = ab },
                             onEquipClick = {
@@ -623,6 +624,7 @@ private fun AbilityItemCard(
     isZh: Boolean,
     hasFreeMatchingSlot: Boolean,
     availableAp: Int?,
+    playerLevel: Int?,
     isSubmitting: Boolean,
     onUpgradeClick: () -> Unit,
     onEquipClick: () -> Unit,
@@ -634,6 +636,7 @@ private fun AbilityItemCard(
     val localizedDesc = AbilityDictZh.translateText(ab.description, language)
     val localizedEffect = AbilityDictZh.translateText(ab.effectText, language)
     val hasEnoughAp = availableAp == null || ab.nextApCost == null || availableAp >= ab.nextApCost
+    val hasEnoughLevel = playerLevel == null || ab.nextLevelReq == null || ab.nextLevelReq <= 0 || playerLevel >= ab.nextLevelReq
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -768,7 +771,7 @@ private fun AbilityItemCard(
                         Text(
                             text = stringResource(R.string.sub_ab_next_req_level, lv),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (hasEnoughLevel) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                         )
                     }
                 }
@@ -798,14 +801,17 @@ private fun AbilityItemCard(
                 if (ab.canUpgrade) {
                     Button(
                         onClick = onUpgradeClick,
-                        enabled = !isSubmitting && hasEnoughAp,
+                        enabled = !isSubmitting && hasEnoughAp && hasEnoughLevel,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = accent),
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(3.dp))
-                        val label = ab.nextApCost?.let { "${stringResource(R.string.sub_ab_upgrade)} ($it AP)" }
-                            ?: stringResource(R.string.sub_ab_upgrade)
+                        val label = when {
+                            !hasEnoughLevel && ab.nextLevelReq != null -> "需 Lv.${ab.nextLevelReq}"
+                            ab.nextApCost != null -> "${stringResource(R.string.sub_ab_upgrade)} (${ab.nextApCost} AP)"
+                            else -> stringResource(R.string.sub_ab_upgrade)
+                        }
                         Text(label, style = MaterialTheme.typography.labelMedium)
                     }
                 }

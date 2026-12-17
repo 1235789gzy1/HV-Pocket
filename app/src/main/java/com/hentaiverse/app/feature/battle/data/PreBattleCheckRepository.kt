@@ -1,7 +1,11 @@
 package com.hentaiverse.app.feature.battle.data
 
+import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
 import com.hentaiverse.app.core.network.HvHttpClient
 import com.hentaiverse.app.feature.battle.domain.BattleStateManager
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import com.hentaiverse.app.feature.character.data.CharacterSubPagesParser
 import com.hentaiverse.app.feature.character.data.DynEquipData
 import com.hentaiverse.app.feature.character.data.EquipmentParser
@@ -115,10 +119,14 @@ class PreBattleCheckRepository @Inject constructor(
     private val battleStateManager: BattleStateManager,
     private val equippedGearCache: EquippedGearCache,
     private val equippedBattleItemsCache: EquippedBattleItemsCache,
+    private val preferencesRepository: AppPreferencesRepository,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow(PreBattleCheckState())
     val state: StateFlow<PreBattleCheckState> = _state.asStateFlow()
+
+    @Volatile
+    private var lastLoadedIsekai: Boolean? = null
 
     init {
         scope.launch {
@@ -129,6 +137,16 @@ class PreBattleCheckRepository @Inject constructor(
                 }
                 wasInBattle = nowInBattle
             }
+        }
+        scope.launch {
+            preferencesRepository.prefs
+                .map { it.isekaiMode }
+                .distinctUntilChanged()
+                .collect {
+                    // 切换主世界/异世界时清空战前检查缓存，避免 60 秒 TTL 内把另一世界的装备耐久和药水带入弹窗
+                    lastLoadedIsekai = null
+                    _state.value = PreBattleCheckState()
+                }
         }
     }
 
@@ -142,11 +160,21 @@ class PreBattleCheckRepository @Inject constructor(
         }
     }
 
-    suspend fun load(force: Boolean = false) {
+    /**
+     * @param forcePersistent 遭遇战只发生在主世界，传入 true 时即使当前处于异世界也强制拉取主世界装备与物品栏。
+     */
+    suspend fun load(force: Boolean = false, forcePersistent: Boolean = false) {
+        val targetIsekai = if (forcePersistent) {
+            false
+        } else {
+            runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
+        }
         val current = _state.value
         val now = System.currentTimeMillis()
         if (current.isLoading) return
-        if (!force && current.hasLoaded && !current.error && (now - current.fetchedAtMillis) < CACHE_TTL_MILLIS) {
+        if (!force && lastLoadedIsekai == targetIsekai && current.hasLoaded && !current.error &&
+            (now - current.fetchedAtMillis) < CACHE_TTL_MILLIS
+        ) {
             return
         }
 
@@ -154,14 +182,16 @@ class PreBattleCheckRepository @Inject constructor(
             it.copy(
                 isLoading = true,
                 error = false,
+                equipment = if (lastLoadedIsekai != targetIsekai) emptyList() else it.equipment,
+                battleItems = if (lastLoadedIsekai != targetIsekai) emptyList() else it.battleItems,
                 repairOutcome = if (force && !it.isRepairing) null else it.repairOutcome,
                 repairMessage = if (force && !it.isRepairing) null else it.repairMessage,
             )
         }
         try {
             val (eqRes, invRes) = coroutineScope {
-                val eqDeferred = async { httpClient.get(EQUIPMENT_URL) }
-                val invDeferred = async { httpClient.get(INVENTORY_URL) }
+                val eqDeferred = async { httpClient.getInWorld(EQUIPMENT_URL, targetIsekai) }
+                val invDeferred = async { httpClient.getInWorld(INVENTORY_URL, targetIsekai) }
                 eqDeferred.await() to invDeferred.await()
             }
 
@@ -172,14 +202,14 @@ class PreBattleCheckRepository @Inject constructor(
 
             val parsedEqPage = if (eqRes.isSuccess) equipmentParser.parseEquipmentPage(eqRes.body) else null
             if (parsedEqPage != null && parsedEqPage.isLoggedIn) {
-                equippedGearCache.updateFromEquipmentPage(parsedEqPage)
+                equippedGearCache.updateFromEquipmentPage(parsedEqPage, targetIsekai)
             }
             val dynMap: Map<Long, DynEquipData> = if (
                 parsedEqPage != null &&
                 parsedEqPage.isLoggedIn &&
                 parsedEqPage.slots.any { it.inlineDetail == null && it.equipId != null }
             ) {
-                fetchExternalDynEquipMap(eqRes.body)
+                fetchExternalDynEquipMap(eqRes.body, targetIsekai)
             } else {
                 emptyMap()
             }
@@ -221,7 +251,7 @@ class PreBattleCheckRepository @Inject constructor(
             val itemSlots = if (invRes.isSuccess) {
                 val invPage = subPagesParser.parseInventory(invRes.body)
                 if (!invPage.isLoggedIn) emptyList() else {
-                    equippedBattleItemsCache.updateFromInventorySlots(invPage.battleSlots)
+                    equippedBattleItemsCache.updateFromInventorySlots(invPage.battleSlots, targetIsekai)
                     val byId = invPage.items.filter { it.itemId.isNotBlank() }.associateBy { it.itemId }
                     val byName = invPage.items.associateBy { it.name.lowercase() }
                     invPage.battleSlots.map { slot ->
@@ -240,6 +270,7 @@ class PreBattleCheckRepository @Inject constructor(
                 }
             } else current.battleItems
 
+            lastLoadedIsekai = targetIsekai
             _state.update {
                 it.copy(
                     isLoading = false,
@@ -263,7 +294,7 @@ class PreBattleCheckRepository @Inject constructor(
      * Fetches external `<script src=".../dynjs/...">` files referenced by `?s=Character&ss=eq`
      * and parses `dynjs_equip` / `dynjs_eqstore` maps containing Condition & Energy HTML snippets.
      */
-    private suspend fun fetchExternalDynEquipMap(eqHtml: String): Map<Long, DynEquipData> {
+    private suspend fun fetchExternalDynEquipMap(eqHtml: String, targetIsekai: Boolean): Map<Long, DynEquipData> {
         val doc = Jsoup.parse(eqHtml, BASE_URL)
         val scriptUrls = doc.select("script[src*=/dynjs/]").mapNotNull { el ->
             el.absUrl("src").takeIf { it.isNotBlank() }
@@ -280,7 +311,7 @@ class PreBattleCheckRepository @Inject constructor(
         if (scriptUrls.isEmpty()) return emptyMap()
 
         val responses = coroutineScope {
-            scriptUrls.map { url -> async { httpClient.get(url) } }.awaitAll()
+            scriptUrls.map { url -> async { httpClient.getInWorld(url, targetIsekai) } }.awaitAll()
         }
         val merged = linkedMapOf<Long, DynEquipData>()
         responses.forEach { res ->
@@ -294,8 +325,13 @@ class PreBattleCheckRepository @Inject constructor(
     /**
      * 1-tap Quick Repair for all currently equipped gear via Armory Repair (`filter=equipped`).
      */
-    suspend fun quickRepairEquipped() {
+    suspend fun quickRepairEquipped(forcePersistent: Boolean = false) {
         if (_state.value.isRepairing) return
+        val targetIsekai = if (forcePersistent) {
+            false
+        } else {
+            runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
+        }
         _state.update {
             it.copy(
                 isRepairing = true,
@@ -304,7 +340,7 @@ class PreBattleCheckRepository @Inject constructor(
             )
         }
         try {
-            val getRes = httpClient.get(REPAIR_EQUIPPED_URL)
+            val getRes = httpClient.getInWorld(REPAIR_EQUIPPED_URL, targetIsekai)
             if (!getRes.isSuccess) {
                 _state.update {
                     it.copy(
@@ -353,7 +389,7 @@ class PreBattleCheckRepository @Inject constructor(
             }
 
             if (eqIds.isEmpty()) {
-                load(force = true)
+                load(force = true, forcePersistent = forcePersistent)
                 _state.update {
                     it.copy(
                         isRepairing = false,
@@ -371,7 +407,7 @@ class PreBattleCheckRepository @Inject constructor(
                 formFields += submitName to submitBtn?.attr("value").orEmpty()
             }
 
-            val postRes = httpClient.postFormEntries(formAction, formFields)
+            val postRes = httpClient.postFormEntriesInWorld(formAction, formFields, targetIsekai)
             if (!postRes.isSuccess) {
                 _state.update {
                     it.copy(
@@ -387,7 +423,7 @@ class PreBattleCheckRepository @Inject constructor(
             val serverMsg = postDoc.selectFirst("#messagebox_outer, #messagebox")
                 ?.text()?.trim()?.takeIf { it.isNotBlank() }
 
-            load(force = true)
+            load(force = true, forcePersistent = forcePersistent)
             _state.update {
                 it.copy(
                     isRepairing = false,

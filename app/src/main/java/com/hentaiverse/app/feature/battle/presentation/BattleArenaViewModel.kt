@@ -9,6 +9,7 @@ import com.hentaiverse.app.feature.battle.data.PreBattleCheckRepository
 import com.hentaiverse.app.feature.battle.data.PreBattleCheckState
 import com.hentaiverse.app.feature.battle.domain.BattleEntryResult
 import com.hentaiverse.app.feature.battle.domain.BattleStateManager
+import com.hentaiverse.app.feature.character.data.HvCustomFontHelper
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +27,8 @@ data class ArenaUiState(
     val isLoggedIn: Boolean = true,
     val message: BattleMessage? = null,
     val serverError: String? = null,
+    val needsCustomFont: Boolean = false,
+    val isEnablingCustomFont: Boolean = false,
 )
 
 @HiltViewModel
@@ -34,6 +37,7 @@ class BattleArenaViewModel @Inject constructor(
     private val parser: ArenaParser,
     private val battleStateManager: BattleStateManager,
     private val preBattleCheckRepository: PreBattleCheckRepository,
+    private val customFontHelper: HvCustomFontHelper,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ArenaUiState())
@@ -82,9 +86,10 @@ class BattleArenaViewModel @Inject constructor(
                     isLoading = false,
                     isLoggedIn = parsed.isLoggedIn,
                     serverError = parsed.errorMessage,
+                    needsCustomFont = parsed.needsCustomFont,
                     message = when {
                         !parsed.isLoggedIn -> BattleMessage.LoginExpired
-                        parsed.challenges.isEmpty() -> BattleMessage.NoArenaChallenges
+                        parsed.challenges.isEmpty() && !parsed.needsCustomFont -> BattleMessage.NoArenaChallenges
                         else -> null
                     },
                 )
@@ -99,6 +104,26 @@ class BattleArenaViewModel @Inject constructor(
                     )
                 }
             }
+        }
+    }
+
+    fun enableCustomFontAndReload() {
+        if (_uiState.value.isEnablingCustomFont) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isEnablingCustomFont = true, serverError = null) }
+            customFontHelper.enableCustomFont()
+                .onSuccess {
+                    _uiState.update { it.copy(isEnablingCustomFont = false, needsCustomFont = false) }
+                    fetchArena()
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isEnablingCustomFont = false,
+                            serverError = err.message ?: "开启自定义字体失败，请前往游戏设置手动勾选 Use Custom Font",
+                        )
+                    }
+                }
         }
     }
 

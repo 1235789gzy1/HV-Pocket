@@ -60,9 +60,9 @@
 
     <!-- Primary attributes -->
     <string name="attr_strength">力量</string>
-    <string name="attr_dexterity">敏捷</string>
-    <string name="attr_agility">灵活</string>
-    <string name="attr_endurance">耐力</string>
+    <string name="attr_dexterity">灵巧</string>
+    <string name="attr_agility">敏捷</string>
+    <string name="attr_endurance">体质</string>
     <string name="attr_intelligence">智力</string>
     <string name="attr_wisdom">智慧</string>
 

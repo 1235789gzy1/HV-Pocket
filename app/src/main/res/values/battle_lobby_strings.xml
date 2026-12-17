@@ -45,6 +45,7 @@
     <string name="battle_tab_arena">The Arena</string>
     <string name="battle_tab_rob">Ring of Blood</string>
     <string name="battle_tab_grindfest">GrindFest</string>
+    <string name="battle_tab_tower">The Tower</string>
     <string name="battle_tab_itemworld">Item World</string>
     <string name="battle_warning_no_enter">Browsing this list does not start a battle.</string>
     <string name="battle_arena_title">Arena Challenges</string>
@@ -58,6 +59,18 @@
     <string name="grindfest_max_rounds">Up to 1,000 rounds.</string>
     <string name="itemworld_desc">Only unequipped, soulbound equipment can enter Item World. The World Seed cost depends on equipment quality and prior clears.</string>
     <string name="grindfest_credit_reward">Clearing all rounds awards credits.</string>
+    <string name="tower_desc">The Tower is an Isekai-exclusive ascent of escalating battles across floors.</string>
+    <string name="tower_rounds">Fight through consecutive floors with progressively stronger monsters.</string>
+    <string name="tower_stamina_cost">Entering The Tower consumes 1 Stamina.</string>
+    <string name="tower_reward">Climbing floors yields EXP, Credits, and seasonal drops.</string>
+    <string name="tower_ranking_label">Ranking</string>
+    <string name="tower_unranked">Unranked</string>
+    <string name="tower_floor_label">Current Floor</string>
+    <string name="tower_floor_value">Floor %1$s</string>
+    <string name="tower_floor_rounds_value">Floor %1$s (%2$s Rounds)</string>
+    <string name="tower_monster_level_label">Difficulty &amp; Monster Lv.</string>
+    <string name="tower_daily_attempts_label">Daily Attempts</string>
+    <string name="tower_daily_clears_label">Daily Clears</string>
     <string name="itemworld_soulbound_list_hint">Open the official lobby to view eligible equipment and available World Seeds.</string>
     <string name="battle_lobby_highest_clear">Highest Clear</string>
     <string name="battle_lobby_open">Open Official Lobby</string>
@@ -69,6 +82,7 @@
     <plurals name="battle_lobby_blood_token_cost"><item quantity="one">%d Token</item><item quantity="other">%d Tokens</item></plurals>
     <string name="battle_enter_challenge">Start Challenge</string>
     <string name="battle_enter_grindfest">Start GrindFest</string>
+    <string name="battle_enter_tower">Enter The Tower</string>
     <string name="battle_enter_itemworld">Enter Item World</string>
     <string name="battle_entering">Entering battle…</string>
     <string name="battle_enter_confirm_title">Start %1$s?</string>

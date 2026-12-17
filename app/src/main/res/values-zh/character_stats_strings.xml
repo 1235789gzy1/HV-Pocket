@@ -7,7 +7,7 @@
     <string name="proficiency_forbidden">暗</string>
     <string name="proficiency_deprecating">减益</string>
     <string name="proficiency_supportive">增益</string>
-    <string name="stat_crushing_damage">碾压伤害</string>
+    <string name="stat_crushing_damage">打击伤害</string>
     <string name="stat_accuracy">命中</string>
     <string name="stat_crit_multiplier">暴击倍率</string>
     <string name="stat_attack_speed">攻速加成</string>
@@ -33,7 +33,7 @@
     <string name="stat_elec">闪电</string>
     <string name="stat_wind">风</string>
     <string name="stat_dark">暗影</string>
-    <string name="stat_crushing">碾压</string>
+    <string name="stat_crushing">打击</string>
     <string name="stat_slashing">斩击</string>
     <string name="stat_piercing">穿刺</string>
     <string name="currency_balance_title">账户余额</string>

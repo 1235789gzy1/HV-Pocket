@@ -523,6 +523,7 @@ private fun bazaarTabLabel(key: String): String = when (key) {
 @Composable
 private fun battleTabLabel(key: String): String = when (key) {
     UiLayoutConfig.BATTLE_ARENA -> stringResource(R.string.battle_tab_arena)
+    UiLayoutConfig.BATTLE_TOWER -> stringResource(R.string.battle_tab_tower)
     UiLayoutConfig.BATTLE_ROB -> stringResource(R.string.battle_tab_rob)
     UiLayoutConfig.BATTLE_GRINDFEST -> stringResource(R.string.battle_tab_grindfest)
     UiLayoutConfig.BATTLE_ITEM_WORLD -> stringResource(R.string.battle_tab_itemworld)

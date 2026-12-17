@@ -143,13 +143,22 @@ internal val BUFF_PRESETS: List<EffectPresetOption> = listOf(
     EffectPresetOption("加速", "/y/e/haste.png"),
     EffectPresetOption("守护", "/y/e/protection.png"),
     EffectPresetOption("影纱", "/y/e/shadowveil.png"),
+    EffectPresetOption("吸收结界", "/y/e/absorb.png"),
     EffectPresetOption("灵力盾", "/y/e/spiritshield.png"),
     EffectPresetOption("奥术集中", "/y/e/arcanemeditation.png"),
     EffectPresetOption("觅心者", "/y/e/heartseeker.png"),
+    EffectPresetOption("海扁（泡泡糖）", "/y/e/kickingass.png"),
     EffectPresetOption("御谜士的祝福", "/y/e/riddlemaster.png"),
     EffectPresetOption("生命恢复", "/y/e/healthpot.png"),
     EffectPresetOption("魔力恢复", "/y/e/manapot.png"),
     EffectPresetOption("灵力恢复", "/y/e/spiritpot.png"),
+    EffectPresetOption("火焰注入", "/y/e/infusion_fire.png"),
+    EffectPresetOption("冰霜缠绕", "/y/e/infusion_cold.png"),
+    EffectPresetOption("雷电缠身", "/y/e/infusion_elec.png"),
+    EffectPresetOption("暴风环绕", "/y/e/infusion_wind.png"),
+    EffectPresetOption("神圣附体", "/y/e/infusion_holy.png"),
+    EffectPresetOption("黑暗笼罩", "/y/e/infusion_dark.png"),
+    EffectPresetOption("魔力回流", "/y/e/ethertap.png"),
 )
 
 private fun resolveEffectIconUrl(effectQuery: String): String? {

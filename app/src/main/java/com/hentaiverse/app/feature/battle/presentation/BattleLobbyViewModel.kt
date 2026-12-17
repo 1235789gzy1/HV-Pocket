@@ -12,6 +12,7 @@ import com.hentaiverse.app.feature.battle.data.PreBattleCheckRepository
 import com.hentaiverse.app.feature.battle.data.PreBattleCheckState
 import com.hentaiverse.app.feature.battle.domain.BattleEntryResult
 import com.hentaiverse.app.feature.battle.domain.BattleStateManager
+import com.hentaiverse.app.feature.character.data.HvCustomFontHelper
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,10 +26,12 @@ import javax.inject.Inject
 data class BattleLobbyUiState(
     val robPage: ParsedArenaPage? = null,
     val grindFestPage: GrindFestPage? = null,
+    val towerPage: GrindFestPage? = null,
     val itemWorldPage: ItemWorldPage? = null,
     val currentItemWorldUrl: String = BattleLobbyViewModel.ITEM_WORLD_URL,
     val isLoading: Boolean = false,
     val isEntering: Boolean = false,
+    val isEnablingCustomFont: Boolean = false,
     val errorMessage: String? = null,
     val fallbackMessage: BattleMessage? = null,
 )
@@ -39,6 +42,7 @@ class BattleLobbyViewModel @Inject constructor(
     private val parser: BattleLobbyParser,
     private val battleStateManager: BattleStateManager,
     private val preBattleCheckRepository: PreBattleCheckRepository,
+    private val customFontHelper: HvCustomFontHelper,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BattleLobbyUiState())
@@ -54,6 +58,27 @@ class BattleLobbyViewModel @Inject constructor(
     fun quickRepairEquipped() {
         viewModelScope.launch {
             preBattleCheckRepository.quickRepairEquipped()
+        }
+    }
+
+    fun enableCustomFontAndReloadTower() {
+        if (_uiState.value.isEnablingCustomFont) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isEnablingCustomFont = true, errorMessage = null, fallbackMessage = null) }
+            customFontHelper.enableCustomFont()
+                .onSuccess {
+                    _uiState.update { it.copy(isEnablingCustomFont = false) }
+                    loadTower()
+                }
+                .onFailure { e ->
+                    _uiState.update {
+                        it.copy(
+                            isEnablingCustomFont = false,
+                            errorMessage = e.message,
+                            fallbackMessage = if (e.message.isNullOrBlank()) BattleMessage.LoadFailure else null,
+                        )
+                    }
+                }
         }
     }
 
@@ -84,6 +109,24 @@ class BattleLobbyViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         grindFestPage = parsed,
+                        isLoading = false,
+                        errorMessage = parsed.errorMessage,
+                        fallbackMessage = if (!parsed.isLoggedIn) BattleMessage.LoginExpired else null,
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadTower() {
+        loadLobby(TOWER_URL) { html, finalUrl ->
+            val parsed = parser.parseGrindFest(html, finalUrl)
+            if (parsed.isInBattle) {
+                battleStateManager.markInBattle()
+            } else {
+                _uiState.update {
+                    it.copy(
+                        towerPage = parsed,
                         isLoading = false,
                         errorMessage = parsed.errorMessage,
                         fallbackMessage = if (!parsed.isLoggedIn) BattleMessage.LoginExpired else null,
@@ -163,6 +206,7 @@ class BattleLobbyViewModel @Inject constructor(
     companion object {
         const val RING_OF_BLOOD_URL = "https://hentaiverse.org/?s=Battle&ss=rb"
         const val GRINDFEST_URL = "https://hentaiverse.org/?s=Battle&ss=gr"
+        const val TOWER_URL = "https://hentaiverse.org/?s=Battle&ss=tw"
         const val ITEM_WORLD_URL = "https://hentaiverse.org/?s=Battle&ss=iw"
     }
 }

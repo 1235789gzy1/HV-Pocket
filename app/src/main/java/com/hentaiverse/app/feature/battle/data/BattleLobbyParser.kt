@@ -1,5 +1,6 @@
 package com.hentaiverse.app.feature.battle.data
 
+import com.hentaiverse.app.feature.character.data.HvCustomFontHelper
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -24,7 +25,7 @@ class BattleLobbyParser @Inject constructor() {
         if (isBattleDom(doc)) return GrindFestPage(isLoggedIn = true, isInBattle = true)
         if (!isLoggedInDom(doc)) return GrindFestPage(isLoggedIn = false)
 
-        val container = doc.selectFirst("#grindfest") ?: doc.selectFirst("#mainpane") ?: doc.body()
+        val container = doc.selectFirst("#grindfest") ?: doc.selectFirst("#tower") ?: doc.selectFirst("#mainpane") ?: doc.body()
         val infoLines = container?.text()
             ?.split(Regex("""\.\s+"""))
             ?.map { it.trim().trimEnd('.') + "." }
@@ -32,7 +33,7 @@ class BattleLobbyParser @Inject constructor() {
             .orEmpty()
 
         val trigger = container?.selectFirst(
-            "img[onclick], img[src*=startgrindfest], input[type=submit], input[type=image], button"
+            "img[onclick], img[src*=startgrindfest], img[src*=starttower], input[type=submit], input[type=image], button"
         )
         val form = trigger?.closest("form")
             ?: doc.selectFirst("#initform")
@@ -49,13 +50,53 @@ class BattleLobbyParser @Inject constructor() {
         } else null
 
         val err = extractErrorMessage(doc)
+        // 塔楼状态信息可能位于 #grindfest / #tower 容器之外（如独立面板或 #mainpane 其他区域），
+        // 直接从整页 body 文本提取，避免局部容器文本非空却不包含状态行导致漏解析。
+        val bodyText = doc.body()?.text().orEmpty().ifBlank { container?.text().orEmpty() }
+        val towerStatus = parseTowerStatus(bodyText)
+        val needsCustomFont = towerStatus == null && HvCustomFontHelper.isBitmapFontDom(doc)
         return GrindFestPage(
             isLoggedIn = true,
             infoLines = infoLines,
+            towerStatus = towerStatus,
+            needsCustomFont = needsCustomFont,
             entryAction = entryAction,
             canStart = entryAction != null && !disabled,
             errorMessage = err,
         )
+    }
+
+    private fun parseTowerStatus(rawText: String): TowerStatus? {
+        if (rawText.isBlank()) return null
+        // Jsoup 会把 HTML 中的 &nbsp; 解码为 \u00A0，而 JVM 默认 \s 不匹配 \u00A0，必须先归一化为空格
+        val normalized = rawText
+            .replace('\u00A0', ' ')
+            .replace('\u2007', ' ')
+            .replace('\u202F', ' ')
+            .replace(Regex("""[\u200B-\u200D\uFEFF]"""), "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        val ranking = TOWER_RANKING_REGEX.find(normalized)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        val floorMatch = TOWER_FLOOR_REGEX.find(normalized)
+        val currentFloor = floorMatch?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        val rounds = floorMatch?.groupValues?.getOrNull(2)?.trim().orEmpty()
+        val diffMatch = TOWER_DIFF_LEVEL_REGEX.find(normalized)
+        val difficulty = diffMatch?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        val monsterLevel = diffMatch?.groupValues?.getOrNull(2)?.trim().orEmpty()
+        val dailyAttempts = TOWER_DAILY_ATTEMPTS_REGEX.find(normalized)?.groupValues?.getOrNull(1)
+            ?.replace(Regex("""\s*\/\s*"""), " / ")?.trim().orEmpty()
+        val dailyClears = TOWER_DAILY_CLEARS_REGEX.find(normalized)?.groupValues?.getOrNull(1)
+            ?.replace(Regex("""\s*\/\s*"""), " / ")?.trim().orEmpty()
+        val status = TowerStatus(
+            ranking = ranking,
+            currentFloor = currentFloor,
+            rounds = rounds,
+            difficulty = difficulty,
+            monsterLevel = monsterLevel,
+            dailyAttempts = dailyAttempts,
+            dailyClears = dailyClears,
+        )
+        return status.takeIf { it.hasAny }
     }
 
     fun parseItemWorld(html: String, baseUri: String = "https://hentaiverse.org/?s=Battle&ss=iw"): ItemWorldPage {
@@ -195,16 +236,30 @@ class BattleLobbyParser @Inject constructor() {
                     }
                 }
 
+            var tableNotice: String? = null
             val challenges = table?.select("tr")?.mapNotNull { row ->
-                val cells = row.select("td")
-                if (cells.size < 6) return@mapNotNull null
-                val name = cells[0].text().trim()
-                if (name.isBlank()) return@mapNotNull null
+                val rawCells = row.select("td")
+                if (rawCells.isEmpty()) return@mapNotNull null
+                // 低等级或暂无可用关卡时，HV 会在 #arena_list 里输出整行合并单元格提示
+                // 例如 <td colspan="8">There are no challenges available at your level. Check back later!</td>
+                if (rawCells.size == 1) {
+                    val notice = rawCells[0].text().trim()
+                    if (notice.isNotBlank()) tableNotice = notice
+                    return@mapNotNull null
+                }
+                if (rawCells.size < 4) return@mapNotNull null
+                val logicalCols = expandRowCells(rawCells)
+                if (logicalCols.size < 6) return@mapNotNull null
 
-                val triggerCell = cells.getOrNull(7) ?: row
-                val trigger = triggerCell.selectFirst("img[onclick], input[type=submit], input[type=image], button, a[href]")
-                    ?: row.selectFirst("img[onclick], input[type=submit], input[type=image], button")
-                val imgSrc = trigger?.attr("src").orEmpty()
+                val name = logicalCols.getOrNull(0)?.text()?.trim().orEmpty()
+                if (name.isBlank() || name.equals("Challenge", ignoreCase = true)) return@mapNotNull null
+
+                val triggerCell = logicalCols.getOrNull(7) ?: rawCells.lastOrNull() ?: row
+                val trigger = triggerCell.selectFirst(
+                    "img[onclick], input[type=submit], input[type=image], button, a[href], [onclick]"
+                ) ?: row.selectFirst("img[onclick], input[type=submit], input[type=image], button")
+                val anyImg = triggerCell.selectFirst("img")
+                val imgSrc = (trigger ?: anyImg)?.attr("src").orEmpty()
                 val disabled = imgSrc.contains("_d.") || trigger?.hasAttr("disabled") == true
                 val form = trigger?.closest("form")
                     ?: table.closest("form")
@@ -221,14 +276,17 @@ class BattleLobbyParser @Inject constructor() {
                     extractEntryAction(trigger, form, doc, baseUri)
                 } else null
 
+                val entryCostText = logicalCols.getOrNull(5)?.text()?.trim().orEmpty()
+                val clearBonusText = logicalCols.getOrNull(6)?.text()?.trim().orEmpty()
+
                 ArenaChallenge(
                     name = name,
-                    highestClear = cells.getOrNull(1)?.text()?.trim().orEmpty(),
-                    minLevel = cells.getOrNull(2)?.text()?.trim().orEmpty(),
-                    rounds = cells.getOrNull(3)?.text()?.trim()?.toIntOrNull() ?: 0,
-                    expMod = cells.getOrNull(4)?.text()?.trim().orEmpty(),
-                    entryCost = cells.getOrNull(5)?.text()?.trim().orEmpty(),
-                    clearBonus = cells.getOrNull(6)?.text()?.trim().orEmpty(),
+                    highestClear = logicalCols.getOrNull(1)?.text()?.trim().orEmpty(),
+                    minLevel = logicalCols.getOrNull(2)?.text()?.trim().orEmpty(),
+                    rounds = logicalCols.getOrNull(3)?.text()?.trim()?.toIntOrNull() ?: 0,
+                    expMod = logicalCols.getOrNull(4)?.text()?.trim().orEmpty(),
+                    entryCost = entryCostText,
+                    clearBonus = clearBonusText,
                     entryAction = entryAction,
                     isEnabled = !disabled && entryAction != null,
                 )
@@ -238,11 +296,22 @@ class BattleLobbyParser @Inject constructor() {
                 .find(doc.body()?.text().orEmpty())
             val tokens = tokensMatch?.groupValues?.getOrNull(1).orEmpty()
 
+            val resolvedNotice = extractErrorMessage(doc) ?: tableNotice?.let { raw ->
+                if (raw.contains("no challenges available at your level", ignoreCase = true)) {
+                    "当前等级暂无可挑战的关卡，请提升等级后再来。"
+                } else {
+                    raw
+                }
+            }
+
+            val needsCustomFont = challenges.isEmpty() && HvCustomFontHelper.isBitmapFontDom(doc)
+
             return ParsedArenaPage(
                 isLoggedIn = true,
                 challenges = challenges,
                 tokensOfBlood = tokens,
-                errorMessage = extractErrorMessage(doc),
+                errorMessage = resolvedNotice,
+                needsCustomFont = needsCustomFont,
             )
         }
 
@@ -338,6 +407,20 @@ class BattleLobbyParser @Inject constructor() {
             return BattleEntryAction(actionUrl = actionUrl, isPost = isPost, params = params)
         }
 
+        /**
+         * 将 `<td>` 列表按 `colspan` 展开为逻辑列位（跨列的后续占位为 null），
+         * 避免冷却行 `<td colspan="2">Cooldown: ...</td>` 或锁定行错位/丢失触发列。
+         */
+        private fun expandRowCells(rawCells: List<Element>): List<Element?> {
+            val cols = ArrayList<Element?>(rawCells.size + 2)
+            for (cell in rawCells) {
+                val span = cell.attr("colspan").trim().toIntOrNull()?.coerceIn(1, 12) ?: 1
+                cols.add(cell)
+                repeat(span - 1) { cols.add(null) }
+            }
+            return cols
+        }
+
         private fun expandOnclickCalls(onclick: String, scriptText: String): String {
             if (onclick.isBlank()) return ""
             val sb = StringBuilder(onclick)
@@ -345,11 +428,9 @@ class BattleLobbyParser @Inject constructor() {
             callMatch.forEach { m ->
                 val fnName = m.groupValues[1]
                 val argsRaw = m.groupValues[2]
-                val fnPattern = Regex("""function\s+$fnName\s*\(([^)]*)\)\s*\{([\s\S]*?)\}""")
-                val fnMatch = fnPattern.find(scriptText) ?: return@forEach
-                val argNames = fnMatch.groupValues[1].split(",").map { it.trim() }.filter { it.isNotBlank() }
+                val (argNames, rawBody) = extractJsFunction(scriptText, fnName) ?: return@forEach
                 val argVals = argsRaw.split(",").map { it.trim().trim('\'', '"') }
-                var body = fnMatch.groupValues[2]
+                var body = rawBody
                 argNames.forEachIndexed { idx, argName ->
                     val argVal = argVals.getOrNull(idx) ?: return@forEachIndexed
                     body = body.replace(Regex("""\b${Regex.escape(argName)}\b"""), "'$argVal'")
@@ -357,6 +438,25 @@ class BattleLobbyParser @Inject constructor() {
                 sb.append('\n').append(body)
             }
             return sb.toString()
+        }
+
+        /** 按花括号配对深度提取完整 JS 函数体，避免内嵌 `if (...) { ... }` 截断后续 `.submit()`。 */
+        private fun extractJsFunction(scriptText: String, fnName: String): Pair<List<String>, String>? {
+            val header = Regex("""function\s+${Regex.escape(fnName)}\s*\(([^)]*)\)\s*\{""")
+                .find(scriptText) ?: return null
+            val argNames = header.groupValues[1].split(",").map { it.trim() }.filter { it.isNotBlank() }
+            val bodyStart = header.range.last + 1
+            var depth = 1
+            var idx = bodyStart
+            while (idx < scriptText.length && depth > 0) {
+                when (scriptText[idx]) {
+                    '{' -> depth++
+                    '}' -> depth--
+                }
+                idx++
+            }
+            val bodyEnd = if (depth == 0) idx - 1 else scriptText.length
+            return argNames to scriptText.substring(bodyStart, bodyEnd)
         }
 
         private fun resolveRelativeUrl(baseUri: String, path: String): String {
@@ -368,5 +468,26 @@ class BattleLobbyParser @Inject constructor() {
                 else -> "$origin/$path"
             }
         }
+
+        private val TOWER_RANKING_REGEX = Regex(
+            """(?:Your\s+)?Ranking\s*:?\s*(#?\d[\d,]*(?:st|nd|rd|th)?|Unranked|N/A|None|-)""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val TOWER_FLOOR_REGEX = Regex(
+            """(?:Current\s+)?Floor\s*:?\s*(\d+)(?:\s*\(\s*(\d+)\s*Rounds?\s*\))?""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val TOWER_DIFF_LEVEL_REGEX = Regex(
+            """([A-Za-z]+(?:\s+[A-Za-z]+)?)\s*,\s*Monster\s+Level\s*:?\s*(\d+)""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val TOWER_DAILY_ATTEMPTS_REGEX = Regex(
+            """(?:Daily\s+)?Attempts\s*:?\s*(\d+\s*/\s*\d+)""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val TOWER_DAILY_CLEARS_REGEX = Regex(
+            """(?:Daily\s+)?Clears\s*:?\s*(\d+\s*/\s*\d+)""",
+            RegexOption.IGNORE_CASE,
+        )
     }
 }
