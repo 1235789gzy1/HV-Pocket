@@ -393,6 +393,11 @@
     <string name="about_github_open">Open</string>
     <string name="about_github_copy">Copy Link</string>
     <string name="about_github_copied">Repository URL copied</string>
+    <string name="about_help_title">HV Beginner Guide</string>
+    <string name="about_help_subtitle">Essential tips, pitfalls, attributes, Isekai &amp; Wiki</string>
+    <string name="about_help_open">Open Guide</string>
+    <string name="about_tieba_title">Baidu Tieba (HV Community)</string>
+    <string name="about_tieba_open">Visit Tieba</string>
     <string name="about_website_title">Official Website</string>
     <string name="about_website_open">Visit Website</string>
     <string name="about_telegram_title">Telegram Channel</string>

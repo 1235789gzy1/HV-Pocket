@@ -107,6 +107,7 @@ import com.hentaiverse.app.core.ui.rotation.RotatableGlyphText
 import com.hentaiverse.app.core.ui.rotation.rotateViewportWithDevice
 import com.hentaiverse.app.core.ui.rotation.rotateWithDevice
 import com.hentaiverse.app.feature.settings.presentation.AboutSettingsScreen
+import com.hentaiverse.app.feature.settings.presentation.HelpGuideSettingsScreen
 import com.hentaiverse.app.feature.settings.presentation.AccountSettingsScreen
 import com.hentaiverse.app.feature.settings.presentation.BackupSettingsScreen
 import com.hentaiverse.app.feature.settings.presentation.DebugMenuScreen
@@ -615,6 +616,10 @@ fun HentaiverseNavHost(
                     composable(Screen.SettingsAbout.route) {
                         HierarchicalBackHandler(navController, Screen.SettingsHome.route)
                         AboutSettingsScreen(navController)
+                    }
+                    composable(Screen.SettingsHelp.route) {
+                        HierarchicalBackHandler(navController, Screen.SettingsAbout.route)
+                        HelpGuideSettingsScreen(navController)
                     }
                     composable(Screen.SettingsDebugMenu.route) {
                         HierarchicalBackHandler(navController, Screen.SettingsHome.route)

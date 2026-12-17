@@ -218,6 +218,30 @@ sealed interface RuleCondition {
         val turns: Int,
         override val negated: Boolean = false,
     ) : RuleCondition
+
+    /** 自身灵动架势是否已开启（negated = true 表示未开启） */
+    @Serializable
+    @SerialName("player_spirit_active")
+    data class PlayerSpiritActive(
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 当前战斗轮次比较（如 第 >= 10 轮） */
+    @Serializable
+    @SerialName("round_compare")
+    data class RoundCompare(
+        val op: CompareOp,
+        val round: Int,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 选中怪物名称包含指定关键字（不区分大小写，如 Yggdrasil） */
+    @Serializable
+    @SerialName("target_name")
+    data class TargetNameMatches(
+        val nameQuery: String,
+        override val negated: Boolean = false,
+    ) : RuleCondition
 }
 
 /**

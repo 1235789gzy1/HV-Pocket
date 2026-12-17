@@ -33,116 +33,198 @@
   <main>
     <section class="section wrap">
       <div class="section-head">
-        <h2 data-zh="HentaiVerse 入门与客户端教程" data-en="HentaiVerse &amp; Client Guide">HentaiVerse 入门与客户端教程</h2>
-        <p data-zh="覆盖首次登录、节点优化、战斗基础、条件判断引擎与日常养成，帮你快速上手 HV。"
-           data-en="From first login and network tuning to battle rules, macros, and daily progression.">
-          覆盖首次登录、节点优化、战斗基础、条件判断引擎与日常养成，帮你快速上手 HV。
+        <h2 data-zh="HentaiVerse 新手入坑教程" data-en="HentaiVerse Beginner Guide">HentaiVerse 新手入坑教程</h2>
+        <p data-zh="写给刚踏入 HentaiVerse 的萌新：先避开最常见的坑，再顺着靠谱的路线慢慢变强（以及变穷）。"
+           data-en="Essential survival tips, mechanics, and progression advice for new HentaiVerse players.">
+          写给刚踏入 HentaiVerse 的萌新：先避开最常见的坑，再顺着靠谱的路线慢慢变强（以及变穷）。
         </p>
+      </div>
+
+      <div class="wiki-callout">
+        <div class="wiki-callout-text">
+          <h3 data-zh="📚 官方中文 Wiki（查机制、公式与词缀首选）" data-en="📚 Official Chinese Wiki (Mechanics, Formulas &amp; Affixes)">📚 官方中文 Wiki（查机制、公式与词缀首选）</h3>
+          <p data-zh="本页只提炼新手最核心的避坑要点；完整技能树、装备词缀表、伤害公式和流派配装，强烈建议配合中文 Wiki 一起看。"
+             data-en="This page covers the core beginner essentials. For full formulas, affixes, skill trees, and builds, check the Chinese Wiki.">
+            本页只提炼新手最核心的避坑要点；完整技能树、装备词缀表、伤害公式和流派配装，强烈建议配合中文 Wiki 一起看。
+          </p>
+        </div>
+        <a class="btn primary" href="https://ehwiki.org/wiki/HentaiVerse/Chinese" target="_blank" rel="noopener noreferrer"
+           data-zh="前往 HV 中文 Wiki ↗" data-en="Open HV Chinese Wiki ↗">
+          前往 HV 中文 Wiki ↗
+        </a>
       </div>
 
       <div class="guide-layout">
         <aside class="guide-toc">
           <h3 data-zh="目录" data-en="Contents">目录</h3>
-          <a href="#start" data-zh="1. 安装与首次登录" data-en="1. Install &amp; Login">1. 安装与首次登录</a>
-          <a href="#worlds" data-zh="2. 主世界与异世界" data-en="2. Persistent &amp; Isekai">2. 主世界与异世界</a>
-          <a href="#battle" data-zh="3. 战斗操作与实时监测" data-en="3. Battle &amp; Telemetry">3. 战斗操作与实时监测</a>
-          <a href="#rules" data-zh="4. 条件判断与快捷宏" data-en="4. Rules &amp; Macros">4. 条件判断与快捷宏</a>
-          <a href="#gear" data-zh="5. 装备评估与市场" data-en="5. Gear &amp; Market">5. 装备评估与市场</a>
-          <a href="#community" data-zh="6. 交流与反馈" data-en="6. Community">6. 交流与反馈</a>
+          <a href="#truth" data-zh="1. 玩 HV 能获得什么？" data-en="1. What Do You Gain?">1. 玩 HV 能获得什么？</a>
+          <a href="#pitfalls" data-zh="2. 新手必看避坑要点" data-en="2. Key Beginner Pitfalls">2. 新手必看避坑要点</a>
+          <a href="#isekai" data-zh="3. 异世界（Isekai / isk）" data-en="3. Isekai (Seasonal World)">3. 异世界（Isekai / isk）</a>
+          <a href="#stats" data-zh="4. 六大属性与前期加点" data-en="4. Attributes &amp; Early Build">4. 六大属性与前期加点</a>
+          <a href="#progression" data-zh="5. 成长路线与 310 转法" data-en="5. Progression &amp; Lv.310 Mage">5. 成长路线与 310 转法</a>
+          <a href="#modes" data-zh="6. 日常玩法与进阶资源" data-en="6. Daily Modes &amp; Wiki">6. 日常玩法与进阶资源</a>
         </aside>
 
         <div class="guide-article">
-          <article class="guide-block" id="start">
-            <h2 data-zh="1. 安装与首次登录" data-en="1. Install &amp; Login">1. 安装与首次登录</h2>
-            <ul>
-              <li data-zh="下载最新的 arm64-v8a Release APK（支持 Android 8.0 及以上设备）。"
-                  data-en="Download the latest arm64-v8a Release APK (Android 8.0+).">
-                下载最新的 arm64-v8a Release APK（支持 Android 8.0 及以上设备）。
-              </li>
-              <li data-zh="首次启动欢迎页可直接设置通讯地址：直连较慢的地区可改为 https://alt.hentaiverse.org 或自己的反代地址。"
-                  data-en="Configure your HV endpoint during onboarding: use https://alt.hentaiverse.org or a custom reverse proxy if needed.">
-                首次启动欢迎页可直接设置通讯地址：直连较慢的地区可改为 <code>https://alt.hentaiverse.org</code> 或自己的反代地址。
-              </li>
-              <li data-zh="输入 E-Hentai / HentaiVerse 账号 Cookie（ipb_member_id / ipb_pass_hash）或通过内置登录页登录即可开始。"
-                  data-en="Sign in with your E-Hentai / HentaiVerse cookies or the built-in login flow.">
-                输入 E-Hentai / HentaiVerse 账号 Cookie（<code>ipb_member_id</code> / <code>ipb_pass_hash</code>）或通过内置登录页登录即可开始。
-              </li>
-            </ul>
-          </article>
-
-          <article class="guide-block" id="worlds">
-            <h2 data-zh="2. 主世界与异世界" data-en="2. Persistent &amp; Isekai">2. 主世界与异世界</h2>
-            <ul>
-              <li data-zh="在主页顶栏可随时切换主世界（Persistent）与异世界（Isekai，自动切换星空主题），并可快速调整战斗难度与倍率。"
-                  data-en="Switch between Persistent and Isekai (starry theme) worlds from the top bar and adjust difficulty multipliers.">
-                在主页顶栏可随时切换主世界（Persistent）与异世界（Isekai，自动切换星空主题），并可快速调整战斗难度与倍率。
-              </li>
-              <li data-zh="开启后台保活与随机遭遇战提醒后，即使在异世界爬塔期间收到主世界遭遇战通知，点击也可直接进入对应世界的战斗。"
-                  data-en="Enable background encounter notifications to jump straight into random encounters in the right world.">
-                开启后台保活与随机遭遇战提醒后，即使在异世界爬塔期间收到主世界遭遇战通知，点击也可直接进入对应世界的战斗。
-              </li>
-            </ul>
-          </article>
-
-          <article class="guide-block" id="battle">
-            <h2 data-zh="3. 战斗操作与实时监测" data-en="3. Battle &amp; Telemetry">3. 战斗操作与实时监测</h2>
-            <ul>
-              <li data-zh="点击怪物直接触发条件判断规则（无命中规则时默认普通攻击）；按住怪物不放即可开启长按连击模式，滑动切换目标。"
-                  data-en="Tap an enemy to run your battle rules (or basic attack); press and hold to continuous-attack and slide across targets.">
-                点击怪物直接触发条件判断规则（无命中规则时默认普通攻击）；按住怪物不放即可开启长按连击模式，滑动切换目标。
-              </li>
-              <li data-zh="战斗状态栏实时展示「速率（次/秒）」与「通讯延迟（ms）」：绿色（&lt;150ms）流畅、黄色（150~350ms）一般、红色（&gt;350ms）偏高，可据此判断是否需要更换通讯节点。"
-                  data-en="The battle header displays live Action Rate and Network RTT (ms) with green/amber/red thresholds to monitor connection health.">
-                战斗状态栏实时展示「速率（次/秒）」与「通讯延迟（ms）」：绿色（&lt;150ms）流畅、黄色（150~350ms）一般、红色（&gt;350ms）偏高，可据此判断是否需要更换通讯节点。
-              </li>
-              <li data-zh="可在设置 → 外观中切换「原生横屏 / 相机式旋转 / 关闭」，并在自定义界面里自由排列战斗模块顺序。"
-                  data-en="Choose Native Landscape, Camera Rotation, or Portrait Lock in Settings → Appearance, and reorder battle modules freely.">
-                可在设置 → 外观中切换「原生横屏 / 相机式旋转 / 关闭」，并在自定义界面里自由排列战斗模块顺序。
-              </li>
-            </ul>
-          </article>
-
-          <article class="guide-block" id="rules">
-            <h2 data-zh="4. 条件判断与快捷宏" data-en="4. Rules &amp; Macros">4. 条件判断与快捷宏</h2>
-            <ul>
-              <li data-zh="条件判断引擎支持按武器大类与具体子类型（法杖、单手剑、西洋剑、战斧、盾牌等）、自身血蓝与 Buff 倒计时、全场敌人状态进行嵌套判断。"
-                  data-en="Nest conditions by weapon categories &amp; subtypes, player HP/MP/SP, buff durations, and enemy debuffs.">
-                条件判断引擎支持按武器大类与具体子类型（法杖、单手剑、西洋剑、战斧、盾牌等）、自身血蓝与 Buff 倒计时、全场敌人状态进行嵌套判断。
-              </li>
-              <li data-zh="内置「法师默认触发器」：引导期自动补再生与奥术集中、自动为未挂陷危的怪物补陷危，并按火/冰/电/风法杖前缀顺序施法。"
-                  data-en="Built-in Mage preset handles Channeling buffs, Imperil maintenance, and elemental staff spell sequences out of the box.">
-                内置「法师默认触发器」：引导期自动补再生与奥术集中、自动为未挂陷危的怪物补陷危，并按火/冰/电/风法杖前缀顺序施法。
-              </li>
-              <li data-zh="快捷宏支持一键顺序使用技能与道具（例如三长效饮剂、补齐卷轴、紧急回复），并可导出/导入 JSON 与其他玩家分享。"
-                  data-en="Custom macros chain skills and items in one tap and can be exported/imported as JSON.">
-                快捷宏支持一键顺序使用技能与道具（例如三长效饮剂、补齐卷轴、紧急回复），并可导出/导入 JSON 与其他玩家分享。
-              </li>
-            </ul>
-          </article>
-
-          <article class="guide-block" id="gear">
-            <h2 data-zh="5. 装备评估与市场" data-en="5. Gear &amp; Market">5. 装备评估与市场</h2>
-            <ul>
-              <li data-zh="装备详情内置词缀翻译与优秀度百分比评分，装备店支持按品质、前后缀与评分排序，并可一键筛选待售/待分解装备。"
-                  data-en="Inspect translated affixes and excellence ratings; filter and sort armory gear by quality, affixes, or score.">
-                装备详情内置词缀翻译与优秀度百分比评分，装备店支持按品质、前后缀与评分排序，并可一键筛选待售/待分解装备。
-              </li>
-              <li data-zh="在自由市场可一键拉取各分类参考价，自动回填至物品库存总估值与战斗结算收益统计。"
-                  data-en="Sync market reference prices to automatically value your entire inventory and calculate battle net profit.">
-                在自由市场可一键拉取各分类参考价，自动回填至物品库存总估值与战斗结算收益统计。
-              </li>
-            </ul>
-          </article>
-
-          <article class="guide-block" id="community">
-            <h2 data-zh="6. 交流与反馈" data-en="6. Community">6. 交流与反馈</h2>
-            <p data-zh="欢迎加入官方 Telegram 频道获取最新正式版推送、配置分享与更新动态，或在 GitHub Issues 提交 Bug 反馈与功能建议。"
-               data-en="Join the Telegram channel for release drops and rule sharing, or open an issue on GitHub.">
-              欢迎加入官方 Telegram 频道获取最新正式版推送、配置分享与更新动态，或在 GitHub Issues 提交 Bug 反馈与功能建议。
+          <article class="guide-block" id="truth">
+            <h2 data-zh="1. 玩 HV 能获得什么？" data-en="1. What Do You Gain from Playing HV?">1. 玩 HV 能获得什么？</h2>
+            <div class="guide-quote" data-zh="—— 能获得贫穷。" data-en="— Poverty.">
+              —— 能获得贫穷。
+            </div>
+            <p data-zh="这是一条来自老玩家的真诚忠告。虽然大家最初可能都是冲着在 E-Hentai 顺手赚点 GP 和 Credits 来的，但一旦真正开始研究装备词缀、强化、附魔、药水消耗和流派毕业，很快就会发现钱包永远是空的——赚得越多，花得越快。"
+               data-en="A sincere warning from veteran players: many start HV hoping to farm GP and Credits, only to fall down the rabbit hole of gear upgrades, enchants, and consumables.">
+              这是一条来自老玩家的真诚忠告。虽然大家最初可能都是冲着在 E-Hentai 顺手赚点 GP 和 Credits 来的，但一旦真正开始研究装备词缀、强化、附魔、药水消耗和流派毕业，很快就会发现钱包永远是空的——赚得越多，花得越快。
             </p>
-            <div class="actions" style="margin-top:12px">
-              <a class="btn tg" href="https://t.me/HentaiverseApp" target="_blank" rel="noopener noreferrer">✈️ 加入 Telegram 频道</a>
-              <a class="btn" href="https://github.com/1235789gzy1/HentaiverseAPP/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a>
+            <p data-zh="不过也正因为这套数值、词缀与构筑深度极高，HV 成了无数人一刷就是好几年的硬核文字 RPG。做好心理准备，下面正式开始！"
+               data-en="Still, that deep RPG loop is exactly why HV hooks players for years. Brace your wallet and let's begin!">
+              不过也正因为这套数值、词缀与构筑深度极高，HV 成了无数人一刷就是好几年的硬核文字 RPG。做好心理准备，下面正式开始！
+            </p>
+          </article>
+
+          <article class="guide-block" id="pitfalls">
+            <h2 data-zh="2. 新手必看避坑要点" data-en="2. Key Beginner Pitfalls">2. 新手必看避坑要点</h2>
+            <ul>
+              <li data-zh="技能与物品都要「装备」才会生效：在技能页把技能升完级还不算完，必须手动装备到技能栏里才会生效；同理，药水、饮剂、卷轴等战斗道具也必须先「装备」进战斗快捷栏，才能带入战局使用。"
+                  data-en="Equip skills and items to use them: leveling up abilities is not enough—you must equip them. Potions, draughts, and scrolls must also be equipped into battle slots before combat.">
+                技能与物品都要「装备」才会生效：在技能页把技能升完级还不算完，必须手动装备到技能栏里才会生效；同理，药水、饮剂、卷轴等战斗道具也必须先「装备」进战斗快捷栏，才能带入战局使用。
+              </li>
+              <li data-zh="装备技能需要凑齐三件同类才能触发：布甲（Cloth）、轻甲（Light）、重甲（Heavy）各自对应不同的护甲熟练度技能。想吃满护甲技能效果，至少要穿齐同类型三件以上；散件混穿太多会直接丢掉装备技能加成，武器与流派（单手/双手/双持/法杖）也是同理，别乱混搭。"
+                  data-en="Wear at least 3 matching armor pieces: Cloth, Light, and Heavy armor each unlock their own proficiency bonuses. Mixing too many pieces disables those bonuses—same principle applies to weapon styles.">
+                装备技能需要凑齐三件同类才能触发：布甲（Cloth）、轻甲（Light）、重甲（Heavy）各自对应不同的护甲熟练度技能。想吃满护甲技能效果，至少要穿齐同类型三件以上；散件混穿太多会直接丢掉装备技能加成，武器与流派（单手/双手/双持/法杖）也是同理，别乱混搭。
+              </li>
+              <li data-zh="每日刷新时间是 UTC 0:00（北京时间早 8:00）：HV 使用世界协调时，每日签到奖励（Dawn Bonus）、竞技场每日场次等都在北京时间早上 8 点刷新，不是凌晨 0 点。"
+                  data-en="Daily reset is 00:00 UTC (08:00 Beijing Time): daily bonuses and arena resets happen at UTC midnight.">
+                每日刷新时间是 UTC 0:00（北京时间早 8:00）：HV 使用世界协调时，每日签到奖励（Dawn Bonus）、竞技场每日场次等都在北京时间早上 8 点刷新，不是凌晨 0 点。
+              </li>
+              <li data-zh="随机遭遇战（Random Encounter）奖励很香：平时逛站或刷本间隔触发的遭遇战收益非常不错（经验、C 币以及每日最多 60 片的灵魂碎片 Soul Fragments），有空可以多多留意顺手打掉。"
+                  data-en="Don't miss Random Encounters: they offer great EXP, Credits, and up to 60 Soul Fragments per day.">
+                随机遭遇战（Random Encounter）奖励很香：平时逛站或刷本间隔触发的遭遇战收益非常不错（经验、C 币以及每日最多 60 片的灵魂碎片 Soul Fragments），有空可以多多留意顺手打掉。
+              </li>
+              <li data-zh="留意体力（Stamina）和小马答题（RiddleMaster）：体力每小时恢复 1 点，战斗按回合消耗，归零会进入精疲力竭状态拿不到掉落；战斗中弹出小马验证码别乱选，答对会给增益 Buff，答错会狠扣体力。"
+                  data-en="Watch Stamina and RiddleMaster: stamina regenerates 1/hour and drains by combat rounds (0 = Exhausted, no loot). Answer RiddleMaster carefully—correct answers give a buff, wrong answers drain stamina.">
+                留意体力（Stamina）和小马答题（RiddleMaster）：体力每小时恢复 1 点，战斗按回合消耗，归零会进入精疲力竭状态拿不到掉落；战斗中弹出小马验证码别乱选，答对会给增益 Buff，答错会狠扣体力。
+              </li>
+            </ul>
+          </article>
+
+          <article class="guide-block" id="isekai">
+            <h2 data-zh="3. 新人推荐去异世界（Isekai / isk）" data-en="3. Try Isekai (Seasonal World)">3. 新人推荐去异世界（Isekai / isk）</h2>
+            <ul>
+              <li data-zh="什么是异世界（isk）：可以理解为 HV 的「赛季服」，每隔一段时间会开启新赛季并重置角色等级与进度。"
+                  data-en="What is Isekai: HV's seasonal server that periodically resets character level and progression.">
+                什么是异世界（isk）：可以理解为 HV 的「赛季服」，每隔一段时间会开启新赛季并重置角色等级与进度。
+              </li>
+              <li data-zh="收益不会白打：你在异世界掉落的材料、装备等战利品，在赛季结束后会统一送回主世界（Persistent），相当于零风险帮主世界攒家底。"
+                  data-en="Loot carries over: materials and equipment earned in Isekai are sent back to your Persistent world account when the season ends.">
+                收益不会白打：你在异世界掉落的材料、装备等战利品，在赛季结束后会统一送回主世界（Persistent），相当于零风险帮主世界攒家底。
+              </li>
+              <li data-zh="自带额外加成：异世界有额外的属性点加成和更快的开荒体验，非常推荐新人去多体验体验，既能加深对机制的理解，又能给主世界带回启动资金。"
+                  data-en="Bonus attributes &amp; faster pace: Isekai grants extra attribute bonuses, making it ideal for new players to learn the game while building resources.">
+                自带额外加成：异世界有额外的属性点加成和更快的开荒体验，非常推荐新人去多体验体验，既能加深对机制的理解，又能给主世界带回启动资金。
+              </li>
+            </ul>
+          </article>
+
+          <article class="guide-block" id="stats">
+            <h2 data-zh="4. 六大属性与前期加点" data-en="4. Six Primary Attributes &amp; Early Allocation">4. 六大属性与前期加点</h2>
+            <p data-zh="HV 角色有六项基础属性，同时所有属性点都会顺带提供少量灵力（SP）上限与回复："
+               data-en="Characters have six primary attributes, all of which also grant minor Spirit (SP) scaling:">
+              HV 角色有六项基础属性，同时所有属性点都会顺带提供少量灵力（SP）上限与回复：
+            </p>
+            <div class="stat-grid">
+              <div class="stat-item">
+                <strong data-zh="力量 Strength (STR)" data-en="Strength (STR)">力量 Strength (STR)</strong>
+                <span data-zh="提升物理伤害与物理暴击。" data-en="Increases physical damage and physical crit chance.">提升物理伤害与物理暴击。</span>
+              </div>
+              <div class="stat-item">
+                <strong data-zh="灵巧 Dexterity (DEX)" data-en="Dexterity (DEX)">灵巧 Dexterity (DEX)</strong>
+                <span data-zh="提升物理伤害与暴击；每 25 点增加命中率与招架（Parry）。" data-en="Boosts physical damage/crit; +1% Accuracy and Parry per 25 pts.">提升物理伤害与暴击；每 25 点增加命中率与招架（Parry）。</span>
+              </div>
+              <div class="stat-item">
+                <strong data-zh="敏捷 Agility (AGI)" data-en="Agility (AGI)">敏捷 Agility (AGI)</strong>
+                <span data-zh="提升物理减伤；每 25 点增加基础闪避（Evade）。" data-en="Boosts physical mitigation; +1% base Evade per 25 pts.">提升物理减伤；每 25 点增加基础闪避（Evade）。</span>
+              </div>
+              <div class="stat-item">
+                <strong data-zh="体质 Endurance (END)" data-en="Endurance (END)">体质 Endurance (END)</strong>
+                <span data-zh="提升最大生命值（HP）、生命回复以及物/魔双减伤。" data-en="Increases max HP, HP regen, and both physical &amp; magical mitigation.">提升最大生命值（HP）、生命回复以及物/魔双减伤。</span>
+              </div>
+              <div class="stat-item">
+                <strong data-zh="智力 Intelligence (INT)" data-en="Intelligence (INT)">智力 Intelligence (INT)</strong>
+                <span data-zh="提升魔法伤害与魔法暴击（后期法师核心）。" data-en="Increases magical damage and magical crit (core for late-game Mages).">提升魔法伤害与魔法暴击（后期法师核心）。</span>
+              </div>
+              <div class="stat-item">
+                <strong data-zh="智慧 Wisdom (WIS)" data-en="Wisdom (WIS)">智慧 Wisdom (WIS)</strong>
+                <span data-zh="提升最大 MP、回蓝与魔抗；每 25 点增加法术命中与抵抗（Resist）。" data-en="Boosts max MP, MP regen, mag mitigation; +1% spell accuracy &amp; resist per 25 pts.">提升最大 MP、回蓝与魔抗；每 25 点增加法术命中与抵抗（Resist）。</span>
+              </div>
+            </div>
+            <ul>
+              <li data-zh="前期不用点智力，不用怕「脑袋空空」：前期蓝量、装备和技能点都支撑不起法师，所以笨笨的完全没关系！"
+                  data-en="Skip Intelligence early on: early gear and skill points cannot sustain a Mage yet, so it's totally fine to stay low-INT.">
+                前期不用点智力，不用怕「脑袋空空」：前期蓝量、装备和技能点都支撑不起法师，所以笨笨的完全没关系！
+              </li>
+              <li data-zh="开荒多点敏捷（AGI）、灵巧（DEX）和体质（END）：更抗打、更不容易 Miss，配合物理输出属性（STR）过渡最安逸。"
+                  data-en="Invest in AGI, DEX, and END early (plus STR for melee damage) for much better survivability and accuracy.">
+                开荒多点敏捷（AGI）、灵巧（DEX）和体质（END）：更抗打、更不容易 Miss，配合物理输出属性（STR）过渡最安逸。
+              </li>
+              <li data-zh="加错了也没关系：属性点和技能点都可以洗点重置，前期大胆尝试就好，不用有心理负担。"
+                  data-en="Mistakes are reversible: both attributes and abilities can be reset later, so feel free to experiment.">
+                加错了也没关系：属性点和技能点都可以洗点重置，前期大胆尝试就好，不用有心理负担。
+              </li>
+            </ul>
+          </article>
+
+          <article class="guide-block" id="progression">
+            <h2 data-zh="5. 成长路线：物理开荒 → 310 级转法" data-en="5. Progression: Melee Start → Lv.310 Mage">5. 成长路线：物理开荒 → 310 级转法</h2>
+            <ul>
+              <li data-zh="前期（1 ~ 300 级）老实玩物理：单手武器 + 盾牌，或者双手武器配轻甲/重甲都是非常稳健的开荒选择。容错高、不烧蓝药，优先把 HP/MP 坦克、治疗与护盾等基础生存技能点起来。"
+                  data-en="Lv.1–300 Melee progression: One-Handed + Shield or Two-Handed with Light/Heavy armor is forgiving and cheap to run. Prioritize survival skills like HP/MP Tank and healing/buffs.">
+                前期（1 ~ 300 级）老实玩物理：单手武器 + 盾牌，或者双手武器配轻甲/重甲都是非常稳健的开荒选择。容错高、不烧蓝药，优先把 HP/MP 坦克、治疗与护盾等基础生存技能点起来。
+              </li>
+              <li data-zh="阶段目标：310 级左右开始转法，然后开始更快地亏钱！到了 310 级前后，技能点终于够点满法师的关键被动（如快速破防 Faster Imperil 与主修元素法术树），可以正式转型元素法师——清图效率直接起飞，买极品法杖、打附魔、喝蓝药的开销也同步起飞。"
+                  data-en="Milestone: around Lv.310 you finally have enough skill points for core Mage passives (like Faster Imperil) to transition into an elemental Mage—faster clears, and much faster ways to spend Credits.">
+                阶段目标：310 级左右开始转法，然后开始更快地亏钱！到了 310 级前后，技能点终于够点满法师的关键被动（如快速破防 Faster Imperil 与主修元素法术树），可以正式转型元素法师——清图效率直接起飞，买极品法杖、打附魔、喝蓝药的开销也同步起飞。
+              </li>
+              <li data-zh="装备过渡小贴士：前期不用死磕无双（Peerless）或天价词缀，穿掉落的高等级优质/精良装过渡即可；铁匠铺（The Forge）的修理（Repair）记得及时点，别把耐久打空。"
+                  data-en="Gear tip: don't obsess over Peerless gear early on—use dropped upgrades and remember to Repair equipment at The Forge.">
+                装备过渡小贴士：前期不用死磕无双（Peerless）或天价词缀，穿掉落的高等级优质/精良装过渡即可；铁匠铺（The Forge）的修理（Repair）记得及时点，别把耐久打空。
+              </li>
+            </ul>
+          </article>
+
+          <article class="guide-block" id="modes">
+            <h2 data-zh="6. 日常玩法速览与中文 Wiki" data-en="6. Daily Modes &amp; Chinese Wiki">6. 日常玩法速览与中文 Wiki</h2>
+            <ul>
+              <li data-zh="竞技场（Arena）：固定波次，最稳定的经验与 C 币来源，每天随 UTC 0 点刷新。"
+                  data-en="Arena: fixed-wave challenges and the most consistent source of EXP and Credits.">
+                竞技场（Arena）：固定波次，最稳定的经验与 C 币来源，每天随 UTC 0 点刷新。
+              </li>
+              <li data-zh="压榨界（Grindfest）&amp; 道具界（Item World）：前者适合刷大量小怪与材料；后者专门用来提升单件装备的潜能（Potency），打造毕业装必刷。"
+                  data-en="Grindfest &amp; Item World: Grindfest farms mobs and materials; Item World unlocks equipment Potency for upgrading gear.">
+                压榨界（Grindfest）&amp; 道具界（Item World）：前者适合刷大量小怪与材料；后者专门用来提升单件装备的潜能（Potency），打造毕业装必刷。
+              </li>
+              <li data-zh="浴血擂台（Ring of Blood）：高强度 Boss 战，风险高、回报丰厚，适合装备成型后挑战。"
+                  data-en="Ring of Blood: high-risk, high-reward boss fights best tackled once your build is established.">
+                浴血擂台（Ring of Blood）：高强度 Boss 战，风险高、回报丰厚，适合装备成型后挑战。
+              </li>
+              <li data-zh="雪花祭坛（Snowflake's Shrine）&amp; 怪物实验室（Monster Lab）：把刷到的遗物（Artifact）拿去祭坛献祭可以博传奇/无双装备；实验室可以养自己的怪物收礼物。"
+                  data-en="Snowflake's Shrine &amp; Monster Lab: offer Artifacts at the Shrine for Legendary/Peerless gear drops, and raise monsters in the Lab for gifts.">
+                雪花祭坛（Snowflake's Shrine）&amp; 怪物实验室（Monster Lab）：把刷到的遗物（Artifact）拿去祭坛献祭可以博传奇/无双装备；实验室可以养自己的怪物收礼物。
+              </li>
+            </ul>
+
+            <div class="actions" style="margin-top:18px">
+              <a class="btn primary" href="https://ehwiki.org/wiki/HentaiVerse/Chinese" target="_blank" rel="noopener noreferrer"
+                 data-zh="📖 打开 HentaiVerse 中文 Wiki" data-en="📖 Open HentaiVerse Chinese Wiki">
+                📖 打开 HentaiVerse 中文 Wiki
+              </a>
+              <a class="btn" href="https://tieba.baidu.com/f?kw=hv%E7%BD%91%E9%A1%B5%E6%B8%B8%E6%88%8F" target="_blank" rel="noopener noreferrer"
+                 data-zh="💬 百度贴吧 · HV网页游戏吧" data-en="💬 Baidu Tieba (HV Community)">
+                💬 百度贴吧 · HV网页游戏吧
+              </a>
+              <a class="btn tg" href="https://t.me/HentaiverseApp_Chat" target="_blank" rel="noopener noreferrer"
+                 data-zh="✈️ 加入 Telegram 交流群组" data-en="✈️ Join Telegram Group">
+                ✈️ 加入 Telegram 交流群组
+              </a>
             </div>
           </article>
         </div>
@@ -154,10 +236,13 @@
     <div class="wrap footer-inner">
       <span data-zh="HentaiverseAPP · 与 Antigravity 共同打造" data-en="HentaiverseAPP · Co-built with Antigravity">HentaiverseAPP · 与 Antigravity 共同打造</span>
       <div class="footer-links">
-        <a href="../">主页</a>
-        <a href="../screenshots/">功能截图</a>
-        <a href="../changelog/">更新日志</a>
-        <a href="https://t.me/HentaiverseApp" target="_blank" rel="noopener noreferrer">Telegram 频道</a>
+        <a href="../" data-zh="主页" data-en="Home">主页</a>
+        <a href="../screenshots/" data-zh="功能截图" data-en="Screenshots">功能截图</a>
+        <a href="../changelog/" data-zh="更新日志" data-en="Changelog">更新日志</a>
+        <a href="https://ehwiki.org/wiki/HentaiVerse/Chinese" target="_blank" rel="noopener noreferrer" data-zh="HV 中文 Wiki" data-en="HV Chinese Wiki">HV 中文 Wiki</a>
+        <a href="https://tieba.baidu.com/f?kw=hv%E7%BD%91%E9%A1%B5%E6%B8%B8%E6%88%8F" target="_blank" rel="noopener noreferrer" data-zh="HV 贴吧" data-en="HV Tieba">HV 贴吧</a>
+        <a href="https://t.me/HentaiverseApp" target="_blank" rel="noopener noreferrer" data-zh="Telegram 频道" data-en="Telegram Channel">Telegram 频道</a>
+        <a href="https://t.me/HentaiverseApp_Chat" target="_blank" rel="noopener noreferrer" data-zh="Telegram 交流群" data-en="Telegram Group">Telegram 交流群</a>
         <a href="https://github.com/1235789gzy1/HentaiverseAPP" target="_blank" rel="noopener noreferrer">GitHub</a>
       </div>
     </div>

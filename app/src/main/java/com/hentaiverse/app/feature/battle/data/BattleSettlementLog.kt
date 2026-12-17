@@ -151,7 +151,14 @@ internal class BattleLogLedger {
             if (action.turns.isNotEmpty()) {
                 if (action.round != null) round = action.round
                 // 动作响应的裸日志是新增行动；连续两次相同攻击仍是两笔事件。
-                if (action.isFullLog) merge(action) else records.addAll(action.turns)
+                if (action.isFullLog) {
+                    merge(action)
+                } else {
+                    records.addAll(action.turns)
+                    if (previous.isNotEmpty()) {
+                        previous = (previous + action.turns).takeLast(100)
+                    }
+                }
             }
             return
         }

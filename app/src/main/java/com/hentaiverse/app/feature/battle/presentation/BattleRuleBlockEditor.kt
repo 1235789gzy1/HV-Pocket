@@ -1323,13 +1323,16 @@ private fun ConditionReporterBlock(
         is RuleCondition.TargetHpCompare,
         is RuleCondition.TargetIsElite,
         is RuleCondition.AllEnemiesHaveEffect,
-        is RuleCondition.TargetEffectDurationCompare -> CondTargetColor
+        is RuleCondition.TargetEffectDurationCompare,
+        is RuleCondition.TargetNameMatches -> CondTargetColor
         is RuleCondition.PlayerHasEffect,
         is RuleCondition.PlayerVitalCompare,
         is RuleCondition.PlayerSparkTriggered,
-        is RuleCondition.PlayerEffectDurationCompare -> CondPlayerColor
+        is RuleCondition.PlayerEffectDurationCompare,
+        is RuleCondition.PlayerSpiritActive -> CondPlayerColor
         is RuleCondition.EnemyCountCompare,
-        is RuleCondition.SkillReady -> CondFieldColor
+        is RuleCondition.SkillReady,
+        is RuleCondition.RoundCompare -> CondFieldColor
     }
     val iconUrl = when (condition) {
         is RuleCondition.TargetHasEffect -> resolveEffectIconUrl(condition.effectName)
@@ -1361,6 +1364,9 @@ private fun ConditionReporterBlock(
         }
         is RuleCondition.PlayerEffectDurationCompare -> "自身倒计时" to "${BattleLogTranslator.displayEffectName(condition.effectName, "zh")} ${condition.op.symbol} ${condition.turns}T"
         is RuleCondition.TargetEffectDurationCompare -> "怪物倒计时" to "${BattleLogTranslator.displayEffectName(condition.effectName, "zh")} ${condition.op.symbol} ${condition.turns}T"
+        is RuleCondition.PlayerSpiritActive -> "灵动架势" to "已开启"
+        is RuleCondition.RoundCompare -> "当前轮次 ${condition.op.symbol}" to "第${condition.round}轮"
+        is RuleCondition.TargetNameMatches -> "怪物名称" to condition.nameQuery
     }
 
     Surface(
@@ -1772,10 +1778,10 @@ private fun ConditionToolboxSheet(
     onAddCondition: (RuleCondition) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    // 合并后的五大条件分类（底层仍产出完全兼容的 RuleCondition 序列化对象）：
+    // 合并后的八大条件分类（底层仍产出完全兼容的 RuleCondition 序列化对象）：
     // 0=装备条件(主/副手 × 种类/前缀/后缀), 1=状态效果(怪物/自身/所有怪 × 拥有/剩余回合),
-    // 2=自身资源, 3=怪物血量, 4=存活怪数
-    val condCategories = listOf("装备条件", "状态效果", "自身资源", "怪物血量", "存活怪数")
+    // 2=自身资源, 3=怪物血量, 4=存活怪数, 5=灵动架势, 6=当前轮次, 7=怪物名称
+    val condCategories = listOf("装备条件", "状态效果", "自身资源", "怪物血量", "存活怪数", "灵动架势", "当前轮次", "怪物名称")
     var categoryIdx by remember { mutableIntStateOf(0) }
     var equipHand by remember { mutableIntStateOf(0) } // 0=主手, 1=副手
     var equipAttr by remember { mutableIntStateOf(0) } // 0=种类, 1=前缀, 2=后缀
@@ -1789,6 +1795,7 @@ private fun ConditionToolboxSheet(
     var vitalOp by remember { mutableStateOf(CompareOp.LT) }
     var targetHpOp by remember { mutableStateOf(CompareOp.LT) }
     var enemyCountOp by remember { mutableStateOf(CompareOp.GTE) }
+    var roundOp by remember { mutableStateOf(CompareOp.GTE) }
 
     fun defaultValueForCurrent(): String = when (categoryIdx) {
         0 -> when {
@@ -1806,7 +1813,10 @@ private fun ConditionToolboxSheet(
         }
         2 -> "30"
         3 -> "50"
-        else -> "2"
+        4 -> "2"
+        5 -> ""
+        6 -> "10"
+        else -> "Yggdrasil"
     }
 
     val prefixPresets = remember {
@@ -1943,7 +1953,10 @@ private fun ConditionToolboxSheet(
                             else -> suffixPresets
                         }
                         2, 3 -> listOf("20", "30", "40", "50", "70")
-                        else -> listOf("1", "2", "3", "4", "5")
+                        4 -> listOf("1", "2", "3", "4", "5")
+                        5 -> emptyList()
+                        6 -> listOf("1", "5", "10", "15", "20")
+                        else -> listOf("Yggdrasil", "Konata", "Ryouko")
                     }
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
@@ -1982,7 +1995,7 @@ private fun ConditionToolboxSheet(
                     }
                 }
             }
-            if (categoryIdx == 2 || categoryIdx == 3 || categoryIdx == 4) {
+            if (categoryIdx == 2 || categoryIdx == 3 || categoryIdx == 4 || categoryIdx == 6) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1992,7 +2005,8 @@ private fun ConditionToolboxSheet(
                     val currentOp = when (categoryIdx) {
                         2 -> vitalOp
                         3 -> targetHpOp
-                        else -> enemyCountOp
+                        4 -> enemyCountOp
+                        else -> roundOp
                     }
                     listOf(CompareOp.LT, CompareOp.LTE, CompareOp.GT, CompareOp.GTE, CompareOp.EQ).forEach { op ->
                         FilterChip(
@@ -2001,7 +2015,8 @@ private fun ConditionToolboxSheet(
                                 when (categoryIdx) {
                                     2 -> vitalOp = op
                                     3 -> targetHpOp = op
-                                    else -> enemyCountOp = op
+                                    4 -> enemyCountOp = op
+                                    else -> roundOp = op
                                 }
                             },
                             label = { Text(op.symbol, style = MaterialTheme.typography.labelSmall) },
@@ -2041,21 +2056,31 @@ private fun ConditionToolboxSheet(
                 FilterChip(
                     selected = condNegated,
                     onClick = { condNegated = !condNegated },
-                    label = { Text(if (condNegated) "否（取反）" else "是") },
+                    label = {
+                        Text(
+                            if (categoryIdx == 5) {
+                                if (condNegated) "未开启灵动架势" else "已开启灵动架势"
+                            } else {
+                                if (condNegated) "否（取反）" else "是"
+                            },
+                        )
+                    },
                 )
-                OutlinedTextField(
-                    value = condValue,
-                    onValueChange = { condValue = it },
-                    placeholder = { Text("点选上方预设或输入自定义字符") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
+                if (categoryIdx != 5) {
+                    OutlinedTextField(
+                        value = condValue,
+                        onValueChange = { condValue = it },
+                        placeholder = { Text("点选上方预设或输入自定义字符") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
 
             Button(
                 onClick = {
                     val v = condValue.trim()
-                    if (v.isEmpty()) return@Button
+                    if (categoryIdx != 5 && v.isEmpty()) return@Button
                     val cond = when (categoryIdx) {
                         0 -> when {
                             equipHand == 0 && equipAttr == 0 -> RuleCondition.WeaponCategoryIs(v, condNegated)
@@ -2074,7 +2099,10 @@ private fun ConditionToolboxSheet(
                         }
                         2 -> RuleCondition.PlayerVitalCompare(vitalKind, vitalOp, v.toIntOrNull() ?: 30, condNegated)
                         3 -> RuleCondition.TargetHpCompare(targetHpOp, v.toIntOrNull() ?: 50, condNegated)
-                        else -> RuleCondition.EnemyCountCompare(enemyCountOp, v.toIntOrNull() ?: 2, condNegated)
+                        4 -> RuleCondition.EnemyCountCompare(enemyCountOp, v.toIntOrNull() ?: 2, condNegated)
+                        5 -> RuleCondition.PlayerSpiritActive(condNegated)
+                        6 -> RuleCondition.RoundCompare(roundOp, v.toIntOrNull() ?: 10, condNegated)
+                        else -> RuleCondition.TargetNameMatches(v, condNegated)
                     }
                     onAddCondition(cond)
                 },
@@ -2603,4 +2631,7 @@ private fun negateCondition(c: RuleCondition): RuleCondition = when (c) {
     is RuleCondition.AllEnemiesHaveEffect -> c.copy(negated = !c.negated)
     is RuleCondition.PlayerEffectDurationCompare -> c.copy(negated = !c.negated)
     is RuleCondition.TargetEffectDurationCompare -> c.copy(negated = !c.negated)
+    is RuleCondition.PlayerSpiritActive -> c.copy(negated = !c.negated)
+    is RuleCondition.RoundCompare -> c.copy(negated = !c.negated)
+    is RuleCondition.TargetNameMatches -> c.copy(negated = !c.negated)
 }

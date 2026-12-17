@@ -1,6 +1,12 @@
 package com.hentaiverse.app.feature.battle.data
 
 import com.hentaiverse.app.core.hv.SkillTargetRegistry
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import javax.inject.Inject
@@ -35,6 +41,144 @@ class BattleParser @Inject constructor() {
     ): Pair<BattleSnapshot, BattlePage> {
         val doc = Jsoup.parse(html, baseUri)
         return BattleSnapshot.fromDocument(doc) to parseDocument(doc, html, baseUri)
+    }
+
+    /**
+     * 直接解析 HV `POST /json` 返回的增量 DOM 片段（对齐官方 `hvc.js` `process_action`），
+     * 正常回合仅需 1 次网络往返即可更新全部战斗面板，省去多余的整页 `GET /`。
+     *
+     * 返回 null 表示需要回退整页 `GET /`（出现 `error` / `reload` / `pane_completion` / 小马验证 / 缺少核心面板）。
+     */
+    internal fun parseActionJsonResponse(
+        jsonBody: String,
+        previousPage: BattlePage,
+        baseUri: String = "https://hentaiverse.org/",
+    ): Pair<BattleSnapshot, BattlePage>? {
+        val trimmed = jsonBody.trim()
+        if (!trimmed.startsWith("{")) return null
+        val root = runCatching { Json.parseToJsonElement(trimmed) }.getOrNull() as? JsonObject ?: return null
+
+        fun nonBlankString(key: String): String? {
+            val el = root[key] ?: return null
+            if (el is JsonNull) return null
+            return (el as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+        }
+
+        // 错误、要求重载、轮次结束/胜负面板、或小马验证 -> 回退整页 GET
+        if (root["error"] != null && root["error"] !is JsonNull) return null
+        if (root["reload"] != null && root["reload"] !is JsonNull) return null
+        if (nonBlankString("pane_completion") != null) return null
+        if (trimmed.contains("riddlemaster", ignoreCase = true) || trimmed.contains("riddleform", ignoreCase = true)) {
+            return null
+        }
+
+        val vitalsHtml = nonBlankString("pane_vitals")
+        val monsterHtml = nonBlankString("pane_monster")
+        if (vitalsHtml == null && monsterHtml == null) return null
+
+        val effectsHtml = nonBlankString("pane_effects")
+        val actionHtml = nonBlankString("pane_action")
+        val quickbarHtml = nonBlankString("pane_quickbar")
+        val skillsHtml = nonBlankString("table_skills")
+        val magicHtml = nonBlankString("table_magic")
+        val itemHtml = nonBlankString("pane_item")
+
+        // 按 hvc.js 逻辑将本回合新增 textlog 倒序拼成 #textlog 表格（最新行在前）
+        val textlogArray = root["textlog"] as? JsonArray
+        val textlogRowsHtml = buildString {
+            if (textlogArray != null && textlogArray.isNotEmpty()) {
+                for (i in textlogArray.lastIndex downTo 0) {
+                    val obj = textlogArray[i] as? JsonObject ?: continue
+                    val t = (obj["t"] as? JsonPrimitive)?.contentOrNull ?: continue
+                    val c = (obj["c"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                    append("<tr><td class=\"tl").append(c).append("\">").append(t).append("</td></tr>")
+                }
+                append("<tr><td class=\"tls\"></td></tr>")
+            }
+        }
+
+        val syntheticHtml = buildString(capacity = trimmed.length + 256) {
+            append("<html><body>")
+            if (vitalsHtml != null) append("<div id=\"pane_vitals\">").append(vitalsHtml).append("</div>")
+            if (effectsHtml != null) append("<div id=\"pane_effects\">").append(effectsHtml).append("</div>")
+            if (actionHtml != null) append("<div id=\"pane_action\">").append(actionHtml).append("</div>")
+            if (quickbarHtml != null) {
+                if (quickbarHtml.contains("id=\"quickbar\"", ignoreCase = true) ||
+                    quickbarHtml.contains("id='quickbar'", ignoreCase = true)
+                ) {
+                    append("<div id=\"pane_quickbar\">").append(quickbarHtml).append("</div>")
+                } else {
+                    append("<div id=\"pane_quickbar\"><div id=\"quickbar\">").append(quickbarHtml).append("</div></div>")
+                }
+            }
+            if (skillsHtml != null) append("<table id=\"table_skills\">").append(skillsHtml).append("</table>")
+            if (magicHtml != null) append("<table id=\"table_magic\">").append(magicHtml).append("</table>")
+            if (itemHtml != null) append("<div id=\"pane_item\">").append(itemHtml).append("</div>")
+            if (monsterHtml != null) append("<div id=\"pane_monster\">").append(monsterHtml).append("</div>")
+            if (textlogRowsHtml.isNotEmpty()) append("<table id=\"textlog\">").append(textlogRowsHtml).append("</table>")
+            append("</body></html>")
+        }
+
+        val doc = Jsoup.parse(syntheticHtml, baseUri)
+        val newLogEntries = if (textlogRowsHtml.isNotEmpty()) parseLog(doc) else emptyList()
+        val mergedLog = (newLogEntries + previousPage.log).take(200)
+        val playerEffects = if (effectsHtml != null) {
+            parseEffectsFromImgs(doc.select("#pane_effects img"))
+        } else {
+            previousPage.playerEffects
+        }
+        val vitals = if (vitalsHtml != null) {
+            parseVitals(doc, playerEffects, mergedLog)
+        } else {
+            previousPage.vitals
+        }
+        val cooldowns = BattleCooldowns.fromLog(doc)
+        val quickSkills = if (quickbarHtml != null) {
+            parseQuickSkills(doc, cooldowns)
+        } else {
+            previousPage.quickSkills
+        }
+        val actions = if (actionHtml != null) {
+            parseActions(doc)
+        } else {
+            previousPage.actions
+        }
+        val items = if (itemHtml != null) {
+            parseItems(doc)
+        } else {
+            previousPage.items
+        }
+        val enemies = if (monsterHtml != null) {
+            parseEnemies(doc)
+        } else {
+            previousPage.enemies
+        }
+        val spells = if (magicHtml != null || skillsHtml != null) {
+            parseSpells(doc, quickSkills)
+        } else {
+            previousPage.spells
+        }
+        val sparkTriggered = previousPage.sparkTriggered || detectSparkTriggered(doc, newLogEntries)
+
+        val actionSnapshot = BattleSnapshot.fromActionResponse(trimmed)
+        if (actionSnapshot.isFinal || actionSnapshot.nextRound || actionSnapshot.isRiddle) {
+            return null
+        }
+
+        val updatedPage = previousPage.copy(
+            isInBattle = true,
+            vitals = vitals,
+            playerEffects = playerEffects,
+            sparkTriggered = sparkTriggered,
+            actions = actions,
+            quickSkills = quickSkills,
+            items = items,
+            enemies = enemies,
+            spells = spells,
+            log = mergedLog,
+            riddle = null,
+        )
+        return actionSnapshot to updatedPage
     }
 
     /** 复用已解析的 [doc]，避免重复解析。 */

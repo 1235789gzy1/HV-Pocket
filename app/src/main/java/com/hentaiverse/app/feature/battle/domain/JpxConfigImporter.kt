@@ -1,0 +1,607 @@
+package com.hentaiverse.app.feature.battle.domain
+
+import com.hentaiverse.app.core.hv.HvDictionary
+import com.hentaiverse.app.feature.battle.data.BattleLogTranslator
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import java.util.UUID
+import kotlin.math.roundToInt
+
+/** JPX 配置中单个流派（如 OneHanded_General）的摘要信息，用于导入勾选弹窗。 */
+data class JpxModeSummary(
+    val modeKey: String,
+    val displayName: String,
+    val supportCount: Int,
+    val attackCount: Int,
+) {
+    val totalCount: Int get() = supportCount + attackCount
+}
+
+/** JPX 配置转换结果与兼容报告。 */
+data class JpxImportResult(
+    val rules: List<BattleRule>,
+    val importedModes: List<String>,
+    val convertedChildRules: Int,
+    val disabledForSafetyCount: Int,
+    val skippedEntries: Int,
+    val skippedConditionCounts: Map<String, Int>,
+    val warnings: List<String>,
+) {
+    /** 生成适合弹窗展示的中文转换报告。 */
+    fun buildSummaryText(): String = buildString {
+        append("已转换 ${rules.size} 个流派（共 $convertedChildRules 条子规则）")
+        if (importedModes.isNotEmpty()) {
+            append("\n流派：${importedModes.joinToString("、")}")
+        }
+        if (disabledForSafetyCount > 0) {
+            append("\n• 有 $disabledForSafetyCount 条规则因原条件全部为 JPX 专属字段，已自动禁用以防误触发（可进入编辑自行补充条件后启用）。")
+        }
+        if (skippedEntries > 0) {
+            append("\n• 已跳过 $skippedEntries 条选怪优先级（target）条目（本应用在动作积木内直接设置选怪目标）。")
+        }
+        if (skippedConditionCounts.isNotEmpty()) {
+            val top = skippedConditionCounts.entries
+                .sortedByDescending { it.value }
+                .joinToString("、") { (k, v) -> "${describeConditionKey(k)}×$v" }
+            append("\n• 以下 JPX 专属条件暂未映射已跳过：$top")
+        }
+        warnings.forEach { w ->
+            append("\n• $w")
+        }
+    }
+
+    companion object {
+        private fun describeConditionKey(key: String): String = when (key) {
+            "tTypes" -> "怪物分级(tTypes)"
+            "floor" -> "塔层(floor)"
+            "battleTypes" -> "战斗类型(battleTypes)"
+            "world" -> "世界(world)"
+            "tDaysSinceUpdate" -> "图鉴天数(tDaysSinceUpdate)"
+            "pActionCounts" -> "动作次数(pActionCounts)"
+            "activeBosses" -> "存活Boss数(activeBosses)"
+            "defeatedMonsters" -> "已击杀数(defeatedMonsters)"
+            else -> key
+        }
+    }
+}
+
+/**
+ * JPX 战斗配置文件（`cfgBattle_Persistent.txt` / `cfgBattle_Isekai.txt` 或单流派 JSON）
+ * 解析与转换器：将 JPX 的 `supports` + `attacks` 规则转换为本应用的可视化积木规则树。
+ */
+object JpxConfigImporter {
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
+
+    /** 快速判断一段 JSON 文本是否为 JPX 战斗配置文件。 */
+    fun isJpxConfig(raw: String): Boolean {
+        val root = parseObject(raw) ?: return false
+        if (isModeObject(root)) return true
+        if ("battleVersion" in root) return true
+        return root.values.any { it is JsonObject && isModeObject(it) }
+    }
+
+    /** 扫描 JPX 配置中的所有非空流派，供用户勾选导入。 */
+    fun inspectModes(raw: String): Result<List<JpxModeSummary>> = runCatching {
+        val root = parseObject(raw) ?: error("不是有效的 JSON 对象")
+        val modes = extractModeMap(root)
+        require(modes.isNotEmpty()) { "未在配置中找到包含规则的 JPX 流派" }
+        modes.map { (key, obj) ->
+            val supports = (obj["supports"] as? JsonArray)?.size ?: 0
+            val attacks = (obj["attacks"] as? JsonArray)?.size ?: 0
+            JpxModeSummary(
+                modeKey = key,
+                displayName = formatModeDisplayName(key),
+                supportCount = supports,
+                attackCount = attacks,
+            )
+        }
+    }
+
+    /**
+     * 将 JPX 配置转换为本应用的 [BattleRule] 列表。
+     * @param selectedModeKeys 指定要导入的流派键；为 null 时导入全部非空流派。
+     */
+    fun convert(
+        raw: String,
+        selectedModeKeys: Set<String>? = null,
+    ): Result<JpxImportResult> = runCatching {
+        val root = parseObject(raw) ?: error("不是有效的 JSON 对象")
+        val allModes = extractModeMap(root)
+        require(allModes.isNotEmpty()) { "未在配置中找到包含规则的 JPX 流派" }
+
+        val targetModes = if (selectedModeKeys == null) {
+            allModes
+        } else {
+            allModes.filterKeys { it in selectedModeKeys }
+        }
+        require(targetModes.isNotEmpty()) { "请至少选择一个流派进行导入" }
+
+        val skippedConditionCounts = LinkedHashMap<String, Int>()
+        val warnings = mutableListOf<String>()
+        val rules = mutableListOf<BattleRule>()
+        val importedModeNames = mutableListOf<String>()
+        var totalChildRules = 0
+        var disabledForSafety = 0
+        var skippedEntries = 0
+
+        // 检测同一武器是否同时导入了 General 与 Tower，避免非爬塔时冲突
+        val selectedPrefixesWithGeneral = targetModes.keys
+            .filter { it.endsWith("_General", ignoreCase = true) }
+            .map { it.substringBeforeLast("_").lowercase() }
+            .toSet()
+
+        for ((modeKey, modeObj) in targetModes) {
+            val childRules = mutableListOf<BattleRule>()
+            val supports = modeObj["supports"] as? JsonArray ?: JsonArray(emptyList())
+            val attacks = modeObj["attacks"] as? JsonArray ?: JsonArray(emptyList())
+
+            for (entry in supports) {
+                val obj = entry as? JsonObject ?: continue
+                when (val converted = convertEntry(obj, isSupport = true, skippedConditionCounts)) {
+                    is EntryConversion.Rule -> {
+                        if (converted.disabledForSafety) disabledForSafety++
+                        childRules += converted.rule
+                    }
+                    EntryConversion.SkippedTarget -> skippedEntries++
+                    EntryConversion.Ignored -> Unit
+                }
+            }
+            for (entry in attacks) {
+                val obj = entry as? JsonObject ?: continue
+                when (val converted = convertEntry(obj, isSupport = false, skippedConditionCounts)) {
+                    is EntryConversion.Rule -> {
+                        if (converted.disabledForSafety) disabledForSafety++
+                        childRules += converted.rule
+                    }
+                    EntryConversion.SkippedTarget -> skippedEntries++
+                    EntryConversion.Ignored -> Unit
+                }
+            }
+
+            if (childRules.isEmpty()) continue
+
+            val modePrefix = modeKey.substringBeforeLast("_", missingDelimiterValue = modeKey).lowercase()
+            val isTowerWithGeneral = modeKey.endsWith("_Tower", ignoreCase = true) &&
+                modePrefix in selectedPrefixesWithGeneral
+            if (isTowerWithGeneral) {
+                warnings += "「${formatModeDisplayName(modeKey)}」因同时导入了通用流派已默认关闭，爬塔时手动开启即可。"
+            }
+
+            val displayName = formatModeDisplayName(modeKey)
+            val parentRule = BattleRule(
+                id = UUID.randomUUID().toString(),
+                name = "[JPX] $displayName",
+                enabled = !isTowerWithGeneral,
+                logic = ConditionLogic.ALL,
+                conditions = weaponConditionsForMode(modeKey),
+                childRules = childRules,
+            )
+            rules += parentRule
+            importedModeNames += displayName
+            totalChildRules += childRules.size
+        }
+
+        require(rules.isNotEmpty()) { "所选流派中没有可转换的规则条目" }
+
+        JpxImportResult(
+            rules = rules,
+            importedModes = importedModeNames,
+            convertedChildRules = totalChildRules,
+            disabledForSafetyCount = disabledForSafety,
+            skippedEntries = skippedEntries,
+            skippedConditionCounts = skippedConditionCounts,
+            warnings = warnings,
+        )
+    }
+
+    private sealed interface EntryConversion {
+        data class Rule(val rule: BattleRule, val disabledForSafety: Boolean) : EntryConversion
+        data object SkippedTarget : EntryConversion
+        data object Ignored : EntryConversion
+    }
+
+    private fun convertEntry(
+        obj: JsonObject,
+        isSupport: Boolean,
+        skippedConditionCounts: MutableMap<String, Int>,
+    ): EntryConversion {
+        val type = obj.string("type") ?: return EntryConversion.Ignored
+        val name = obj.string("name").orEmpty()
+        val rawConditions = (obj["conditions"] as? JsonArray)
+            ?.mapNotNull { it as? JsonObject }
+            .orEmpty()
+
+        if (type == "target") {
+            return EntryConversion.SkippedTarget
+        }
+
+        val convertedConditions = mutableListOf<RuleCondition>()
+        var hadUnsupportedCondition = false
+        var hadRecognizedNoOpCondition = false
+
+        // smartDebuff 的 tIgnoredEffects 需要映射到「存在怪物缺少状态 + 自动锁定该怪」
+        var smartDebuffEffect: String? = null
+        if (type == "smartDebuff") {
+            smartDebuffEffect = extractFirstEffectFromIgnored(rawConditions) ?: name.takeIf { it.isNotBlank() }
+            if (!smartDebuffEffect.isNullOrBlank()) {
+                convertedConditions += RuleCondition.AllEnemiesHaveEffect(
+                    effectName = smartDebuffEffect,
+                    negated = true,
+                )
+            }
+        }
+
+        for (condObj in rawConditions) {
+            val key = condObj.string("key") ?: continue
+            if (type == "smartDebuff" && key == "tIgnoredEffects") {
+                // 已通过 AllEnemiesHaveEffect + RuleTargetFilter.ByEffect 表达
+                hadRecognizedNoOpCondition = true
+                continue
+            }
+            when (val res = convertCondition(key, condObj["value"])) {
+                is ConditionConversion.Mapped -> convertedConditions += res.conditions
+                ConditionConversion.NoOp -> hadRecognizedNoOpCondition = true
+                ConditionConversion.Unsupported -> {
+                    hadUnsupportedCondition = true
+                    skippedConditionCounts[key] = (skippedConditionCounts[key] ?: 0) + 1
+                }
+            }
+        }
+
+        val actions: List<RuleAction>
+        val label: String
+
+        when (type) {
+            "item" -> {
+                if (name.isBlank()) return EntryConversion.Ignored
+                actions = listOf(RuleAction.UseItem(itemQuery = name))
+                label = "道具 · ${HvDictionary.item(name, "zh")}"
+            }
+            "spellSupport", "spellDamage", "spell", "skill" -> {
+                if (name.isBlank()) return EntryConversion.Ignored
+                actions = listOf(RuleAction.CastSkill(skillQuery = name))
+                val prefix = when (type) {
+                    "spellSupport" -> "辅助"
+                    "spellDamage" -> "法术"
+                    "skill" -> "技能"
+                    else -> "施法"
+                }
+                label = "$prefix · ${BattleLogTranslator.displayEffectName(name, "zh")}"
+            }
+            "smartDebuff" -> {
+                if (name.isBlank()) return EntryConversion.Ignored
+                val filterEffect = smartDebuffEffect ?: name
+                actions = listOf(
+                    RuleAction.CastSkill(
+                        skillQuery = name,
+                        targetFilter = RuleTargetFilter.ByEffect(filterEffect, negated = true),
+                    ),
+                )
+                label = "智能减益 · ${BattleLogTranslator.displayEffectName(name, "zh")}"
+            }
+            "toggle" -> {
+                if (!name.equals("Spirit", ignoreCase = true)) return EntryConversion.Ignored
+                val wantOn = (obj["toggled"] as? JsonPrimitive)?.booleanOrNull ?: true
+                // 开启灵动架势前先确认当前未开启，避免反复开关
+                convertedConditions.add(0, RuleCondition.PlayerSpiritActive(negated = wantOn))
+                actions = listOf(RuleAction.BasicAction("spirit"))
+                label = if (wantOn) "开启灵动架势" else "关闭灵动架势"
+            }
+            "stop" -> {
+                val msg = obj.string("customMessage").orEmpty().ifBlank { "触发 JPX 暂停条件" }
+                actions = listOf(
+                    RuleAction.PauseHoldAttack(message = msg),
+                    RuleAction.GuiAlert(
+                        title = "JPX 规则暂停",
+                        message = msg,
+                        severity = GuiAlertSeverity.WARNING,
+                    ),
+                )
+                label = "暂停提醒 · $msg"
+            }
+            "normalAttack" -> {
+                actions = listOf(RuleAction.BasicAction("attack"))
+                label = "普通攻击"
+            }
+            else -> return EntryConversion.Ignored
+        }
+
+        // 安全防呆：若原条目带有条件，但全部条件均因不支持被跳过，则默认禁用，避免无条件循环触发（如 Scan）
+        val disabledForSafety = rawConditions.isNotEmpty() &&
+            convertedConditions.isEmpty() &&
+            hadUnsupportedCondition &&
+            !hadRecognizedNoOpCondition
+
+        val rule = BattleRule(
+            id = UUID.randomUUID().toString(),
+            name = if (isSupport) "[辅助] $label" else label,
+            enabled = !disabledForSafety,
+            logic = ConditionLogic.ALL,
+            conditions = convertedConditions,
+        ).withActions(actions)
+
+        return EntryConversion.Rule(rule = rule, disabledForSafety = disabledForSafety)
+    }
+
+    private sealed interface ConditionConversion {
+        data class Mapped(val conditions: List<RuleCondition>) : ConditionConversion
+        data object NoOp : ConditionConversion
+        data object Unsupported : ConditionConversion
+    }
+
+    private fun convertCondition(key: String, value: JsonElement?): ConditionConversion {
+        return when (key) {
+            "pHP" -> convertRatioRange(value) { op, pct ->
+                RuleCondition.PlayerVitalCompare(VitalKind.HP, op, pct)
+            }
+            "pMP" -> convertRatioRange(value) { op, pct ->
+                RuleCondition.PlayerVitalCompare(VitalKind.MP, op, pct)
+            }
+            "pSP" -> convertRatioRange(value) { op, pct ->
+                RuleCondition.PlayerVitalCompare(VitalKind.SP, op, pct)
+            }
+            "pOC" -> convertOverchargeRange(value)
+            "tHP" -> convertRatioRange(value) { op, pct ->
+                RuleCondition.TargetHpCompare(op, pct)
+            }
+            "pEffects" -> convertEffectCondition(value, isPlayer = true, isIgnored = false)
+            "pIgnoredEffects" -> convertEffectCondition(value, isPlayer = true, isIgnored = true)
+            "tEffects" -> convertEffectCondition(value, isPlayer = false, isIgnored = false)
+            "tIgnoredEffects" -> convertEffectCondition(value, isPlayer = false, isIgnored = true)
+            "pSpiritStatus" -> {
+                val active = (value as? JsonPrimitive)?.booleanOrNull ?: return ConditionConversion.Unsupported
+                ConditionConversion.Mapped(listOf(RuleCondition.PlayerSpiritActive(negated = !active)))
+            }
+            "monsters", "activeMonsters" -> convertIntRange(value, minTrivial = 1, maxTrivial = 10) { op, n ->
+                RuleCondition.EnemyCountCompare(op, n)
+            }
+            "roundCurrent" -> convertIntRange(value, minTrivial = 1, maxTrivial = 9000) { op, n ->
+                RuleCondition.RoundCompare(op, n)
+            }
+            "tName" -> convertTargetName(value)
+            else -> ConditionConversion.Unsupported
+        }
+    }
+
+    private fun convertRatioRange(
+        value: JsonElement?,
+        factory: (CompareOp, Int) -> RuleCondition,
+    ): ConditionConversion {
+        val arr = value as? JsonArray ?: return ConditionConversion.Unsupported
+        if (arr.size < 2) return ConditionConversion.Unsupported
+        val minVal = (arr[0] as? JsonPrimitive)?.doubleOrNull ?: return ConditionConversion.Unsupported
+        val maxVal = (arr[1] as? JsonPrimitive)?.doubleOrNull ?: return ConditionConversion.Unsupported
+        val minPct = (minVal * 100.0).roundToInt().coerceIn(0, 100)
+        val maxPct = (maxVal * 100.0).roundToInt().coerceIn(0, 100)
+        val out = mutableListOf<RuleCondition>()
+        if (minPct > 0) out += factory(CompareOp.GTE, minPct)
+        if (maxPct < 100) out += factory(CompareOp.LTE, maxPct)
+        return if (out.isEmpty()) ConditionConversion.NoOp else ConditionConversion.Mapped(out)
+    }
+
+    private fun convertOverchargeRange(value: JsonElement?): ConditionConversion {
+        val arr = value as? JsonArray ?: return ConditionConversion.Unsupported
+        if (arr.size < 2) return ConditionConversion.Unsupported
+        val minOrbs = (arr[0] as? JsonPrimitive)?.doubleOrNull ?: return ConditionConversion.Unsupported
+        val maxOrbs = (arr[1] as? JsonPrimitive)?.doubleOrNull ?: return ConditionConversion.Unsupported
+        val minPct = (minOrbs * 25.0).roundToInt().coerceIn(0, 250)
+        val maxPct = (maxOrbs * 25.0).roundToInt().coerceIn(0, 250)
+        val out = mutableListOf<RuleCondition>()
+        if (minPct > 0) out += RuleCondition.PlayerVitalCompare(VitalKind.OVERCHARGE, CompareOp.GTE, minPct)
+        if (maxPct < 250) out += RuleCondition.PlayerVitalCompare(VitalKind.OVERCHARGE, CompareOp.LTE, maxPct)
+        return if (out.isEmpty()) ConditionConversion.NoOp else ConditionConversion.Mapped(out)
+    }
+
+    private fun convertIntRange(
+        value: JsonElement?,
+        minTrivial: Int,
+        maxTrivial: Int,
+        factory: (CompareOp, Int) -> RuleCondition,
+    ): ConditionConversion {
+        val arr = value as? JsonArray ?: return ConditionConversion.Unsupported
+        if (arr.size < 2) return ConditionConversion.Unsupported
+        val minVal = (arr[0] as? JsonPrimitive)?.intOrNull ?: return ConditionConversion.Unsupported
+        val maxVal = (arr[1] as? JsonPrimitive)?.intOrNull ?: return ConditionConversion.Unsupported
+        val out = mutableListOf<RuleCondition>()
+        if (minVal > minTrivial) out += factory(CompareOp.GTE, minVal)
+        if (maxVal < maxTrivial) out += factory(CompareOp.LTE, maxVal)
+        return if (out.isEmpty()) ConditionConversion.NoOp else ConditionConversion.Mapped(out)
+    }
+
+    private fun convertEffectCondition(
+        value: JsonElement?,
+        isPlayer: Boolean,
+        isIgnored: Boolean,
+    ): ConditionConversion {
+        val arr = value as? JsonArray ?: return ConditionConversion.Unsupported
+        if (arr.size < 3) return ConditionConversion.Unsupported
+        val minTurns = (arr[0] as? JsonPrimitive)?.intOrNull ?: return ConditionConversion.Unsupported
+        val maxTurns = (arr[1] as? JsonPrimitive)?.intOrNull ?: return ConditionConversion.Unsupported
+        val effectNames = arr.drop(2)
+            .mapNotNull { (it as? JsonPrimitive)?.content?.trim() }
+            .filter { it.isNotEmpty() }
+        if (effectNames.isEmpty()) return ConditionConversion.Unsupported
+
+        val out = mutableListOf<RuleCondition>()
+        for (eff in effectNames) {
+            if (isIgnored) {
+                // pIgnoredEffects / tIgnoredEffects: 期望没有该状态（或剩余回合低于下限）
+                if (minTurns <= 1 && maxTurns >= 9000) {
+                    out += if (isPlayer) {
+                        RuleCondition.PlayerHasEffect(eff, negated = true)
+                    } else {
+                        RuleCondition.TargetHasEffect(eff, negated = true)
+                    }
+                } else {
+                    out += if (isPlayer) {
+                        RuleCondition.PlayerEffectDurationCompare(eff, CompareOp.LT, minTurns.coerceAtLeast(1))
+                    } else {
+                        RuleCondition.TargetEffectDurationCompare(eff, CompareOp.LT, minTurns.coerceAtLeast(1))
+                    }
+                }
+            } else {
+                when {
+                    minTurns <= 0 && maxTurns == 0 -> {
+                        // [-1, 0, "Regen"] 表示没有该状态
+                        out += if (isPlayer) {
+                            RuleCondition.PlayerHasEffect(eff, negated = true)
+                        } else {
+                            RuleCondition.TargetHasEffect(eff, negated = true)
+                        }
+                    }
+                    minTurns <= 1 && maxTurns >= 9000 -> {
+                        // [0, 9999, "Channeling"] 表示拥有该状态
+                        out += if (isPlayer) {
+                            RuleCondition.PlayerHasEffect(eff, negated = false)
+                        } else {
+                            RuleCondition.TargetHasEffect(eff, negated = false)
+                        }
+                    }
+                    minTurns <= 0 && maxTurns > 0 -> {
+                        // [-1, 50, "Regen"] 表示缺失或剩余 <= 50 回合
+                        out += if (isPlayer) {
+                            RuleCondition.PlayerEffectDurationCompare(eff, CompareOp.LTE, maxTurns)
+                        } else {
+                            RuleCondition.TargetEffectDurationCompare(eff, CompareOp.LTE, maxTurns)
+                        }
+                    }
+                    else -> {
+                        if (minTurns > 0) {
+                            out += if (isPlayer) {
+                                RuleCondition.PlayerEffectDurationCompare(eff, CompareOp.GTE, minTurns)
+                            } else {
+                                RuleCondition.TargetEffectDurationCompare(eff, CompareOp.GTE, minTurns)
+                            }
+                        }
+                        if (maxTurns < 9000) {
+                            out += if (isPlayer) {
+                                RuleCondition.PlayerEffectDurationCompare(eff, CompareOp.LTE, maxTurns)
+                            } else {
+                                RuleCondition.TargetEffectDurationCompare(eff, CompareOp.LTE, maxTurns)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return if (out.isEmpty()) ConditionConversion.NoOp else ConditionConversion.Mapped(out)
+    }
+
+    private fun convertTargetName(value: JsonElement?): ConditionConversion {
+        return when (value) {
+            is JsonPrimitive -> {
+                val q = value.content.trim()
+                if (q.isEmpty()) ConditionConversion.Unsupported
+                else ConditionConversion.Mapped(listOf(RuleCondition.TargetNameMatches(q)))
+            }
+            is JsonArray -> {
+                val names = value.mapNotNull { (it as? JsonPrimitive)?.content?.trim() }
+                    .filter { it.isNotEmpty() }
+                if (names.isEmpty()) ConditionConversion.Unsupported
+                else ConditionConversion.Mapped(names.map { RuleCondition.TargetNameMatches(it) })
+            }
+            else -> ConditionConversion.Unsupported
+        }
+    }
+
+    private fun extractFirstEffectFromIgnored(conditions: List<JsonObject>): String? {
+        val ignored = conditions.firstOrNull { it.string("key") == "tIgnoredEffects" } ?: return null
+        val arr = ignored["value"] as? JsonArray ?: return null
+        if (arr.size < 3) return null
+        return (arr[2] as? JsonPrimitive)?.content?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun weaponConditionsForMode(modeKey: String): List<RuleCondition> {
+        val lower = modeKey.lowercase()
+        return when {
+            lower.startsWith("onehanded") || lower.startsWith("1h_") ->
+                listOf(RuleCondition.WeaponCategoryIs("单手武器"))
+            lower.startsWith("twohanded") || lower.startsWith("2h_") ->
+                listOf(RuleCondition.WeaponCategoryIs("双手武器"))
+            lower.startsWith("dualwielding") || lower.startsWith("dw_") ||
+                lower.startsWith("nitenichiryu") || lower.startsWith("ni_") ->
+                listOf(
+                    RuleCondition.WeaponCategoryIs("单手武器"),
+                    RuleCondition.OffHandCategoryIs("单手武器"),
+                )
+            lower.startsWith("staff") ->
+                listOf(RuleCondition.WeaponCategoryIs("法杖"))
+            lower.startsWith("unarmed") ->
+                listOf(RuleCondition.WeaponCategoryIs("空手/无"))
+            else -> emptyList()
+        }
+    }
+
+    private fun formatModeDisplayName(modeKey: String): String {
+        if (modeKey == "SingleMode") return "单流派配置"
+        val lower = modeKey.lowercase()
+        val styleZh = when {
+            lower.startsWith("onehanded") -> "单手物理"
+            lower.startsWith("1h_mage") -> "单手法师"
+            lower.startsWith("twohanded") -> "双手物理"
+            lower.startsWith("2h_mage") -> "双手法师"
+            lower.startsWith("dualwielding") -> "双持物理"
+            lower.startsWith("dw_mage") -> "双持法师"
+            lower.startsWith("nitenichiryu") -> "二天一流"
+            lower.startsWith("ni_mage") -> "二天法师"
+            lower.startsWith("staff") -> "法杖"
+            lower.startsWith("unarmed") -> "空手"
+            else -> modeKey.substringBeforeLast("_")
+        }
+        val contextZh = when {
+            lower.endsWith("_general") -> "通用"
+            lower.endsWith("_tower") -> "爬塔"
+            lower.endsWith("_arena") -> "竞技场"
+            lower.endsWith("_item") -> "道具界"
+            else -> modeKey.substringAfterLast("_", missingDelimiterValue = "")
+        }
+        return if (contextZh.isNotBlank() && contextZh != styleZh) {
+            "$styleZh · $contextZh"
+        } else {
+            styleZh
+        }
+    }
+
+    private fun parseObject(raw: String): JsonObject? {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("{")) return null
+        return runCatching { json.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()
+    }
+
+    private fun isModeObject(obj: JsonObject): Boolean {
+        val hasSupports = obj["supports"] is JsonArray
+        val hasAttacks = obj["attacks"] is JsonArray
+        return hasSupports && hasAttacks
+    }
+
+    private fun extractModeMap(root: JsonObject): LinkedHashMap<String, JsonObject> {
+        val out = LinkedHashMap<String, JsonObject>()
+        if (isModeObject(root)) {
+            val s = (root["supports"] as? JsonArray)?.size ?: 0
+            val a = (root["attacks"] as? JsonArray)?.size ?: 0
+            if (s + a > 0) out["SingleMode"] = root
+            return out
+        }
+        for ((k, v) in root) {
+            val obj = v as? JsonObject ?: continue
+            if (!isModeObject(obj)) continue
+            val s = (obj["supports"] as? JsonArray)?.size ?: 0
+            val a = (obj["attacks"] as? JsonArray)?.size ?: 0
+            if (s + a > 0) out[k] = obj
+        }
+        return out
+    }
+
+    private fun JsonObject.string(key: String): String? =
+        (this[key] as? JsonPrimitive)?.content?.takeIf { it != "null" }
+}

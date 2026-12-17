@@ -85,28 +85,21 @@ jobs:
           name: HentaiverseAPP ${{ github.ref_name }}
           prerelease: ${{ contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') || contains(github.ref_name, 'rc') }}
           body: |
-            ## HentaiverseAPP ${{ github.ref_name }} 首个正式版
+            ## HentaiverseAPP ${{ github.ref_name }} 更新说明
 
             专为 [HentaiVerse](https://hentaiverse.org) 打造的原生 Android 客户端（Kotlin + Jetpack Compose + Material 3），支持 **Android 8.0+（arm64-v8a）**。
 
-            ### 核心功能亮点
-            - **积木式条件判断引擎**：可视化嵌套条件与多动作串联（支持按主手武器细分类型、前后缀、自身/怪物 Buff 与倒计时、HP/MP/SP/OC 阈值与目标筛选自动施法或使用道具），支持长按拖拽排序与 JSON 剪贴板导入分享。
-            - **快捷宏与防误触机制**：自由编排自身增益/治疗/饮剂/卷轴一键宏，支持单步顺序触发或一键全放，内置「单击 / 点击 2 次确认 / 长按 3 秒蓄力」三种防误触模式与分级振动反馈。
-            - **战斗操控与实时监测**：长按目标连击、伤害跳字、低生命火花危险闪烁警告、效果剩余 3 回合闪烁提示；顶栏实时显示当前刷速（次/秒）与通讯延迟（ms）分级指示；战后完整结算收益、道具消耗与伤害统计。
-            - **深度打磨的横屏与旋转适配**：支持「原生双列横屏（双侧导航栏 + 2×8 满屏快捷技能格 + 吸顶筛选）」与「相机式原地旋转」自由切换，全面适配战斗、装备、物品库、市场、军械库、雪花祭坛、怪物实验室、彩票与设置页。
-            - **全功能角色与市场设施**：
-              - 装备品质与前后缀词缀语义分色、SS/S/A 优秀度评分、属性比价与全量手绘物品/药水图标；
-              - 军械库完整支持整理、修理、强化、魔符与属性融合自动规划；
-              - 雪花祭坛 1:1 还原原版 19 部位平铺选择器，实时着色展示产物，无双/传奇出货提供差异化振动提醒并配备独立统计日志页；
-              - 怪物实验室独立详情页与横屏双列批量加点/改名、每日礼物自动统计；
-              - 莫古力邮局、交易市场参考价同步、道具店、彩票与货币交易。
-            - **网络分流与云端备份**：支持主世界 / 异世界无缝切换、后台遭遇战与训练完成提醒；支持 HTTP / SOCKS5 分流代理（仅 HV / 仅 EH / 全部）与自定义 HV / EH 通讯地址测速；支持全量配置、规则、宏、邮件、怪物与祭坛历史的本地 JSON / WebDAV 同步。
+            ### 本次更新内容
+            - **战斗 1-RTT 提速与长按连击优化**：普通战斗回合直接解析动作 POST 返回的 JSON 增量片段，省去额外的整页 GET 往返，并大幅缩减长按连击的轮询等待间隔，明显提升刷怪速率。
+            - **JPX 战斗配置兼容导入**：战斗规则页右上角「导入」新增文件选择与剪贴板双入口，自动识别 JPX 配置文件（如 `cfgBattle_Persistent.txt` / 单流派 JSON），支持勾选导入流派、按武器分类生成可视化积木规则、对无有效条件的条目自动防呆禁用并展示转换报告。
+            - **条件引擎扩展与默认预设优化**：条件积木箱新增「灵动架势状态」「当前轮次」「怪物名称包含」三大条件；法师默认触发器引导期优先补「奥术集中（剩余 ≤ 40 回合）」，随后补「细胞活化（剩余 ≤ 30 回合）」。
+            - **内置 HV 新手帮助页与社区入口**：重写官网 HV 新手入坑教程并离线内嵌至 APP「设置 → 关于 → HV 新手帮助」（自动跟随 APP 深浅主题），补充中文 Wiki、百度贴吧（HV网页游戏吧）与 Telegram 交流群入口。
 
             ### 安装说明
-            - 推荐直接下载已签名的 **arm64-v8a Release APK** 安装（支持 Android 8.0 及以上设备）。
+            - 推荐直接下载已签名的 **arm64-v8a Release APK** 覆盖安装（支持 Android 8.0 及以上设备）。
             - 如遇覆盖安装签名冲突，请先在设置中通过 JSON / WebDAV 导出数据再重新安装。
 
-            [官方网站与教程](https://1235789gzy1.github.io/HentaiverseAPP/) · [Telegram 频道](https://t.me/HentaiverseApp) · [中文说明](https://github.com/1235789gzy1/HentaiverseAPP/blob/${{ github.ref_name }}/README.zh-CN.md) · [English README](https://github.com/1235789gzy1/HentaiverseAPP/blob/${{ github.ref_name }}/README.md)
+            [官方网站与教程](https://1235789gzy1.github.io/HentaiverseAPP/) · [HV 贴吧](https://tieba.baidu.com/f?kw=hv%E7%BD%91%E9%A1%B5%E6%B8%B8%E6%88%8F) · [Telegram 频道](https://t.me/HentaiverseApp) · [中文说明](https://github.com/1235789gzy1/HentaiverseAPP/blob/${{ github.ref_name }}/README.zh-CN.md) · [English README](https://github.com/1235789gzy1/HentaiverseAPP/blob/${{ github.ref_name }}/README.md)
           files: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk

@@ -159,7 +159,7 @@ fun BattleEnemyListHost(
         }
     }
 
-    // 长按连点循环：按住并拖动到任意存活怪物上时，按回合节奏自动连续触发点击/规则动作
+    // 长按连点循环：按住并拖动到任意存活怪物上时，紧贴网络往返节奏自动连续触发点击/规则动作
     LaunchedEffect(holdActive) {
         if (!holdActive) return@LaunchedEffect
         while (holdActive) {
@@ -168,15 +168,22 @@ fun BattleEnemyListHost(
                 val target = latestEnemies.firstOrNull { it.targetIndex == targetIdx && it.hpPercent > 0f }
                 if (target != null) {
                     latestOnEnemyClick(target)
-                    delay(180L)
-                    while (holdActive && latestBusy) {
-                        delay(50L)
+                    // 等待本次动作进入提交态（最多 80ms，避免规则弹窗/跳过时卡死）
+                    var waitStart = 0
+                    while (holdActive && !latestBusy && waitStart < 80) {
+                        delay(10L)
+                        waitStart += 10
                     }
-                    delay(100L)
+                    // 等待本次网络请求完成
+                    while (holdActive && latestBusy) {
+                        delay(12L)
+                    }
+                    // 仅保留极短帧间隔，让 UI 状态刷新完毕后立刻发下一招
+                    delay(20L)
                     continue
                 }
             }
-            delay(70L)
+            delay(35L)
         }
     }
 

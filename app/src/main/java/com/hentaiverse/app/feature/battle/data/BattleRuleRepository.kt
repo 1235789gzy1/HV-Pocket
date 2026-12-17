@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.hentaiverse.app.feature.battle.domain.BattleRule
 import com.hentaiverse.app.feature.battle.domain.BattleRuleEngine
+import com.hentaiverse.app.feature.battle.domain.JpxConfigImporter
 import com.hentaiverse.app.feature.battle.domain.RuleAction
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -125,9 +126,13 @@ class BattleRuleRepository @Inject constructor(
         saveRules(current)
     }
 
-    /** 从剪贴板 JSON 导入单条或批量规则，自动去重 ID 避免覆盖已有规则。 */
+    /** 从剪贴板或文件 JSON 导入单条或批量规则（兼容原生规则 JSON 与 JPX cfgBattle 配置），自动去重 ID 避免覆盖已有规则。 */
     suspend fun importFromJson(rawJson: String): Result<Int> {
-        val parsed = BattleRuleCodec.decodeImportedRules(rawJson)
+        val parsed = if (JpxConfigImporter.isJpxConfig(rawJson)) {
+            JpxConfigImporter.convert(rawJson).map { it.rules }
+        } else {
+            BattleRuleCodec.decodeImportedRules(rawJson)
+        }
         val imported = parsed.getOrElse { return Result.failure(it) }
         val current = rules.first()
         val existingIds = current.mapTo(HashSet(current.size)) { it.id }

@@ -447,6 +447,11 @@
     <string name="about_github_open">打开项目</string>
     <string name="about_github_copy">复制链接</string>
     <string name="about_github_copied">已复制 GitHub 项目地址</string>
+    <string name="about_help_title">HV 新手帮助</string>
+    <string name="about_help_subtitle">避坑要点、异世界、属性加点、310 转法与中文 Wiki</string>
+    <string name="about_help_open">查看教程</string>
+    <string name="about_tieba_title">百度贴吧 · HV网页游戏吧</string>
+    <string name="about_tieba_open">前往贴吧</string>
     <string name="about_website_title">官方网站</string>
     <string name="about_website_open">访问官网</string>
     <string name="about_telegram_title">Telegram 频道</string>

@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>HV 教程</title>
+  <link rel="stylesheet" href="site.css">
+  <style>
+    .section { padding: 18px 16px 32px; }
+    .guide-toc { display: none; }
+    .guide-layout { grid-template-columns: 1fr; gap: 16px; }
+    .guide-block { padding: 18px; }
+    .wiki-callout { padding: 16px 18px; margin-bottom: 16px; }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="section wrap">
+      <div class="wiki-callout">
+        <div class="wiki-callout-text">
+          <h3 data-zh="📚 官方中文 Wiki（查机制、公式与词缀首选）" data-en="📚 Official Chinese Wiki (Mechanics, Formulas &amp; Affixes)">📚 官方中文 Wiki（查机制、公式与词缀首选）</h3>
+          <p data-zh="本页只提炼新手最核心的避坑要点；完整技能树、装备词缀表、伤害公式和流派配装，强烈建议配合中文 Wiki 一起看。"
+             data-en="This page covers the core beginner essentials. For full formulas, affixes, skill trees, and builds, check the Chinese Wiki.">
+            本页只提炼新手最核心的避坑要点；完整技能树、装备词缀表、伤害公式和流派配装，强烈建议配合中文 Wiki 一起看。
+          </p>
+        </div>
+        <a class="btn primary" href="https://ehwiki.org/wiki/HentaiVerse/Chinese"
+           data-zh="前往 HV 中文 Wiki ↗" data-en="Open HV Chinese Wiki ↗">
+          前往 HV 中文 Wiki ↗
+        </a>
+      </div>
+
+      <div class="guide-layout">
+        <div class="guide-article">
+          <article class="guide-block" id="truth">
+            <h2 data-zh="1. 玩 HV 能获得什么？" data-en="1. What Do You Gain from Playing HV?">1. 玩 HV 能获得什么？</h2>
+            <div class="guide-quote" data-zh="—— 能获得贫穷。" data-en="— Poverty.">
+              —— 能获得贫穷。
+            </div>
+            <p data-zh="这是一条来自老玩家的真诚忠告。虽然大家最初可能都是冲着在 E-Hentai 顺手赚点 GP 和 Credits 来的，但一旦真正开始研究装备词缀、强化、附魔、药水消耗和流派毕业，很快就会发现钱包永远是空的——赚得越多，花得越快。"
+               data-en="A sincere warning from veteran players: many start HV hoping to farm GP and Credits, only to fall down the rabbit hole of gear upgrades, enchants, and consumables.">
+              这是一条来自老玩家的真诚忠告。虽然大家最初可能都是冲着在 E-Hentai 顺手赚点 GP 和 Credits 来的，但一旦真正开始研究装备词缀、强化、附魔、药水消耗和流派毕业，很快就会发现钱包永远是空的——赚得越多，花得越快。
+            </p>
+            <p data-zh="不过也正因为这套数值、词缀与构筑深度极高，HV 成了无数人一刷就是好几年的硬核文字 RPG。做好心理准备，下面正式开始！"
+               data-en="Still, that deep RPG loop is exactly why HV hooks players for years. Brace your wallet and let's begin!">
+              不过也正因为这套数值、词缀与构筑深度极高，HV 成了无数人一刷就是好几年的硬核文字 RPG。做好心理准备，下面正式开始！
+            </p>
+          </article>
+
+          <article class="guide-block" id="pitfalls">
+            <h2 data-zh="2. 新手必看避坑要点" data-en="2. Key Beginner Pitfalls">2. 新手必看避坑要点</h2>
+            <ul>
+              <li data-zh="技能与物品都要「装备」才会生效：在技能页把技能升完级还不算完，必须手动装备到技能栏里才会生效；同理，药水、饮剂、卷轴等战斗道具也必须先「装备」进战斗快捷栏，才能带入战局使用。"
+                  data-en="Equip skills and items to use them: leveling up abilities is not enough—you must equip them. Potions, draughts, and scrolls must also be equipped into battle slots before combat.">
+                技能与物品都要「装备」才会生效：在技能页把技能升完级还不算完，必须手动装备到技能栏里才会生效；同理，药水、饮剂、卷轴等战斗道具也必须先「装备」进战斗快捷栏，才能带入战局使用。
+              </li>
+              <li data-zh="装备技能需要凑齐三件同类才能触发：布甲（Cloth）、轻甲（Light）、重甲（Heavy）各自对应不同的护甲熟练度技能。想吃满护甲技能效果，至少要穿齐同类型三件以上；散件混穿太多会直接丢掉装备技能加成，武器与流派（单手/双手/双持/法杖）也是同理，别乱混搭。"
+                  data-en="Wear at least 3 matching armor pieces: Cloth, Light, and Heavy armor each unlock their own proficiency bonuses. Mixing too many pieces disables those bonuses—same principle applies to weapon styles.">
+                装备技能需要凑齐三件同类才能触发：布甲（Cloth）、轻甲（Light）、重甲（Heavy）各自对应不同的护甲熟练度技能。想吃满护甲技能效果，至少要穿齐同类型三件以上；散件混穿太多会直接丢掉装备技能加成，武器与流派（单手/双手/双持/法杖）也是同理，别乱混搭。
+              </li>
+              <li data-zh="每日刷新时间是 UTC 0:00（北京时间早 8:00）：HV 使用世界协调时，每日签到奖励（Dawn Bonus）、竞技场每日场次等都在北京时间早上 8 点刷新，不是凌晨 0 点。"
+                  data-en="Daily reset is 00:00 UTC (08:00 Beijing Time): daily bonuses and arena resets happen at UTC midnight.">
+                每日刷新时间是 UTC 0:00（北京时间早 8:00）：HV 使用世界协调时，每日签到奖励（Dawn Bonus）、竞技场每日场次等都在北京时间早上 8 点刷新，不是凌晨 0 点。
+              </li>
+              <li data-zh="随机遭遇战（Random Encounter）奖励很香：平时逛站或刷本间隔触发的遭遇战收益非常不错（经验、C 币以及每日最多 60 片的灵魂碎片 Soul Fragments），有空可以多多留意顺手打掉。"
+                  data-en="Don't miss Random Encounters: they offer great EXP, Credits, and up to 60 Soul Fragments per day.">
+                随机遭遇战（Random Encounter）奖励很香：平时逛站或刷本间隔触发的遭遇战收益非常不错（经验、C 币以及每日最多 60 片的灵魂碎片 Soul Fragments），有空可以多多留意顺手打掉。
+              </li>
+              <li data-zh="留意体力（Stamina）和小马答题（RiddleMaster）：体力每小时恢复 1 点，战斗按回合消耗，归零会进入精疲力竭状态拿不到掉落；战斗中弹出小马验证码别乱选，答对会给增益 Buff，答错会狠扣体力。"
+                  data-en="Watch Stamina and RiddleMaster: stamina regenerates 1/hour and drains by combat rounds (0 = Exhausted, no loot). Answer RiddleMaster carefully—correct answers give a buff, wrong answers drain stamina.">
+                留意体力（Stamina）和小马答题（RiddleMaster）：体力每小时恢复 1 点，战斗按回合消耗，归零会进入精疲力竭状态拿不到掉落；战斗中弹出小马验证码别乱选，答对会给增益 Buff，答错会狠扣体力。
+              </li>
+            </ul>
+          </article>
+
+          <article class="guide-block" id="isekai">
+            <h2 data-zh="3. 新人推荐去异世界（Isekai / isk）" data-en="3. Try Isekai (Seasonal World)">3. 新人推荐去异世界（Isekai / isk）</h2>
+            <ul>
+              <li data-zh="什么是异世界（isk）：可以理解为 HV 的「赛季服」，每隔一段时间会开启新赛季并重置角色等级与进度。"
+                  data-en="What is Isekai: HV's seasonal server that periodically resets character level and progression.">
+                什么是异世界（isk）：可以理解为 HV 的「赛季服」，每隔一段时间会开启新赛季并重置角色等级与进度。
+              </li>
+              <li data-zh="收益不会白打：你在异世界掉落的材料、装备等战利品，在赛季结束后会统一送回主世界（Persistent），相当于零风险帮主世界攒家底。"
+                  data-en="Loot carries over: materials and equipment earned in Isekai are sent back to your Persistent world account when the season ends.">
+                收益不会白打：你在异世界掉落的材料、装备等战利品，在赛季结束后会统一送回主世界（Persistent），相当于零风险帮主世界攒家底。
+              </li>
+              <li data-zh="自带额外加成：异世界有额外的属性点加成和更快的开荒体验，非常推荐新人去多体验体验，既能加深对机制的理解，又能给主世界带回启动资金。"
+                  data-en="Bonus attributes &amp; faster pace: Isekai grants extra attribute bonuses, making it ideal for new players to learn the game while building resources.">
+                自带额外加成：异世界有额外的属性点加成和更快的开荒体验，非常推荐新人去多体验体验，既能加深对机制的理解，又能给主世界带回启动资金。
+              </li>
+            </ul>
+          </article>
+
+          <article class="guide-block" id="stats">
+            <h2 data-zh="4. 六大属性与前期加点" data-en="4. Six Primary Attributes &amp; Early Allocation">4. 六大属性与前期加点</h2>
+            <p data-zh="HV 角色有六项基础属性，同时所有属性点都会顺带提供少量灵力（SP）上限与回复："
+               data-en="Characters have six primary attributes, all of which also grant minor Spirit (SP) scaling:">
+              HV 角色有六项基础属性，同时所有属性点都会顺带提供少量灵力（SP）上限与回复：
+            </p>
+            <div class="stat-grid">
+              <div class="stat-item">
+                <strong data-zh="力量 Strength (STR)" data-en="Strength (STR)">力量 Strength (STR)</strong>
+                <span data-zh="提升物理伤害与物理暴击。" data-en="Increases physical damage and physical crit chance.">提升物理伤害与物理暴击。</span>
+              </div>
+              <div class="stat-item">
+                <strong data-zh="灵巧 Dexterity (DEX)" data-en="Dexterity (DEX)">灵巧 Dexterity (DEX)</strong>
+                <span data-zh="提升物理伤害与暴击；每 25 点增加命中率与招架（Parry）。" data-en="Boosts physical damage/crit; +1% Accuracy and Parry per 25 pts.">提升物理伤害与暴击；每 25 点增加命中率与招架（Parry）。</span>
+              </div>
+              <div class="stat-item">
+                <strong data-zh="敏捷 Agility (AGI)" data-en="Agility (AGI)">敏捷 Agility (AGI)</strong>
+                <span data-zh="提升物理减伤；每 25 点增加基础闪避（Evade）。" data-en="Boosts physical mitigation; +1% base Evade per 25 pts.">提升物理减伤；每 25 点增加基础闪避（Evade）。</span>
+              </div>
+              <div class="stat-item">
+                <strong data-zh="体质 Endurance (END)" data-en="Endurance (END)">体质 Endurance (END)</strong>
+                <span data-zh="提升最大生命值（HP）、生命回复以及物/魔双减伤。" data-en="Increases max HP, HP regen, and both physical &amp; magical mitigation.">提升最大生命值（HP）、生命回复以及物/魔双减伤。</span>
+              </div>
+              <div class="stat-item">
+                <strong data-zh="智力 Intelligence (INT)" data-en="Intelligence (INT)">智力 Intelligence (INT)</strong>
+                <span data-zh="提升魔法伤害与魔法暴击（后期法师核心）。" data-en="Increases magical damage and magical crit (core for late-game Mages).">提升魔法伤害与魔法暴击（后期法师核心）。</span>
+              </div>
+              <div class="stat-item">
+                <strong data-zh="智慧 Wisdom (WIS)" data-en="Wisdom (WIS)">智慧 Wisdom (WIS)</strong>
+                <span data-zh="提升最大 MP、回蓝与魔抗；每 25 点增加法术命中与抵抗（Resist）。" data-en="Boosts max MP, MP regen, mag mitigation; +1% spell accuracy &amp; resist per 25 pts.">提升最大 MP、回蓝与魔抗；每 25 点增加法术命中与抵抗（Resist）。</span>
+              </div>
+            </div>
+            <ul>
+              <li data-zh="前期不用点智力，不用怕「脑袋空空」：前期蓝量、装备和技能点都支撑不起法师，所以笨笨的完全没关系！"
+                  data-en="Skip Intelligence early on: early gear and skill points cannot sustain a Mage yet, so it's totally fine to stay low-INT.">
+                前期不用点智力，不用怕「脑袋空空」：前期蓝量、装备和技能点都支撑不起法师，所以笨笨的完全没关系！
+              </li>
+              <li data-zh="开荒多点敏捷（AGI）、灵巧（DEX）和体质（END）：更抗打、更不容易 Miss，配合物理输出属性（STR）过渡最安逸。"
+                  data-en="Invest in AGI, DEX, and END early (plus STR for melee damage) for much better survivability and accuracy.">
+                开荒多点敏捷（AGI）、灵巧（DEX）和体质（END）：更抗打、更不容易 Miss，配合物理输出属性（STR）过渡最安逸。
+              </li>
+              <li data-zh="加错了也没关系：属性点和技能点都可以洗点重置，前期大胆尝试就好，不用有心理负担。"
+                  data-en="Mistakes are reversible: both attributes and abilities can be reset later, so feel free to experiment.">
+                加错了也没关系：属性点和技能点都可以洗点重置，前期大胆尝试就好，不用有心理负担。
+              </li>
+            </ul>
+          </article>
+
+          <article class="guide-block" id="progression">
+            <h2 data-zh="5. 成长路线：物理开荒 → 310 级转法" data-en="5. Progression: Melee Start → Lv.310 Mage">5. 成长路线：物理开荒 → 310 级转法</h2>
+            <ul>
+              <li data-zh="前期（1 ~ 300 级）老实玩物理：单手武器 + 盾牌，或者双手武器配轻甲/重甲都是非常稳健的开荒选择。容错高、不烧蓝药，优先把 HP/MP 坦克、治疗与护盾等基础生存技能点起来。"
+                  data-en="Lv.1–300 Melee progression: One-Handed + Shield or Two-Handed with Light/Heavy armor is forgiving and cheap to run. Prioritize survival skills like HP/MP Tank and healing/buffs.">
+                前期（1 ~ 300 级）老实玩物理：单手武器 + 盾牌，或者双手武器配轻甲/重甲都是非常稳健的开荒选择。容错高、不烧蓝药，优先把 HP/MP 坦克、治疗与护盾等基础生存技能点起来。
+              </li>
+              <li data-zh="阶段目标：310 级左右开始转法，然后开始更快地亏钱！到了 310 级前后，技能点终于够点满法师的关键被动（如快速破防 Faster Imperil 与主修元素法术树），可以正式转型元素法师——清图效率直接起飞，买极品法杖、打附魔、喝蓝药的开销也同步起飞。"
+                  data-en="Milestone: around Lv.310 you finally have enough skill points for core Mage passives (like Faster Imperil) to transition into an elemental Mage—faster clears, and much faster ways to spend Credits.">
+                阶段目标：310 级左右开始转法，然后开始更快地亏钱！到了 310 级前后，技能点终于够点满法师的关键被动（如快速破防 Faster Imperil 与主修元素法术树），可以正式转型元素法师——清图效率直接起飞，买极品法杖、打附魔、喝蓝药的开销也同步起飞。
+              </li>
+              <li data-zh="装备过渡小贴士：前期不用死磕无双（Peerless）或天价词缀，穿掉落的高等级优质/精良装过渡即可；铁匠铺（The Forge）的修理（Repair）记得及时点，别把耐久打空。"
+                  data-en="Gear tip: don't obsess over Peerless gear early on—use dropped upgrades and remember to Repair equipment at The Forge.">
+                装备过渡小贴士：前期不用死磕无双（Peerless）或天价词缀，穿掉落的高等级优质/精良装过渡即可；铁匠铺（The Forge）的修理（Repair）记得及时点，别把耐久打空。
+              </li>
+            </ul>
+          </article>
+
+          <article class="guide-block" id="modes">
+            <h2 data-zh="6. 日常玩法速览与中文 Wiki" data-en="6. Daily Modes &amp; Chinese Wiki">6. 日常玩法速览与中文 Wiki</h2>
+            <ul>
+              <li data-zh="竞技场（Arena）：固定波次，最稳定的经验与 C 币来源，每天随 UTC 0 点刷新。"
+                  data-en="Arena: fixed-wave challenges and the most consistent source of EXP and Credits.">
+                竞技场（Arena）：固定波次，最稳定的经验与 C 币来源，每天随 UTC 0 点刷新。
+              </li>
+              <li data-zh="压榨界（Grindfest）&amp; 道具界（Item World）：前者适合刷大量小怪与材料；后者专门用来提升单件装备的潜能（Potency），打造毕业装必刷。"
+                  data-en="Grindfest &amp; Item World: Grindfest farms mobs and materials; Item World unlocks equipment Potency for upgrading gear.">
+                压榨界（Grindfest）&amp; 道具界（Item World）：前者适合刷大量小怪与材料；后者专门用来提升单件装备的潜能（Potency），打造毕业装必刷。
+              </li>
+              <li data-zh="浴血擂台（Ring of Blood）：高强度 Boss 战，风险高、回报丰厚，适合装备成型后挑战。"
+                  data-en="Ring of Blood: high-risk, high-reward boss fights best tackled once your build is established.">
+                浴血擂台（Ring of Blood）：高强度 Boss 战，风险高、回报丰厚，适合装备成型后挑战。
+              </li>
+              <li data-zh="雪花祭坛（Snowflake's Shrine）&amp; 怪物实验室（Monster Lab）：把刷到的遗物（Artifact）拿去祭坛献祭可以博传奇/无双装备；实验室可以养自己的怪物收礼物。"
+                  data-en="Snowflake's Shrine &amp; Monster Lab: offer Artifacts at the Shrine for Legendary/Peerless gear drops, and raise monsters in the Lab for gifts.">
+                雪花祭坛（Snowflake's Shrine）&amp; 怪物实验室（Monster Lab）：把刷到的遗物（Artifact）拿去祭坛献祭可以博传奇/无双装备；实验室可以养自己的怪物收礼物。
+              </li>
+            </ul>
+
+            <div class="actions" style="margin-top:18px">
+              <a class="btn primary" href="https://ehwiki.org/wiki/HentaiVerse/Chinese"
+                 data-zh="📖 打开 HentaiVerse 中文 Wiki" data-en="📖 Open HentaiVerse Chinese Wiki">
+                📖 打开 HentaiVerse 中文 Wiki
+              </a>
+              <a class="btn" href="https://tieba.baidu.com/f?kw=hv%E7%BD%91%E9%A1%B5%E6%B8%B8%E6%88%8F"
+                 data-zh="💬 百度贴吧 · HV网页游戏吧" data-en="💬 Baidu Tieba (HV Community)">
+                💬 百度贴吧 · HV网页游戏吧
+              </a>
+              <a class="btn tg" href="https://t.me/HentaiverseApp_Chat"
+                 data-zh="✈️ 加入 Telegram 交流群组" data-en="✈️ Join Telegram Group">
+                ✈️ 加入 Telegram 交流群组
+              </a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const params = new URLSearchParams(location.search);
+      const theme = params.get('theme');
+      if (theme === 'light' || theme === 'dark') {
+        document.documentElement.dataset.theme = theme;
+      }
+      const lang = params.get('lang') === 'en' ? 'en' : 'zh';
+      document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+      document.querySelectorAll('[data-zh][data-en]').forEach((el) => {
+        el.textContent = el.getAttribute(lang === 'en' ? 'data-en' : 'data-zh');
+      });
+    })();
+  </script>
+</body>
+</html>

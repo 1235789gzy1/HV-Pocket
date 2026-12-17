@@ -4,10 +4,13 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -34,6 +39,9 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -76,6 +84,8 @@ import com.hentaiverse.app.feature.battle.data.RuleSkillCatalogEntry
 import com.hentaiverse.app.feature.battle.domain.BattleRule
 import com.hentaiverse.app.feature.battle.domain.BattleRuleEngine
 import com.hentaiverse.app.feature.battle.domain.ConditionLogic
+import com.hentaiverse.app.feature.battle.domain.JpxConfigImporter
+import com.hentaiverse.app.feature.battle.domain.JpxModeSummary
 import com.hentaiverse.app.feature.battle.domain.RuleAction
 import com.hentaiverse.app.feature.battle.domain.RuleCondition
 import com.hentaiverse.app.feature.character.data.EquippedWeaponSnapshot
@@ -108,6 +118,63 @@ fun BattleRulesPage(
 
     // 删除规则前二次确认（整条规则连同嵌套条件与动作一起删除，无法撤销）
     var pendingDeleteRule by remember { mutableStateOf<BattleRule?>(null) }
+    var importMenuExpanded by remember { mutableStateOf(false) }
+    var pendingJpxRaw by remember { mutableStateOf<String?>(null) }
+    var pendingJpxModes by remember { mutableStateOf<List<JpxModeSummary>>(emptyList()) }
+    var selectedJpxModes by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var jpxReportText by remember { mutableStateOf<String?>(null) }
+
+    fun handleRawImport(raw: String) {
+        if (raw.isBlank()) {
+            Toast.makeText(context, context.getString(R.string.battle_rule_import_failed), Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (JpxConfigImporter.isJpxConfig(raw)) {
+            JpxConfigImporter.inspectModes(raw)
+                .onSuccess { modes ->
+                    pendingJpxRaw = raw
+                    pendingJpxModes = modes
+                    selectedJpxModes = modes.mapTo(LinkedHashSet()) { it.modeKey }
+                }
+                .onFailure { err ->
+                    Toast.makeText(
+                        context,
+                        err.message ?: context.getString(R.string.battle_rule_import_failed),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            return
+        }
+        onImport(raw) { result ->
+            result.onSuccess { count ->
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.battle_rule_imported_ok, count),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }.onFailure {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.battle_rule_import_failed),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
+    val fileImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val raw = runCatching {
+            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+        }.getOrNull()
+        if (raw.isNullOrBlank()) {
+            Toast.makeText(context, context.getString(R.string.battle_rule_import_failed), Toast.LENGTH_SHORT).show()
+        } else {
+            handleRawImport(raw)
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -120,33 +187,33 @@ fun BattleRulesPage(
                     }
                 },
                 actions = {
-                    TextButton(
-                        onClick = {
-                            val raw = readClipboardText(context)
-                            if (raw.isNullOrBlank()) {
-                                Toast.makeText(context, context.getString(R.string.battle_rule_import_failed), Toast.LENGTH_SHORT).show()
-                                return@TextButton
-                            }
-                            onImport(raw) { result ->
-                                result.onSuccess { count ->
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(R.string.battle_rule_imported_ok, count),
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                }.onFailure {
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(R.string.battle_rule_import_failed),
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                }
-                            }
-                        },
-                    ) {
-                        Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.battle_rule_import))
+                    Box {
+                        TextButton(
+                            onClick = { importMenuExpanded = true },
+                        ) {
+                            Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.battle_rule_import))
+                        }
+                        DropdownMenu(
+                            expanded = importMenuExpanded,
+                            onDismissRequest = { importMenuExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("从剪贴板导入（原生 / JPX）") },
+                                onClick = {
+                                    importMenuExpanded = false
+                                    handleRawImport(readClipboardText(context).orEmpty())
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("从文件导入（JPX txt / JSON）") },
+                                onClick = {
+                                    importMenuExpanded = false
+                                    fileImportLauncher.launch(arrayOf("text/*", "application/json", "*/*"))
+                                },
+                            )
+                        }
                     }
                     TextButton(
                         onClick = {
@@ -372,6 +439,137 @@ fun BattleRulesPage(
                 },
             )
         }
+
+        val jpxRaw = pendingJpxRaw
+        if (jpxRaw != null && pendingJpxModes.isNotEmpty()) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = {
+                    pendingJpxRaw = null
+                    pendingJpxModes = emptyList()
+                },
+                title = { Text("识别到 JPX 战斗配置", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "请选择要转换为本应用规则的流派：",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        pendingJpxModes.forEach { mode ->
+                            val checked = mode.modeKey in selectedJpxModes
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        selectedJpxModes = if (checked) {
+                                            selectedJpxModes - mode.modeKey
+                                        } else {
+                                            selectedJpxModes + mode.modeKey
+                                        }
+                                    }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { isChecked ->
+                                        selectedJpxModes = if (isChecked) {
+                                            selectedJpxModes + mode.modeKey
+                                        } else {
+                                            selectedJpxModes - mode.modeKey
+                                        }
+                                    },
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = mode.displayName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Text(
+                                        text = "${mode.modeKey} · ${mode.supportCount} 辅助 / ${mode.attackCount} 攻击",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = selectedJpxModes.isNotEmpty(),
+                        onClick = {
+                            val chosen = selectedJpxModes
+                            pendingJpxRaw = null
+                            pendingJpxModes = emptyList()
+                            JpxConfigImporter.convert(jpxRaw, chosen)
+                                .onSuccess { converted ->
+                                    val encoded = BattleRuleCodec.encodeRules(converted.rules)
+                                    onImport(encoded) { saveRes ->
+                                        saveRes.onSuccess {
+                                            jpxReportText = converted.buildSummaryText()
+                                        }.onFailure {
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.battle_rule_import_failed),
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                    }
+                                }
+                                .onFailure { err ->
+                                    Toast.makeText(
+                                        context,
+                                        err.message ?: context.getString(R.string.battle_rule_import_failed),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                        },
+                    ) {
+                        Text("转换并导入 (${selectedJpxModes.size})", fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            pendingJpxRaw = null
+                            pendingJpxModes = emptyList()
+                        },
+                    ) {
+                        Text("取消")
+                    }
+                },
+            )
+        }
+
+        jpxReportText?.let { report ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { jpxReportText = null },
+                title = { Text("JPX 配置导入完成", fontWeight = FontWeight.Bold) },
+                text = {
+                    Text(
+                        text = report,
+                        modifier = Modifier
+                            .heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState()),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { jpxReportText = null }) {
+                        Text("知道了", fontWeight = FontWeight.Bold)
+                    }
+                },
+            )
+        }
     }
 }
 
@@ -577,6 +775,9 @@ internal fun formatCondition(c: RuleCondition): String {
             val neg = if (c.negated) "否 " else ""
             "怪物「$eff」${neg}剩余 ${c.op.symbol} ${c.turns} 回合"
         }
+        is RuleCondition.PlayerSpiritActive -> "灵动架势 $yn 开启"
+        is RuleCondition.RoundCompare -> "当前轮次 ${c.op.symbol} ${c.round}"
+        is RuleCondition.TargetNameMatches -> "怪物名称 $yn 含「${c.nameQuery}」"
     }
 }
 

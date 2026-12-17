@@ -622,6 +622,89 @@ section.section {
   margin-bottom: 6px;
 }
 
+.guide-block p {
+  margin: 0 0 10px;
+  color: var(--text-muted);
+}
+
+.guide-block p:last-child {
+  margin-bottom: 0;
+}
+
+.guide-quote {
+  margin: 12px 0 14px;
+  padding: 16px 20px;
+  border-radius: 12px;
+  border-left: 4px solid var(--warn);
+  background: color-mix(in srgb, var(--warn) 10%, var(--bg-elev));
+  color: var(--text);
+  font-size: 1.08rem;
+  font-weight: 700;
+}
+
+.wiki-callout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 24px;
+  margin-bottom: 24px;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent) 18%, var(--bg-card)),
+    color-mix(in srgb, var(--accent-2) 12%, var(--bg-card))
+  );
+  box-shadow: var(--shadow);
+}
+
+.wiki-callout-text h3 {
+  margin: 0 0 4px;
+  font-size: 1.12rem;
+  color: var(--text);
+}
+
+.wiki-callout-text p {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--text-muted);
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0 14px;
+}
+
+.stat-item {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+}
+
+.stat-item strong {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--text);
+  font-size: 0.94rem;
+}
+
+.stat-item span {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.86rem;
+}
+
+@media (max-width: 640px) {
+  .stat-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Changelog */
 .release-list {
   display: grid;

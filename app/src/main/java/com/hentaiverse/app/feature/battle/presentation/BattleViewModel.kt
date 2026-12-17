@@ -848,15 +848,37 @@ class BattleViewModel @Inject constructor(
         val (snapshot, page) = withContext(Dispatchers.Default) {
             parser.parseWithSnapshot(res.body, res.finalUrl)
         }
+        applyParsedBattleState(
+            snapshot = snapshot,
+            page = page,
+            finalUrl = res.finalUrl,
+            actionSnapshot = actionSnapshot,
+            autoAdvanceAttempt = autoAdvanceAttempt,
+            isActionJsonFastPath = false,
+        )
+    }
+
+    private suspend fun applyParsedBattleState(
+        snapshot: BattleSnapshot,
+        page: BattlePage,
+        finalUrl: String,
+        actionSnapshot: BattleSnapshot?,
+        autoAdvanceAttempt: Int,
+        isActionJsonFastPath: Boolean,
+    ) {
         // 首次识别出战斗页时锁定本场战斗的世界（遭遇战=主世界，塔/竞技场跟随当前世界）。
         if (page.isInBattle) battleWorldSession.enter(page.isIsekaiWorld)
-        if (actionSnapshot != null) ledger.mergeAction(actionSnapshot, snapshot) else ledger.merge(snapshot)
+        when {
+            isActionJsonFastPath && actionSnapshot != null -> ledger.mergeAction(actionSnapshot)
+            actionSnapshot != null -> ledger.mergeAction(actionSnapshot, snapshot)
+            else -> ledger.merge(snapshot)
+        }
         val isRiddlePage = snapshot.isRiddle || page.riddle != null
         val active = page.isInBattle || isRiddlePage || snapshot.nextRound
         if (active || snapshot.isFinal) {
             battleSeen = true
             if (startedAtMillis == null) startedAtMillis = android.os.SystemClock.elapsedRealtime()
-            lastBattleUrl = res.finalUrl
+            lastBattleUrl = finalUrl
             battleStateManager.markInBattle()
         }
         if (snapshot.isFinal || !active && battleSeen) {
@@ -877,7 +899,7 @@ class BattleViewModel @Inject constructor(
             doFetchBattle(actionSnapshot = null, autoAdvanceAttempt = autoAdvanceAttempt + 1)
         } else {
             val riddleData = if (isRiddlePage) {
-                page.riddle ?: BattleRiddleData(formAction = res.finalUrl)
+                page.riddle ?: BattleRiddleData(formAction = finalUrl)
             } else null
             val riddleBytes = if (riddleData != null && riddleData.imageUrl.isNotBlank()) {
                 httpClient.getBytes(riddleData.imageUrl)
@@ -930,7 +952,7 @@ class BattleViewModel @Inject constructor(
             // 优先从动作 JSON 响应解析，若 JSON 未带日志则回退到紧随其后拉取的 HTML 最新一回合日志，
             // 并用回合签名去重，确保后台刷新或非出伤动作（喝药/加 Buff）绝不重复播放。
             val hitPopups = if (actionSnapshot != null) {
-                val isIsekaiBattle = res.finalUrl.contains("/isekai/", ignoreCase = true)
+                val isIsekaiBattle = finalUrl.contains("/isekai/", ignoreCase = true)
                 val actionLines = actionSnapshot.turns.lastOrNull()?.lines.orEmpty().map { it.text }
                 val htmlLines = snapshot.turns.lastOrNull()?.lines.orEmpty().map { it.text }
                 val fromAction = BattleHitEffectParser.parseTurnHits(actionLines, isIsekai = isIsekaiBattle)
@@ -1129,7 +1151,24 @@ class BattleViewModel @Inject constructor(
                         skillLastUsedTurn[submittedSkillName.trim().lowercase(java.util.Locale.ROOT)] = actionTurnCounter
                     }
                 }
-                doFetchBattle(BattleSnapshot.fromActionResponse(res.body))
+                // 1-RTT 极速路径：直接解析 POST /json 返回的增量 DOM 片段，省去多余的整页 GET /；
+                // 仅在切轮次 / 结算 / 小马答题 / 报错或片段缺失时自动回退 doFetchBattle()。
+                val fastParsed = withContext(Dispatchers.Default) {
+                    parser.parseActionJsonResponse(res.body, page, lastBattleUrl)
+                }
+                if (fastParsed != null) {
+                    val (actionSnap, updatedPage) = fastParsed
+                    applyParsedBattleState(
+                        snapshot = actionSnap,
+                        page = updatedPage,
+                        finalUrl = lastBattleUrl,
+                        actionSnapshot = actionSnap,
+                        autoAdvanceAttempt = 0,
+                        isActionJsonFastPath = true,
+                    )
+                } else {
+                    doFetchBattle(BattleSnapshot.fromActionResponse(res.body))
+                }
                 true
             } else {
                 _uiState.value = _uiState.value.copy(message = BattleMessage.requestFailure(res.statusCode))

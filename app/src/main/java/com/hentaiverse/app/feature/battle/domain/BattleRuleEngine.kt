@@ -101,6 +101,9 @@ object BattleRuleEngine {
         "spirit shield" to setOf("spirit shield", "灵力护盾"),
         // 装备触发效果：中英两种常见译名都要能命中规则条件
         "ether tap" to setOf("ether tap", "ethertap", "魔力回流", "以太汲取"),
+        "bleeding wound" to setOf("bleeding wound", "bleeding", "流血", "流血伤口"),
+        "stunned" to setOf("stunned", "stun", "眩晕", "昏迷"),
+        "coalesced mana" to setOf("coalesced mana", "魔力合流"),
     )
 
     /**
@@ -242,6 +245,12 @@ object BattleRuleEngine {
                     eff.durationTurns == null -> false
                     else -> condition.op.evaluate(eff.durationTurns, condition.turns)
                 }
+            }
+            is RuleCondition.PlayerSpiritActive -> context.playerVitals.spiritStanceActive
+            is RuleCondition.RoundCompare -> condition.op.evaluate(context.roundNumber, condition.round)
+            is RuleCondition.TargetNameMatches -> {
+                val q = condition.nameQuery.trim()
+                q.isNotEmpty() && (context.selectedEnemy?.name?.contains(q, ignoreCase = true) == true)
             }
         }
         return if (condition.negated) !raw else raw
@@ -577,24 +586,24 @@ object BattleRuleEngine {
                     ),
                     childRules = listOf(
                         BattleRule(
-                            id = "preset_mage_regen",
-                            name = "补再生",
-                            enabled = true,
-                            logic = ConditionLogic.ALL,
-                            conditions = listOf(
-                                RuleCondition.PlayerEffectDurationCompare("细胞活化", CompareOp.LTE, 80),
-                            ),
-                            action = RuleAction.CastSkill("Regen"),
-                        ),
-                        BattleRule(
                             id = "preset_mage_arcane_focus",
                             name = "补奥术集中",
                             enabled = true,
                             logic = ConditionLogic.ALL,
                             conditions = listOf(
-                                RuleCondition.PlayerEffectDurationCompare("奥术集中", CompareOp.LTE, 100),
+                                RuleCondition.PlayerEffectDurationCompare("奥术集中", CompareOp.LTE, 40),
                             ),
                             action = RuleAction.CastSkill("Arcane Focus"),
+                        ),
+                        BattleRule(
+                            id = "preset_mage_regen",
+                            name = "补再生",
+                            enabled = true,
+                            logic = ConditionLogic.ALL,
+                            conditions = listOf(
+                                RuleCondition.PlayerEffectDurationCompare("细胞活化", CompareOp.LTE, 30),
+                            ),
+                            action = RuleAction.CastSkill("Regen"),
                         ),
                     ),
                     action = null,
