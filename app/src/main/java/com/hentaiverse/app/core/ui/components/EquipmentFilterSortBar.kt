@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.ui.rotation.rotateDialogWithDevice
 import com.hentaiverse.app.feature.character.data.AffixFacet
 import com.hentaiverse.app.feature.character.data.EquipFilterFacets
 import com.hentaiverse.app.feature.character.data.EquipFilterState
@@ -72,13 +73,22 @@ fun <T> rememberFilteredEquipment(
     language: String,
     nameSelector: (T) -> String,
     qualitySelector: (T) -> EquipmentQuality,
+    /** 装备评分（0..100），用于「按评分」排序；不提供时该项为 0。 */
+    ratingSelector: ((T) -> Double)? = null,
 ): FilteredEquipmentResult<T> {
     val noPrefixLabel = stringResource(R.string.eqa_filter_no_prefix)
     val noSuffixLabel = stringResource(R.string.eqa_filter_no_suffix)
     val affixDisplayMode = LocalEquipAffixDisplayMode.current
 
     val prepared = remember(items, language, affixDisplayMode) {
-        EquipmentFilterSortEngine.prepare(items, language, nameSelector, qualitySelector, affixDisplayMode)
+        EquipmentFilterSortEngine.prepare(
+            items = items,
+            language = language,
+            nameSelector = nameSelector,
+            qualitySelector = qualitySelector,
+            affixDisplayMode = affixDisplayMode,
+            ratingSelector = ratingSelector ?: { 0.0 },
+        )
     }
     val facets = remember(prepared, noPrefixLabel, noSuffixLabel) {
         EquipmentFilterSortEngine.extractFacets(prepared, noPrefixLabel, noSuffixLabel)
@@ -116,12 +126,13 @@ fun EquipmentFilterSortBar(
     var activeDialog by remember { mutableStateOf<ActiveFilterDialog?>(null) }
 
     val sortLabel = when (state.sort) {
-        EquipSortOption.DEFAULT -> stringResource(R.string.eqa_filter_sort)
+        EquipSortOption.DEFAULT -> stringResource(R.string.eqa_filter_sort_default_label)
         EquipSortOption.QUALITY_DESC -> stringResource(R.string.eqa_filter_sort_quality_desc)
         EquipSortOption.QUALITY_ASC -> stringResource(R.string.eqa_filter_sort_quality_asc)
         EquipSortOption.PREFIX_ASC -> stringResource(R.string.eqa_filter_sort_prefix)
         EquipSortOption.SUFFIX_ASC -> stringResource(R.string.eqa_filter_sort_suffix)
-        EquipSortOption.NAME_ASC -> "名称排序"
+        EquipSortOption.NAME_ASC -> stringResource(R.string.eqa_filter_sort_name)
+        EquipSortOption.RATING_DESC -> stringResource(R.string.eqa_filter_sort_rating)
     }
 
     val qualityLabel = when (state.selectedQualities.size) {
@@ -280,6 +291,7 @@ fun EquipmentFilterSortBar(
             var draft by remember(state.nameKeywords) { mutableStateOf(state.nameKeywords) }
             AlertDialog(
                 onDismissRequest = { activeDialog = null },
+                modifier = Modifier.rotateDialogWithDevice(),
                 title = { Text("名称关键词") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -349,15 +361,17 @@ private fun EquipSortPickerDialog(
     onDismiss: () -> Unit,
 ) {
     val options = listOf(
-        EquipSortOption.DEFAULT to stringResource(R.string.eqa_filter_sort_default),
+        EquipSortOption.DEFAULT to stringResource(R.string.eqa_filter_sort_default_option),
         EquipSortOption.QUALITY_DESC to stringResource(R.string.eqa_filter_sort_quality_desc),
         EquipSortOption.QUALITY_ASC to stringResource(R.string.eqa_filter_sort_quality_asc),
         EquipSortOption.PREFIX_ASC to stringResource(R.string.eqa_filter_sort_prefix),
         EquipSortOption.SUFFIX_ASC to stringResource(R.string.eqa_filter_sort_suffix),
-        EquipSortOption.NAME_ASC to "名称排序（同一名称按品质从高到低）",
+        EquipSortOption.NAME_ASC to stringResource(R.string.eqa_filter_sort_name_option),
+        EquipSortOption.RATING_DESC to stringResource(R.string.eqa_filter_sort_rating_option),
     )
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.rotateDialogWithDevice(),
         title = { Text(stringResource(R.string.eqa_filter_sort)) },
         text = {
             Column {
@@ -398,6 +412,7 @@ private fun QualityMultiPickerDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.rotateDialogWithDevice(),
         title = { Text(stringResource(R.string.eqa_filter_quality)) },
         text = {
             LazyColumn(
@@ -484,6 +499,7 @@ private fun AffixMultiPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.rotateDialogWithDevice(),
         title = { Text(title) },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {

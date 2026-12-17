@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -67,6 +69,7 @@ import com.hentaiverse.app.R
 import com.hentaiverse.app.core.hv.HvDictionary
 import com.hentaiverse.app.core.hv.i18n.EquipmentTextTranslator
 import com.hentaiverse.app.core.ui.components.EquipmentStyledName
+import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
 import com.hentaiverse.app.feature.character.data.EquipExcellenceRating
 import com.hentaiverse.app.feature.character.data.EquipStatDisplayMode
 import com.hentaiverse.app.feature.character.data.EquipmentDetail
@@ -234,11 +237,9 @@ private fun EquipmentDetailFullBody(
         detail.ownerOrDropInfo?.let { EquipmentTextTranslator.translateOriginLines(it, language) }.orEmpty()
     }
 
-    LazyColumn(
-        modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    val isLandscape = LocalIsLandscape.current
+
+    val overviewBlock: LazyListScope.() -> Unit = {
         // 1. 装备名称（品质徽章 + 等级徽章 + 评分徽章 + 词缀分色）
         item(key = "header_name") {
             EquipmentStyledName(
@@ -406,13 +407,17 @@ private fun EquipmentDetailFullBody(
                 }
             }
         }
+    }
 
+    val statsBlock: LazyListScope.() -> Unit = {
         // 7. 战斗属性 (.ex)
         if (detail.combatStats.isNotEmpty()) {
             item(key = "combat_stats") {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    HorizontalDivider()
-                    Spacer(Modifier.height(2.dp))
+                    if (!isLandscape) {
+                        HorizontalDivider()
+                        Spacer(Modifier.height(2.dp))
+                    }
                     Text(
                         text = stringResource(R.string.eqa_detail_combat),
                         style = MaterialTheme.typography.labelLarge,
@@ -440,8 +445,10 @@ private fun EquipmentDetailFullBody(
         detail.statGroups.forEachIndexed { idx, group ->
             item(key = "stat_group_${idx}_${group.title}") {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    HorizontalDivider()
-                    Spacer(Modifier.height(2.dp))
+                    if (idx > 0 || detail.combatStats.isNotEmpty() || !isLandscape) {
+                        HorizontalDivider()
+                        Spacer(Modifier.height(2.dp))
+                    }
                     Text(
                         text = HvDictionary.equipTerm(group.title, language),
                         style = MaterialTheme.typography.labelLarge,
@@ -469,7 +476,9 @@ private fun EquipmentDetailFullBody(
                 }
             }
         }
+    }
 
+    val originBlock: LazyListScope.() -> Unit = {
         // 9. 装备来源与持有者（支持新版本具体掉落/通关来源 + 完整汉化）
         if (originLines.isNotEmpty()) {
             item(key = "origin_owner") {
@@ -498,9 +507,42 @@ private fun EquipmentDetailFullBody(
                 }
             }
         }
+    }
 
-        item(key = "bottom_space") {
-            Spacer(Modifier.height(16.dp))
+    if (isLandscape) {
+        // 横屏双列装备详情：左列展示装备名称、评分、视图切换、耐久与特效来源，右列展示战斗属性与全部词缀分组
+        Row(modifier = modifier) {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                overviewBlock()
+                originBlock()
+                item(key = "left_bottom_space") { Spacer(Modifier.height(12.dp)) }
+            }
+            androidx.compose.material3.VerticalDivider()
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                statsBlock()
+                item(key = "right_bottom_space") { Spacer(Modifier.height(12.dp)) }
+            }
+        }
+    } else {
+        LazyColumn(
+            modifier = modifier,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            overviewBlock()
+            statsBlock()
+            originBlock()
+            item(key = "bottom_space") {
+                Spacer(Modifier.height(16.dp))
+            }
         }
     }
 }

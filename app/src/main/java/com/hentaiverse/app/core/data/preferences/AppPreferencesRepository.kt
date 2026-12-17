@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -36,6 +37,10 @@ object PrefKeys {
     val THEME_STYLE = stringPreferencesKey("theme_style")
     /** true = hide Android system status & navigation bars (immersive fullscreen) */
     val FULLSCREEN_MODE = booleanPreferencesKey("fullscreen_mode")
+    /** true = 相机式「锁定竖屏 + 控件原地旋转」（旧开关，兼容迁移） */
+    val IN_PLACE_ROTATION = booleanPreferencesKey("in_place_rotation")
+    /** "native"（原生横屏双列+扁平双侧栏）| "camera"（相机式锁定竖屏原地旋转）| "off"（关闭双列适配） */
+    val LANDSCAPE_ROTATION_MODE = stringPreferencesKey("landscape_rotation_mode")
 
     // ── Battle & Display ──────────────────────────────────────────────────────
     /** "icon" | "text" | "both" — 敌人/玩家 buff 显示方式（默认 icon） */
@@ -72,17 +77,26 @@ object PrefKeys {
     val ISEKAI_MODE = booleanPreferencesKey("isekai_mode")
     val LAST_ISEKAI_SEASON_TEXT = stringPreferencesKey("last_isekai_season_text")
 
-    // ── Custom HV Endpoint ───────────────────────────────────────────────────
+    // ── Custom HV & EH Endpoints ─────────────────────────────────────────────
     val HV_BASE_URL = stringPreferencesKey("hv_base_url")
+    val EH_BASE_URL = stringPreferencesKey("eh_base_url")
 
     // ── Proxy ─────────────────────────────────────────────────────────────────
     val PROXY_ENABLED = booleanPreferencesKey("proxy_enabled")
     /** "http" | "socks5" */
     val PROXY_TYPE    = stringPreferencesKey("proxy_type")
+    /** "both" | "hv" | "eh" */
+    val PROXY_SCOPE   = stringPreferencesKey("proxy_scope")
     val PROXY_HOST    = stringPreferencesKey("proxy_host")
     val PROXY_PORT    = intPreferencesKey("proxy_port")
     val PROXY_USER    = stringPreferencesKey("proxy_username")
     val PROXY_PASS    = stringPreferencesKey("proxy_password")
+
+    // ── WebDAV Backup Sync ───────────────────────────────────────────────────
+    val WEBDAV_URL      = stringPreferencesKey("webdav_url")
+    val WEBDAV_USER     = stringPreferencesKey("webdav_user")
+    val WEBDAV_PASS     = stringPreferencesKey("webdav_pass")
+    val WEBDAV_FILENAME = stringPreferencesKey("webdav_filename")
 }
 
 /** 战斗界面可自由排序的五大模块槽位。 */
@@ -121,6 +135,8 @@ data class AppPreferences(
     val dynamicColor: Boolean = true,
     val themeStyle: String  = "material",
     val fullscreenMode: Boolean = false,
+    val inPlaceRotation: Boolean = true,
+    val landscapeRotationMode: String = "native",
     val battleBuffDisplay: String = "icon",
     val battleLogHeightFraction: Float = 0.44f,
     val battleShowHitEffects: Boolean = true,
@@ -149,16 +165,33 @@ data class AppPreferences(
     /** 上次见到的异世界赛季文本（如 "2026 Season 2"），用于识别赛季重置并清理旧赛季缓存。 */
     val lastIsekaiSeasonText: String = "",
     val hvBaseUrl: String = DEFAULT_HV_BASE_URL,
+    val ehBaseUrl: String = DEFAULT_EH_BASE_URL,
     val proxyEnabled: Boolean = false,
     val proxyType: String   = "http",
+    /** "both" | "hv" | "eh" */
+    val proxyScope: String  = "both",
     val proxyHost: String   = "",
     val proxyPort: Int      = 7890,
     val proxyUser: String   = "",
     val proxyPass: String   = "",
+    val webdavUrl: String   = "",
+    val webdavUser: String  = "",
+    val webdavPass: String  = "",
+    val webdavFileName: String = "hentaiverse_backup.json",
 ) {
     companion object {
         const val DEFAULT_HV_BASE_URL = "https://hentaiverse.org"
         const val ALT_HV_BASE_URL = "https://alt.hentaiverse.org"
+        const val DEFAULT_EH_BASE_URL = "https://e-hentai.org"
+
+        fun normalizeEhBaseUrl(raw: String?): String {
+            var trimmed = raw?.trim().orEmpty().trimEnd('/')
+            if (trimmed.isBlank()) return DEFAULT_EH_BASE_URL
+            if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) {
+                trimmed = "https://$trimmed"
+            }
+            return trimmed.ifBlank { DEFAULT_EH_BASE_URL }
+        }
 
         fun normalizeHvBaseUrl(raw: String?): String {
             var trimmed = raw?.trim().orEmpty().trimEnd('/')
@@ -184,7 +217,11 @@ data class AppPreferences(
 class AppPreferencesRepository @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
-    val prefs: Flow<AppPreferences> = context.dataStore.data.map { p ->
+    val prefs: Flow<AppPreferences> = context.dataStore.data
+        .catch { e ->
+            if (e is java.io.IOException) emit(androidx.datastore.preferences.core.emptyPreferences()) else throw e
+        }
+        .map { p ->
         AppPreferences(
             onboardingCompleted = p[PrefKeys.ONBOARDING_COMPLETED] ?: false,
             language     = p[PrefKeys.LANGUAGE]      ?: "zh",
@@ -192,6 +229,9 @@ class AppPreferencesRepository @Inject constructor(
             dynamicColor = p[PrefKeys.DYNAMIC_COLOR] ?: true,
             themeStyle   = p[PrefKeys.THEME_STYLE]   ?: "material",
             fullscreenMode = p[PrefKeys.FULLSCREEN_MODE] ?: false,
+            inPlaceRotation = p[PrefKeys.IN_PLACE_ROTATION] ?: true,
+            landscapeRotationMode = p[PrefKeys.LANDSCAPE_ROTATION_MODE]
+                ?: if (p[PrefKeys.IN_PLACE_ROTATION] == false) "off" else "native",
             battleBuffDisplay = p[PrefKeys.BATTLE_BUFF_DISPLAY] ?: "icon",
             battleLogHeightFraction = (p[PrefKeys.BATTLE_LOG_HEIGHT_FRACTION] ?: 0.44f).coerceIn(0f, 1f),
             battleShowHitEffects = p[PrefKeys.BATTLE_SHOW_HIT_EFFECTS] ?: true,
@@ -215,12 +255,21 @@ class AppPreferencesRepository @Inject constructor(
             isekaiMode   = p[PrefKeys.ISEKAI_MODE]   ?: false,
             lastIsekaiSeasonText = p[PrefKeys.LAST_ISEKAI_SEASON_TEXT] ?: "",
             hvBaseUrl    = AppPreferences.normalizeHvBaseUrl(p[PrefKeys.HV_BASE_URL]),
+            ehBaseUrl    = AppPreferences.normalizeEhBaseUrl(p[PrefKeys.EH_BASE_URL]),
             proxyEnabled = p[PrefKeys.PROXY_ENABLED] ?: false,
             proxyType    = p[PrefKeys.PROXY_TYPE]    ?: "http",
+            proxyScope   = when (p[PrefKeys.PROXY_SCOPE]) {
+                "hv", "eh" -> p[PrefKeys.PROXY_SCOPE]!!
+                else -> "both"
+            },
             proxyHost    = p[PrefKeys.PROXY_HOST]    ?: "",
             proxyPort    = p[PrefKeys.PROXY_PORT]    ?: 7890,
             proxyUser    = p[PrefKeys.PROXY_USER]    ?: "",
             proxyPass    = p[PrefKeys.PROXY_PASS]    ?: "",
+            webdavUrl    = p[PrefKeys.WEBDAV_URL]    ?: "",
+            webdavUser   = p[PrefKeys.WEBDAV_USER]   ?: "",
+            webdavPass   = p[PrefKeys.WEBDAV_PASS]   ?: "",
+            webdavFileName = (p[PrefKeys.WEBDAV_FILENAME] ?: "").ifBlank { "hentaiverse_backup.json" },
         )
     }
 
@@ -232,6 +281,14 @@ class AppPreferencesRepository @Inject constructor(
     suspend fun setDynamicColor(enabled: Boolean) = context.dataStore.edit { it[PrefKeys.DYNAMIC_COLOR] = enabled }
     suspend fun setThemeStyle(style: String) = context.dataStore.edit { it[PrefKeys.THEME_STYLE] = style }
     suspend fun setFullscreenMode(enabled: Boolean) = context.dataStore.edit { it[PrefKeys.FULLSCREEN_MODE] = enabled }
+    suspend fun setInPlaceRotation(enabled: Boolean) = context.dataStore.edit {
+        it[PrefKeys.IN_PLACE_ROTATION] = enabled
+        it[PrefKeys.LANDSCAPE_ROTATION_MODE] = if (enabled) "native" else "off"
+    }
+    suspend fun setLandscapeRotationMode(mode: String) = context.dataStore.edit {
+        it[PrefKeys.LANDSCAPE_ROTATION_MODE] = mode
+        it[PrefKeys.IN_PLACE_ROTATION] = mode != "off"
+    }
     suspend fun setBattleBuffDisplay(mode: String) = context.dataStore.edit { it[PrefKeys.BATTLE_BUFF_DISPLAY] = mode }
     suspend fun setBattleLogHeightFraction(fraction: Float) =
         context.dataStore.edit { it[PrefKeys.BATTLE_LOG_HEIGHT_FRACTION] = fraction.coerceIn(0f, 1f) }
@@ -279,10 +336,15 @@ class AppPreferencesRepository @Inject constructor(
     suspend fun setHvBaseUrl(url: String) = context.dataStore.edit {
         it[PrefKeys.HV_BASE_URL] = AppPreferences.normalizeHvBaseUrl(url)
     }
+    suspend fun setEhBaseUrl(url: String) = context.dataStore.edit {
+        it[PrefKeys.EH_BASE_URL] = AppPreferences.normalizeEhBaseUrl(url)
+    }
 
     suspend fun saveProxy(
         enabled: Boolean, type: String, host: String, port: Int,
         user: String = "", pass: String = "",
+        scope: String? = null,
+        ehBaseUrl: String? = null,
     ) = context.dataStore.edit { p ->
         p[PrefKeys.PROXY_ENABLED] = enabled
         p[PrefKeys.PROXY_TYPE]    = type
@@ -290,5 +352,86 @@ class AppPreferencesRepository @Inject constructor(
         p[PrefKeys.PROXY_PORT]    = port
         p[PrefKeys.PROXY_USER]    = user
         p[PrefKeys.PROXY_PASS]    = pass
+        if (scope != null) {
+            p[PrefKeys.PROXY_SCOPE] = when (scope) {
+                "hv", "eh" -> scope
+                else -> "both"
+            }
+        }
+        if (ehBaseUrl != null) {
+            p[PrefKeys.EH_BASE_URL] = AppPreferences.normalizeEhBaseUrl(ehBaseUrl)
+        }
+    }
+
+    suspend fun saveWebDavConfig(
+        url: String,
+        user: String,
+        pass: String,
+        fileName: String,
+    ) = context.dataStore.edit { p ->
+        p[PrefKeys.WEBDAV_URL] = url.trim().trimEnd('/')
+        p[PrefKeys.WEBDAV_USER] = user.trim()
+        p[PrefKeys.WEBDAV_PASS] = pass
+        p[PrefKeys.WEBDAV_FILENAME] = fileName.trim().ifBlank { "hentaiverse_backup.json" }
+    }
+
+    suspend fun restoreCoreSettings(
+        language: String,
+        themeMode: String,
+        dynamicColor: Boolean,
+        fullscreenMode: Boolean,
+        landscapeRotationMode: String,
+        battleBuffDisplay: String,
+        battleShowHitEffects: Boolean,
+        battleShowStatusBar: Boolean,
+        battleShowEnemyList: Boolean,
+        battleShowQuickBar: Boolean,
+        battleShowActionBar: Boolean,
+        battleShowLogDrawer: Boolean,
+        battleShowCustomBar: Boolean,
+        battleLayoutOrder: List<BattleModuleSlot>,
+        equipAffixDisplay: String,
+        hvBaseUrl: String,
+        ehBaseUrl: String = AppPreferences.DEFAULT_EH_BASE_URL,
+        proxyEnabled: Boolean,
+        proxyType: String,
+        proxyScope: String = "both",
+        proxyHost: String,
+        proxyPort: Int,
+        proxyUser: String,
+        proxyPass: String,
+    ) = context.dataStore.edit { p ->
+        p[PrefKeys.LANGUAGE] = language
+        p[PrefKeys.THEME_MODE] = themeMode
+        p[PrefKeys.DYNAMIC_COLOR] = dynamicColor
+        p[PrefKeys.FULLSCREEN_MODE] = fullscreenMode
+        val normMode = when (landscapeRotationMode) {
+            "camera", "off" -> landscapeRotationMode
+            else -> "native"
+        }
+        p[PrefKeys.LANDSCAPE_ROTATION_MODE] = normMode
+        p[PrefKeys.IN_PLACE_ROTATION] = normMode == "camera"
+        p[PrefKeys.BATTLE_BUFF_DISPLAY] = battleBuffDisplay
+        p[PrefKeys.BATTLE_SHOW_HIT_EFFECTS] = battleShowHitEffects
+        p[PrefKeys.BATTLE_SHOW_STATUS_BAR] = battleShowStatusBar
+        p[PrefKeys.BATTLE_SHOW_ENEMY_LIST] = battleShowEnemyList
+        p[PrefKeys.BATTLE_SHOW_QUICK_BAR] = battleShowQuickBar
+        p[PrefKeys.BATTLE_SHOW_ACTION_BAR] = battleShowActionBar
+        p[PrefKeys.BATTLE_SHOW_LOG_DRAWER] = battleShowLogDrawer
+        p[PrefKeys.BATTLE_SHOW_CUSTOM_BAR] = battleShowCustomBar
+        p[PrefKeys.BATTLE_LAYOUT_ORDER] = BattleModuleSlot.serializeOrder(battleLayoutOrder)
+        p[PrefKeys.EQUIP_AFFIX_DISPLAY] = equipAffixDisplay
+        p[PrefKeys.HV_BASE_URL] = AppPreferences.normalizeHvBaseUrl(hvBaseUrl)
+        p[PrefKeys.EH_BASE_URL] = AppPreferences.normalizeEhBaseUrl(ehBaseUrl)
+        p[PrefKeys.PROXY_ENABLED] = proxyEnabled
+        p[PrefKeys.PROXY_TYPE] = proxyType
+        p[PrefKeys.PROXY_SCOPE] = when (proxyScope) {
+            "hv", "eh" -> proxyScope
+            else -> "both"
+        }
+        p[PrefKeys.PROXY_HOST] = proxyHost
+        p[PrefKeys.PROXY_PORT] = proxyPort
+        p[PrefKeys.PROXY_USER] = proxyUser
+        p[PrefKeys.PROXY_PASS] = proxyPass
     }
 }

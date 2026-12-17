@@ -32,7 +32,9 @@ class HvBootReceiver : BroadcastReceiver() {
             try {
                 newsMonitorManager.scheduleNextBackgroundCheck(delayMinutes = 10L)
                 val prefs = preferencesRepository.prefs.first()
-                if (prefs.keepAliveEnabled) {
+                val blockedOnApi35Boot = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+                    action == Intent.ACTION_BOOT_COMPLETED
+                if (prefs.keepAliveEnabled && !blockedOnApi35Boot) {
                     Timber.i("Restoring HvKeepAliveService after $action")
                     KeepAliveController.start(context.applicationContext)
                 }

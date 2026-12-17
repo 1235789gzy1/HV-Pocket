@@ -6,15 +6,40 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -22,9 +47,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavType
@@ -69,8 +99,16 @@ import com.hentaiverse.app.feature.onboarding.presentation.StartRouteScreen
 import com.hentaiverse.app.feature.onboarding.presentation.StartTarget
 import com.hentaiverse.app.core.data.preferences.LocalUiLayoutConfig
 import com.hentaiverse.app.core.data.preferences.UiLayoutConfig
+import com.hentaiverse.app.core.ui.components.HvSubTabRow
+import com.hentaiverse.app.core.ui.layout.LocalDisplayRotation
+import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
+import com.hentaiverse.app.core.ui.rotation.LocalUiRotationTarget
+import com.hentaiverse.app.core.ui.rotation.RotatableGlyphText
+import com.hentaiverse.app.core.ui.rotation.rotateViewportWithDevice
+import com.hentaiverse.app.core.ui.rotation.rotateWithDevice
 import com.hentaiverse.app.feature.settings.presentation.AboutSettingsScreen
 import com.hentaiverse.app.feature.settings.presentation.AccountSettingsScreen
+import com.hentaiverse.app.feature.settings.presentation.BackupSettingsScreen
 import com.hentaiverse.app.feature.settings.presentation.DebugMenuScreen
 import com.hentaiverse.app.feature.settings.presentation.ProxySettingsScreen
 import com.hentaiverse.app.feature.settings.presentation.SettingsHomeScreen
@@ -120,7 +158,7 @@ fun HentaiverseNavHost(
         if (inBattle && navController.currentDestination?.route != Screen.Battle.route) {
             showNotifEncounterPreBattle = false
             navController.navigate(Screen.Battle.route) {
-                popUpTo(Screen.Start.route) { inclusive = false }
+                popUpTo(navController.graph.id) { inclusive = false }
                 launchSingleTop = true
             }
         }
@@ -228,53 +266,116 @@ fun HentaiverseNavHost(
         dest.route in HIDE_BOTTOM_BAR_ROUTES
     } ?: false)
     val currentRoute = currentDestination?.route
+    val isLandscape = LocalIsLandscape.current
+    val uiRotationTarget = LocalUiRotationTarget.current
+    val isSideways = kotlin.math.abs(uiRotationTarget) == 90
+    val isNativeLandscape = isLandscape && !isSideways
+    val displayRotation = LocalDisplayRotation.current
+    val mainNavOnLeft = displayRotation == android.view.Surface.ROTATION_270
+    val isBattleRoute = inBattle || currentRoute == Screen.Battle.route || currentRoute == Screen.DebugBattleTest.route
+    val landscapeSubTabs = rememberLandscapeSubTabs(
+        currentDestination = currentDestination,
+        uiLayoutConfig = uiLayoutConfig,
+    )
+    val onSubTabClick: (LandscapeSubTab) -> Unit = { tab ->
+        if (currentRoute != tab.route) {
+            if (!navController.popBackStack(tab.route, inclusive = false)) {
+                navController.navigate(tab.route) {
+                    popUpTo(tab.popUpToRoute) { inclusive = false }
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
+
+    val onNavItemClick: (BottomNavItem) -> Unit = { item ->
+        val targetRoute = when (item.screen) {
+            Screen.CharacterGraph -> Screen.CharacterStats.route
+            Screen.BazaarGraph -> when (uiLayoutConfig.normalizedBazaarTabs().firstOrNull()) {
+                UiLayoutConfig.BAZAAR_ITEM_SHOP -> Screen.BazaarItemShop.route
+                UiLayoutConfig.BAZAAR_SHRINE -> Screen.BazaarShrine.route
+                UiLayoutConfig.BAZAAR_MARKET -> Screen.BazaarMarket.route
+                UiLayoutConfig.BAZAAR_ARMORY -> Screen.BazaarArmory.route
+                UiLayoutConfig.BAZAAR_MAIL -> Screen.BazaarMoogleMail.route
+                UiLayoutConfig.BAZAAR_LOTTERY -> Screen.BazaarWeaponLottery.route
+                UiLayoutConfig.BAZAAR_EXCHANGE -> Screen.BazaarCurrencyExchange.route
+                else -> Screen.BazaarMonsterLab.route
+            }
+            Screen.BattleGraph -> when (uiLayoutConfig.normalizedBattleTabs().firstOrNull()) {
+                UiLayoutConfig.BATTLE_ROB -> Screen.BattleRingOfBlood.route
+                UiLayoutConfig.BATTLE_GRINDFEST -> Screen.BattleGrindFest.route
+                UiLayoutConfig.BATTLE_ITEM_WORLD -> Screen.BattleItemWorld.route
+                else -> Screen.BattleArena.route
+            }
+            Screen.SettingsGraph -> Screen.SettingsHome.route
+            else -> item.screen.route
+        }
+        if (currentRoute != targetRoute) {
+            navController.navigate(targetRoute) {
+                popUpTo(Screen.CharacterStats.route) {
+                    inclusive = false
+                }
+                launchSingleTop = true
+            }
+        }
+    }
 
     CompositionLocalProvider(LocalUiLayoutConfig provides uiLayoutConfig) {
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            // 相机式旋转横握（±90°）时，二级标签卡固定在手机物理顶部，文字逐字原地旋转
+            if (showBottomBar && isSideways && landscapeSubTabs.isNotEmpty()) {
+                HentaiverseTopSubTabBar(
+                    tabs = landscapeSubTabs,
+                    onTabClick = onSubTabClick,
+                )
+            }
+        },
         bottomBar = {
-            if (showBottomBar) {
+            // 竖屏与相机式旋转模式：4 个主页面按钮保持在底部；原生横屏模式改由两侧纤细侧栏承载
+            if (showBottomBar && !isNativeLandscape) {
                 HentaiverseBottomBar(
                     items = bottomNavItems,
                     currentDestination = currentDestination,
-                    onItemClick = { item ->
-                        val targetRoute = when (item.screen) {
-                            Screen.CharacterGraph -> Screen.CharacterStats.route
-                            Screen.BazaarGraph -> when (uiLayoutConfig.normalizedBazaarTabs().firstOrNull()) {
-                                UiLayoutConfig.BAZAAR_ITEM_SHOP -> Screen.BazaarItemShop.route
-                                UiLayoutConfig.BAZAAR_SHRINE -> Screen.BazaarShrine.route
-                                UiLayoutConfig.BAZAAR_MARKET -> Screen.BazaarMarket.route
-                                UiLayoutConfig.BAZAAR_ARMORY -> Screen.BazaarArmory.route
-                                UiLayoutConfig.BAZAAR_MAIL -> Screen.BazaarMoogleMail.route
-                                UiLayoutConfig.BAZAAR_LOTTERY -> Screen.BazaarWeaponLottery.route
-                                UiLayoutConfig.BAZAAR_EXCHANGE -> Screen.BazaarCurrencyExchange.route
-                                else -> Screen.BazaarMonsterLab.route
-                            }
-                            Screen.BattleGraph -> when (uiLayoutConfig.normalizedBattleTabs().firstOrNull()) {
-                                UiLayoutConfig.BATTLE_ROB -> Screen.BattleRingOfBlood.route
-                                UiLayoutConfig.BATTLE_GRINDFEST -> Screen.BattleGrindFest.route
-                                UiLayoutConfig.BATTLE_ITEM_WORLD -> Screen.BattleItemWorld.route
-                                else -> Screen.BattleArena.route
-                            }
-                            Screen.SettingsGraph -> Screen.SettingsHome.route
-                            else -> item.screen.route
-                        }
-                        if (currentRoute == targetRoute) return@HentaiverseBottomBar
-                        navController.navigate(targetRoute) {
-                            popUpTo(Screen.CharacterStats.route) {
-                                inclusive = false
-                            }
-                            launchSingleTop = true
-                        }
-                    }
+                    onItemClick = onNavItemClick,
                 )
             }
         }
     ) { innerPadding ->
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .then(if (isNativeLandscape) Modifier.displayCutoutPadding() else Modifier),
+        ) {
+            if (showBottomBar && isNativeLandscape) {
+                if (mainNavOnLeft) {
+                    HentaiverseNavigationRail(
+                        items = bottomNavItems,
+                        currentDestination = currentDestination,
+                        onItemClick = onNavItemClick,
+                    )
+                    VerticalDivider()
+                } else if (landscapeSubTabs.isNotEmpty()) {
+                    HentaiverseSlimSubTabRail(
+                        tabs = landscapeSubTabs,
+                        indicatorOnEnd = true,
+                        onTabClick = onSubTabClick,
+                    )
+                    VerticalDivider()
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .rotateViewportWithDevice(active = !isBattleRoute && !isNativeLandscape),
+            ) {
         NavHost(
             navController = navController,
             startDestination = Screen.Start.route,
-            modifier = Modifier.padding(innerPadding),
+            modifier = Modifier.fillMaxSize(),
             enterTransition = {
                 fadeIn(animationSpec = tween(NAV_ANIM_DURATION)) +
                     slideIntoContainer(
@@ -291,6 +392,7 @@ fun HentaiverseNavHost(
             },
             popEnterTransition = {
                 fadeIn(animationSpec = tween(NAV_ANIM_DURATION)) +
+                    scaleIn(initialScale = 0.94f, animationSpec = tween(NAV_ANIM_DURATION)) +
                     slideIntoContainer(
                         towards = AnimatedContentTransitionScope.SlideDirection.End,
                         animationSpec = tween(NAV_ANIM_DURATION),
@@ -298,7 +400,7 @@ fun HentaiverseNavHost(
             },
             popExitTransition = {
                 fadeOut(animationSpec = tween(NAV_ANIM_DURATION)) +
-                    scaleOut(targetScale = 0.92f, animationSpec = tween(NAV_ANIM_DURATION)) +
+                    scaleOut(targetScale = 0.88f, animationSpec = tween(NAV_ANIM_DURATION)) +
                     slideOutOfContainer(
                         towards = AnimatedContentTransitionScope.SlideDirection.End,
                         animationSpec = tween(NAV_ANIM_DURATION),
@@ -321,18 +423,12 @@ fun HentaiverseNavHost(
                 )
             }
 
-            // ── Standalone Equipment Detail (支持内外部 Deep Link) ─────────────
+            // ── Standalone Equipment Detail (外部 Deep Link 由 MainActivity pendingEquipDeepLink 统一路由) ─
             composable(
                 route = Screen.EquipmentDetail.route,
                 arguments = listOf(
                     navArgument("eid") { type = NavType.StringType },
                     navArgument("key") { type = NavType.StringType },
-                ),
-                deepLinks = listOf(
-                    navDeepLink { uriPattern = "https://hentaiverse.org/equip/{eid}/{key}" },
-                    navDeepLink { uriPattern = "https://alt.hentaiverse.org/equip/{eid}/{key}" },
-                    navDeepLink { uriPattern = "https://hentaiverse.org/isekai/equip/{eid}/{key}" },
-                    navDeepLink { uriPattern = "https://alt.hentaiverse.org/isekai/equip/{eid}/{key}" },
                 ),
             ) {
                 EquipmentDetailScreen(navController)
@@ -504,6 +600,10 @@ fun HentaiverseNavHost(
                         HierarchicalBackHandler(navController, Screen.SettingsHome.route)
                         SettingsUiLayoutScreen(navController)
                     }
+                    composable(Screen.SettingsBackup.route) {
+                        HierarchicalBackHandler(navController, Screen.SettingsHome.route)
+                        BackupSettingsScreen(navController)
+                    }
                     composable(Screen.SettingsLanguage.route) {
                         HierarchicalBackHandler(navController, Screen.SettingsHome.route)
                         SettingsHomeScreen(navController)
@@ -525,24 +625,350 @@ fun HentaiverseNavHost(
                 }
             }
         }
+            }
+            if (showBottomBar && isNativeLandscape) {
+                if (mainNavOnLeft && landscapeSubTabs.isNotEmpty()) {
+                    VerticalDivider()
+                    HentaiverseSlimSubTabRail(
+                        tabs = landscapeSubTabs,
+                        indicatorOnEnd = false,
+                        onTabClick = onSubTabClick,
+                    )
+                } else if (!mainNavOnLeft) {
+                    VerticalDivider()
+                    HentaiverseNavigationRail(
+                        items = bottomNavItems,
+                        currentDestination = currentDestination,
+                        onItemClick = onNavItemClick,
+                    )
+                }
+            }
+        }
     }
     }
 }
 
 /**
  * 置于各路由 composable 内部、页面组件之前：
- *  - 优先级高于 NavHost 默认 popBackStack()，确保严格按「子页 → 大类目首页 → 角色主页」返回；
- *  - 优先级低于页面内部自注册的 BackHandler（如军械库单件改造详情、邮局邮件正文），确保先退回页内列表。
+ *  - 当返回栈上一项已经是 [parentRoute] 时不拦截返回手势，把控制权交还给 NavController 原生处理，
+ *    确保 Android 14/15 预测性返回（Predictive Back）跟手缩放动画在所有子页面完整生效；
+ *  - 仅在跨栏位跳转导致上一项不是 [parentRoute] 时才介入，保证严格按「子页 → 大类目首页 → 角色主页」返回。
  */
 @Composable
 private fun HierarchicalBackHandler(
     navController: androidx.navigation.NavController,
     parentRoute: String,
 ) {
-    BackHandler {
+    val prevRoute = navController.previousBackStackEntry?.destination?.route
+    val needsOverride = prevRoute != parentRoute
+    BackHandler(enabled = needsOverride) {
         navController.navigate(parentRoute) {
             popUpTo(Screen.CharacterStats.route) { inclusive = false }
             launchSingleTop = true
+        }
+    }
+}
+
+private data class LandscapeSubTab(
+    val label: String,
+    val route: String,
+    val selected: Boolean,
+    val popUpToRoute: String,
+)
+
+@Composable
+private fun rememberLandscapeSubTabs(
+    currentDestination: NavDestination?,
+    uiLayoutConfig: UiLayoutConfig,
+): List<LandscapeSubTab> {
+    val route = currentDestination?.route ?: return emptyList()
+    val inCharacter = currentDestination.hierarchy.any { it.route == Screen.CharacterGraph.route }
+    val inBazaar = currentDestination.hierarchy.any { it.route == Screen.BazaarGraph.route }
+    val inBattle = currentDestination.hierarchy.any { it.route == Screen.BattleGraph.route }
+    return when {
+        inCharacter -> {
+            uiLayoutConfig.normalizedCharacterTabs().map { key ->
+                val (labelRes, targetRoute) = when (key) {
+                    UiLayoutConfig.CHAR_STATS -> R.string.character_tab_stats to Screen.CharacterStats.route
+                    UiLayoutConfig.CHAR_EQUIPMENT -> R.string.character_tab_equipment to Screen.CharacterEquipment.route
+                    UiLayoutConfig.CHAR_ABILITIES -> R.string.character_tab_abilities to Screen.CharacterAbilities.route
+                    UiLayoutConfig.CHAR_TRAINING -> R.string.character_tab_training to Screen.CharacterTraining.route
+                    UiLayoutConfig.CHAR_INVENTORY -> R.string.character_tab_inventory to Screen.CharacterInventory.route
+                    UiLayoutConfig.CHAR_HATH_PERKS -> R.string.character_tab_hath_perks to Screen.CharacterHathPerks.route
+                    UiLayoutConfig.CHAR_SETTINGS -> R.string.character_tab_settings to Screen.CharacterSettings.route
+                    else -> R.string.character_tab_stats to Screen.CharacterStats.route
+                }
+                LandscapeSubTab(
+                    label = stringResource(labelRes),
+                    route = targetRoute,
+                    selected = route == targetRoute,
+                    popUpToRoute = Screen.CharacterStats.route,
+                )
+            }
+        }
+        inBazaar -> {
+            val ordered = uiLayoutConfig.normalizedBazaarTabs()
+            val firstRoute = bazaarRouteForKey(ordered.firstOrNull())
+            ordered.map { key ->
+                val labelRes = when (key) {
+                    UiLayoutConfig.BAZAAR_MONSTER_LAB -> R.string.bazaar_tab_monsterlab
+                    UiLayoutConfig.BAZAAR_ITEM_SHOP -> R.string.bazaar_tab_itemshop
+                    UiLayoutConfig.BAZAAR_SHRINE -> R.string.bazaar_tab_shrine
+                    UiLayoutConfig.BAZAAR_MARKET -> R.string.bazaar_tab_market
+                    UiLayoutConfig.BAZAAR_ARMORY -> R.string.bazaar_tab_armory
+                    UiLayoutConfig.BAZAAR_MAIL -> R.string.bazaar_tab_mail
+                    UiLayoutConfig.BAZAAR_LOTTERY -> R.string.bazaar_tab_lottery
+                    UiLayoutConfig.BAZAAR_EXCHANGE -> R.string.bazaar_tab_exchange
+                    else -> R.string.bazaar_tab_monsterlab
+                }
+                val targetRoute = bazaarRouteForKey(key)
+                val isSelected = route == targetRoute ||
+                    (key == UiLayoutConfig.BAZAAR_LOTTERY &&
+                        (route == Screen.BazaarWeaponLottery.route || route == Screen.BazaarArmorLottery.route))
+                LandscapeSubTab(
+                    label = stringResource(labelRes),
+                    route = targetRoute,
+                    selected = isSelected,
+                    popUpToRoute = firstRoute,
+                )
+            }
+        }
+        inBattle -> {
+            uiLayoutConfig.normalizedBattleTabs().map { key ->
+                val field = when (key) {
+                    UiLayoutConfig.BATTLE_ROB -> com.hentaiverse.app.feature.battle.presentation.Battlefield.RING_OF_BLOOD
+                    UiLayoutConfig.BATTLE_GRINDFEST -> com.hentaiverse.app.feature.battle.presentation.Battlefield.GRINDFEST
+                    UiLayoutConfig.BATTLE_ITEM_WORLD -> com.hentaiverse.app.feature.battle.presentation.Battlefield.ITEM_WORLD
+                    else -> com.hentaiverse.app.feature.battle.presentation.Battlefield.ARENA
+                }
+                LandscapeSubTab(
+                    label = stringResource(field.labelRes),
+                    route = field.screen.route,
+                    selected = route == field.screen.route,
+                    popUpToRoute = Screen.CharacterStats.route,
+                )
+            }
+        }
+        else -> emptyList()
+    }
+}
+
+private fun bazaarRouteForKey(key: String?): String = when (key) {
+    UiLayoutConfig.BAZAAR_ITEM_SHOP -> Screen.BazaarItemShop.route
+    UiLayoutConfig.BAZAAR_SHRINE -> Screen.BazaarShrine.route
+    UiLayoutConfig.BAZAAR_MARKET -> Screen.BazaarMarket.route
+    UiLayoutConfig.BAZAAR_ARMORY -> Screen.BazaarArmory.route
+    UiLayoutConfig.BAZAAR_MAIL -> Screen.BazaarMoogleMail.route
+    UiLayoutConfig.BAZAAR_LOTTERY -> Screen.BazaarWeaponLottery.route
+    UiLayoutConfig.BAZAAR_EXCHANGE -> Screen.BazaarCurrencyExchange.route
+    else -> Screen.BazaarMonsterLab.route
+}
+
+/**
+ * 原生横屏模式下的二级标签侧栏（76dp 宽，纯平无胶囊按钮 + 内侧 3dp 选中指示条 + 横向精炼文字）。
+ * 横向文字每个标签仅占 1 行高度，7~8 个子标签在横屏下可一屏完整展示、清爽不挤；
+ * 挖孔避让已由外层 Row 统一处理，不再挤压本栏宽度。
+ */
+private fun formatLandscapeRailLabel(label: String): String = when (label) {
+    "怪物实验室" -> "怪物\n实验室"
+    "莫古力邮局" -> "莫古力\n邮局"
+    else -> label
+}
+
+@Composable
+private fun HentaiverseSlimSubTabRail(
+    tabs: List<LandscapeSubTab>,
+    indicatorOnEnd: Boolean,
+    onTabClick: (LandscapeSubTab) -> Unit,
+) {
+    val distributeEvenly = tabs.size <= 5
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxHeight().width(88.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .then(if (distributeEvenly) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                .padding(vertical = 8.dp),
+            verticalArrangement = if (distributeEvenly) Arrangement.SpaceEvenly else Arrangement.spacedBy(4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            tabs.forEach { tab ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (distributeEvenly) {
+                                Modifier.weight(1f)
+                            } else {
+                                Modifier.heightIn(min = 48.dp)
+                            },
+                        )
+                        .clickable { onTabClick(tab) }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (!indicatorOnEnd) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.5.dp)
+                                .height(if (tab.selected) 26.dp else 0.dp),
+                        ) {
+                            if (tab.selected) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primary,
+                                    shape = RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp),
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {}
+                            }
+                        }
+                    }
+                    Surface(
+                        color = if (tab.selected) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                        } else {
+                            Color.Transparent
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 5.dp),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                text = formatLandscapeRailLabel(tab.label),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (tab.selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (tab.selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (indicatorOnEnd) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.5.dp)
+                                .height(if (tab.selected) 26.dp else 0.dp),
+                        ) {
+                            if (tab.selected) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primary,
+                                    shape = RoundedCornerShape(topStart = 2.dp, bottomStart = 2.dp),
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 原生横屏模式下的 4 按钮主导航侧栏（60dp 宽，与竖屏底栏保持统一的图标 + 文字紧凑风格）。
+ */
+@Composable
+private fun HentaiverseNavigationRail(
+    items: List<BottomNavItem>,
+    currentDestination: NavDestination?,
+    onItemClick: (BottomNavItem) -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxHeight().width(60.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.SpaceEvenly,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            items.forEach { item ->
+                val selected = currentDestination?.hierarchy?.any { it.route == item.screen.route } ?: false
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onItemClick(item) },
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                            contentDescription = stringResource(item.labelResId),
+                            tint = if (selected) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                        Text(
+                            text = stringResource(item.labelResId),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 锁定竖屏横握时的物理顶部标签栏：直接复用与竖屏完全一致的 [HvSubTabRow]（无任何按钮/胶囊变形），
+ * 仅由内部的 [RotatableGlyphText] 让文字逐字原地旋转 ±90°，做到视觉无损切换。
+ */
+@Composable
+private fun HentaiverseTopSubTabBar(
+    tabs: List<LandscapeSubTab>,
+    onTabClick: (LandscapeSubTab) -> Unit,
+) {
+    val selectedIdx = tabs.indexOfFirst { it.selected }.coerceAtLeast(0)
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
+            HvSubTabRow(
+                tabs = tabs.map { it.label },
+                selectedIndex = selectedIdx,
+                onTabSelected = { idx ->
+                    tabs.getOrNull(idx)?.let(onTabClick)
+                },
+                scrollable = tabs.size > 4,
+                contentWeighted = tabs.size <= 4,
+                rotateLabels = true,
+            )
         }
     }
 }
@@ -563,17 +989,24 @@ private fun HentaiverseBottomBar(
                 selected = selected,
                 onClick = { onItemClick(item) },
                 icon = {
-                    Icon(
-                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                        contentDescription = stringResource(item.labelResId),
-                    )
+                    // 图标 + 文字作为一个整体原地旋转（相机式自转），横握时保持正向可读
+                    Column(
+                        modifier = Modifier.rotateWithDevice(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                            contentDescription = stringResource(item.labelResId),
+                        )
+                        Text(
+                            text = stringResource(item.labelResId),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                        )
+                    }
                 },
-                label = {
-                    Text(
-                        text = stringResource(item.labelResId),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                },
+                alwaysShowLabel = false,
             )
         }
     }

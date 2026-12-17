@@ -61,11 +61,15 @@ class HvKeepAliveService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            monitorJob?.cancel()
             serviceScope.launch {
-                preferencesRepository.setKeepAliveEnabled(false)
+                try {
+                    preferencesRepository.setKeepAliveEnabled(false)
+                } finally {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf(startId)
+                }
             }
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
             return START_NOT_STICKY
         }
 

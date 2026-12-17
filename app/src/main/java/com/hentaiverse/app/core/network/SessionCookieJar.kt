@@ -46,6 +46,8 @@ class SessionCookieJar @Inject constructor(
     private val cookieStore = ConcurrentHashMap<String, MutableList<Cookie>>()
     @Volatile
     private var customHvHost: String? = null
+    @Volatile
+    private var customEhHost: String? = null
 
     init {
         loadFromPrefs()
@@ -57,9 +59,31 @@ class SessionCookieJar @Inject constructor(
         customHvHost = if (host.isNullOrBlank() || host == "hentaiverse.org") null else host
     }
 
+    /** 记录当前配置的自定义 EH 通讯域名（反代域名），使其共享 e-hentai.org 登录 Cookie。 */
+    fun setCustomEhBaseUrl(baseUrl: String) {
+        val host = baseUrl.toHttpUrlOrNull()?.host?.lowercase()
+        customEhHost = if (host.isNullOrBlank() || host == "e-hentai.org") null else host
+    }
+
+    /** 读取当前登录账号的公开数字用户 ID（ipb_member_id），仅用于备份归属标识，不涉及密码哈希。 */
+    fun getMemberId(): String? {
+        cookieStore.values.forEach { list ->
+            synchronized(list) {
+                val id = list.firstOrNull { it.name.equals("ipb_member_id", ignoreCase = true) }?.value?.trim()
+                if (!id.isNullOrBlank() && id != "0") return id
+            }
+        }
+        return null
+    }
+
     private fun isHvMirrorHost(host: String): Boolean {
         val h = host.lowercase()
         return h == "alt.hentaiverse.org" || (customHvHost != null && h == customHvHost)
+    }
+
+    private fun isEhMirrorHost(host: String): Boolean {
+        val h = host.lowercase()
+        return customEhHost != null && h == customEhHost
     }
 
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
@@ -88,6 +112,23 @@ class SessionCookieJar @Inject constructor(
                 }
             }
         }
+        // 自定义 EH 反代域名下发的 Cookie 同步镜像到 e-hentai.org
+        if (isEhMirrorHost(host)) {
+            val ehList = cookieStore.getOrPut("e-hentai.org") { mutableListOf() }
+            synchronized(ehList) {
+                cookies.forEach { c ->
+                    val mirrored = Cookie.Builder()
+                        .domain("e-hentai.org")
+                        .path("/")
+                        .name(c.name)
+                        .value(c.value)
+                        .expiresAt(c.expiresAt)
+                        .build()
+                    ehList.removeAll { it.name == mirrored.name && it.domain == mirrored.domain }
+                    ehList.add(mirrored)
+                }
+            }
+        }
         persistToPrefs()
         Timber.d("Saved ${cookies.size} cookies for $host")
     }
@@ -99,13 +140,19 @@ class SessionCookieJar @Inject constructor(
         val canonicalHvUrl = if (isHvMirrorHost(url.host)) {
             "https://hentaiverse.org${url.encodedPath}".toHttpUrlOrNull()
         } else null
+        val canonicalEhUrl = if (isEhMirrorHost(url.host)) {
+            "https://e-hentai.org${url.encodedPath}".toHttpUrlOrNull()
+        } else null
 
         cookieStore.values.forEach { list ->
             synchronized(list) {
                 list.removeAll { it.expiresAt != Long.MAX_VALUE && it.expiresAt < now }
                 list.forEach { cookie ->
                     val directMatch = cookie.matches(url)
-                    val mirroredMatch = !directMatch && canonicalHvUrl != null && cookie.matches(canonicalHvUrl)
+                    val mirroredMatch = !directMatch && (
+                        (canonicalHvUrl != null && cookie.matches(canonicalHvUrl)) ||
+                            (canonicalEhUrl != null && cookie.matches(canonicalEhUrl))
+                        )
                     if ((directMatch || mirroredMatch) && seenNames.add(cookie.name)) {
                         matched.add(cookie)
                     }

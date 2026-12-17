@@ -1,13 +1,23 @@
 package com.hentaiverse.app.feature.bazaar.presentation
 
+import android.content.Context
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -18,10 +28,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.os.ConfigurationCompat
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -29,6 +42,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
 import com.hentaiverse.app.core.hv.HvDictionary
+import com.hentaiverse.app.core.ui.components.EquipmentStyledName
+import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
+import com.hentaiverse.app.core.ui.layout.adaptiveItems
 import com.hentaiverse.app.feature.bazaar.data.SHRINE_EQUIPMENT_QUALITIES
 import com.hentaiverse.app.feature.bazaar.data.SHRINE_REWARD_ORDER
 import com.hentaiverse.app.feature.bazaar.data.ShrineItemSummary
@@ -38,9 +54,70 @@ import com.hentaiverse.app.feature.bazaar.data.aggregateShrineSummaries
 import com.hentaiverse.app.feature.bazaar.data.formatShrineDropRate
 import com.hentaiverse.app.feature.bazaar.data.isArtifactOrNonEquipOffering
 import com.hentaiverse.app.feature.bazaar.data.isShrineItemHidden
+import com.hentaiverse.app.feature.character.data.EquipmentQuality
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private val PeerlessAccent = Color(0xFFFFB300)
+private val LegendaryAccent = Color(0xFFAB47BC)
+
+private fun triggerShrineJackpotVibration(context: Context, tier: ShrineJackpotTier) {
+    runCatching {
+        val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            vm?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+        if (vibrator == null || !vibrator.hasVibrator()) return
+
+        val effect = when (tier) {
+            // 无双 (Peerless): 强烈三连渐强庆祝振动
+            ShrineJackpotTier.PEERLESS -> VibrationEffect.createWaveform(
+                longArrayOf(0L, 120L, 70L, 170L, 70L, 280L),
+                intArrayOf(0, 220, 0, 255, 0, 255),
+                -1,
+            )
+            // 传奇 (Legendary): 清脆双脉冲提醒振动
+            ShrineJackpotTier.LEGENDARY -> VibrationEffect.createWaveform(
+                longArrayOf(0L, 90L, 80L, 150L),
+                intArrayOf(0, 180, 0, 220),
+                -1,
+            )
+        }
+        vibrator.vibrate(effect)
+    }
+}
+
+private data class ShrineRewardChoice(
+    val rewardType: String,
+    val rewardSlot: String,
+    val labelZh: String,
+    val labelEn: String,
+)
+
+private val SHRINE_WEAPON_CHOICES = listOf(
+    ShrineRewardChoice("weapon_1handed", "", "单手武器", "1H Weapon"),
+    ShrineRewardChoice("weapon_2handed", "", "双手武器", "2H Weapon"),
+    ShrineRewardChoice("weapon_staff", "", "法杖", "Staff"),
+    ShrineRewardChoice("shield", "", "盾牌", "Shield"),
+)
+
+private val SHRINE_ARMOR_SLOTS = listOf(
+    Triple("13", "头盔", "Helmet"),
+    Triple("11", "胸甲", "Body"),
+    Triple("14", "手套", "Hands"),
+    Triple("12", "腿甲", "Legs"),
+    Triple("15", "鞋子", "Feet"),
+)
+
+private val SHRINE_ARMOR_GROUPS = listOf(
+    Triple("armor_cloth", "布甲", "Cloth Armor"),
+    Triple("armor_light", "轻甲", "Light Armor"),
+    Triple("armor_heavy", "重甲", "Heavy Armor"),
+)
 
 // ─── The Shrine (ss=ss) ───────────────────────────────────────────────────────
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -48,12 +125,28 @@ import java.util.Locale
 fun BazaarShrineScreen(navController: NavController) {
     val viewModel: BazaarShrineViewModel = hiltViewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val language = ConfigurationCompat.getLocales(LocalConfiguration.current)[0]?.language ?: "en"
+    val isLandscape = LocalIsLandscape.current
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0=献祭, 1=汇总统计, 2=分次记录
-    var selectedOffering by remember { mutableStateOf<ShrineOfferingEntry?>(null) }
+    var showHistoryPage by remember { mutableStateOf(false) }
+    var activeOfferItemId by remember { mutableStateOf<String?>(null) }
+    var selectedRewardType by remember { mutableStateOf("weapon_1handed") }
+    var selectedRewardSlot by remember { mutableStateOf("") }
+    var countText by remember { mutableStateOf("1") }
     var showFilterRulesDialog by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
+    val shrineListState = rememberLazyListState()
+
+    // Trigger distinct haptic vibration on Peerless / Legendary drops
+    var lastHandledJackpotId by remember { mutableStateOf(state.latestJackpot?.id) }
+    LaunchedEffect(state.latestJackpot?.id) {
+        val evt = state.latestJackpot ?: return@LaunchedEffect
+        if (evt.id != lastHandledJackpotId) {
+            lastHandledJackpotId = evt.id
+            triggerShrineJackpotVibration(context, evt.tier)
+        }
+    }
 
     val history = state.historyState
     val summaries = remember(history.sessions) { aggregateShrineSummaries(history.sessions) }
@@ -73,13 +166,73 @@ fun BazaarShrineScreen(navController: NavController) {
         }
     }
 
+    if (showHistoryPage) {
+        ShrineHistoryFullScreen(
+            summaries = summaries,
+            sessions = history.sessions,
+            forceNewSessionArmed = state.forceNewSessionNext,
+            dateFormat = dateFormat,
+            language = language,
+            isLandscape = isLandscape,
+            onBack = { showHistoryPage = false },
+            onStartNewSession = { viewModel.startNewSession() },
+            onRequestReset = { showResetConfirm = true },
+            onDeleteSession = { viewModel.deleteSession(it) },
+        )
+        if (showResetConfirm) {
+            ShrineResetConfirmDialog(
+                onConfirm = {
+                    showResetConfirm = false
+                    viewModel.resetHistory()
+                },
+                onDismiss = { showResetConfirm = false },
+            )
+        }
+        return
+    }
+
+    val activeOffering = remember(state.page.offerings, activeOfferItemId) {
+        activeOfferItemId?.let { id -> state.page.offerings.firstOrNull { it.itemId == id } }
+    }
+    if (activeOfferItemId != null) {
+        ShrineOfferFullScreen(
+            item = activeOffering,
+            selectedRewardType = selectedRewardType,
+            selectedRewardSlot = selectedRewardSlot,
+            onSelectReward = { type, slot ->
+                selectedRewardType = type
+                selectedRewardSlot = slot
+            },
+            countText = countText,
+            onCountTextChange = { countText = it },
+            state = state,
+            language = language,
+            isLandscape = isLandscape,
+            onDonate = { item, times, rewardType, rewardSlot ->
+                viewModel.donate(
+                    itemId = item.itemId,
+                    itemName = item.name,
+                    times = times,
+                    rewardType = rewardType,
+                    rewardSlot = rewardSlot,
+                )
+            },
+            onCancelBatch = { viewModel.cancelBatch() },
+            onClearRewards = { viewModel.clearRewards() },
+            onRetry = { viewModel.refresh() },
+            onOpenHistory = { showHistoryPage = true },
+            onBack = { activeOfferItemId = null },
+        )
+        return
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 expandedHeight = 44.dp,
                 title = { Text(stringResource(R.string.nav_bazaar)) },
                 actions = {
-                    TextButton(onClick = { selectedTab = if (selectedTab == 1) 0 else 1 }) {
+                    TextButton(onClick = { showHistoryPage = true }) {
                         Icon(
                             Icons.Default.BarChart,
                             contentDescription = null,
@@ -98,23 +251,6 @@ fun BazaarShrineScreen(navController: NavController) {
     ) { ip ->
         Column(Modifier.fillMaxSize().padding(ip)) {
             BazaarSubTabRow(navController, selectedIndex = 2)
-            TabRow(selectedTabIndex = selectedTab) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = { Text(stringResource(R.string.shr_tab_offer)) },
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = { Text(stringResource(R.string.shr_tab_summary)) },
-                )
-                Tab(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    text = { Text(stringResource(R.string.shr_tab_sessions)) },
-                )
-            }
             if (state.isLoading && !state.isSubmitting) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
@@ -126,255 +262,28 @@ fun BazaarShrineScreen(navController: NavController) {
                 return@Column
             }
 
-            when (selectedTab) {
-                1 -> ShrineSummaryTab(
-                    summaries = summaries,
-                    language = language,
-                    onRequestReset = { showResetConfirm = true },
-                )
-                2 -> ShrineSessionsTab(
-                    sessions = history.sessions,
-                    forceNewSessionArmed = state.forceNewSessionNext,
-                    dateFormat = dateFormat,
-                    language = language,
-                    onStartNewSession = { viewModel.startNewSession() },
-                    onRequestReset = { showResetConfirm = true },
-                    onDeleteSession = { viewModel.deleteSession(it) },
-                )
-                else -> LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                // Batch Progress Banner with Cancel
-                if (state.isSubmitting && state.batchTotal > 0) {
-                    item(key = "batch_progress") {
-                        val batchLabel = HvDictionary.item(state.batchItemName, language)
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                        ) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        stringResource(
-                                            R.string.shr_batch_progress,
-                                            batchLabel,
-                                            state.batchCurrent,
-                                            state.batchTotal,
-                                        ),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    TextButton(onClick = { viewModel.cancelBatch() }) {
-                                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(stringResource(R.string.shr_batch_cancel))
-                                    }
-                                }
-                                LinearProgressIndicator(
-                                    progress = { state.batchCurrent.toFloat() / state.batchTotal.coerceAtLeast(1) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                        }
-                    }
-                }
-
+            LazyColumn(
+                state = shrineListState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 state.errorMessage?.let { err ->
                     item(key = "error") {
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    stringResource(R.string.sub_network_error, err),
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                TextButton(onClick = { viewModel.refresh() }) {
-                                    Text(stringResource(R.string.sub_retry))
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Live latest-batch summary card (visible right after donating, matching HV Utils _ss.node.results)
-                val latestSession = history.sessions.firstOrNull()
-                if (latestSession != null && state.rewardLogs.isNotEmpty()) {
-                    item(key = "latest_batch_summary") {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)),
-                        ) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        "${stringResource(R.string.shr_latest_batch_title)} · ${HvDictionary.item(latestSession.itemName, language)} (×${latestSession.offeredCount})",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    TextButton(onClick = { selectedTab = 1 }) {
-                                        Text(stringResource(R.string.shr_tab_summary))
-                                    }
-                                }
-                                ShrineSessionStatsBody(
-                                    offeredCount = latestSession.offeredCount,
-                                    equipmentByQuality = latestSession.equipmentByQuality,
-                                    rewards = latestSession.rewards,
-                                    notableEquipments = latestSession.notableEquipments.take(5),
-                                    language = language,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Reward Log Card (shows returned messages & translated equipment rewards)
-                if (state.rewardLogs.isNotEmpty()) {
-                    item(key = "rewards") {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
-                        ) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        stringResource(R.string.sub_shrine_reward_title),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    )
-                                    TextButton(onClick = { viewModel.clearRewards() }) {
-                                        Text(stringResource(R.string.sub_close))
-                                    }
-                                }
-                                state.rewardLogs.take(8).forEach { log ->
-                                    val translatedEq = log.equipmentName?.let { HvDictionary.equipment(it, language) }
-                                    if (!translatedEq.isNullOrBlank()) {
-                                        Text(
-                                            translatedEq,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        )
-                                    }
-                                    Text(
-                                        HvDictionary.shrineRewardMessage(log.rawMessage, language),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.9f),
-                                    )
-                                    HorizontalDivider()
-                                }
-                            }
-                        }
+                        ShrineErrorBanner(err = err, onRetry = { viewModel.refresh() })
                     }
                 }
 
                 item(key = "shrine_header") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            stringResource(R.string.shrine_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            stringResource(R.string.shrine_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (state.page.handedInCredits.isNotBlank() || state.page.maxPrimaryStatBonus.isNotBlank()) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                                shape = MaterialTheme.shapes.small,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    if (state.page.handedInCredits.isNotBlank()) {
-                                        Text(
-                                            text = stringResource(R.string.shr_handed_in_progress, state.page.handedInCredits),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    if (state.page.maxPrimaryStatBonus.isNotBlank()) {
-                                        Text(
-                                            text = stringResource(R.string.shr_artifact_stat_cap, state.page.maxPrimaryStatBonus),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        // Filter Controls Row
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            FilterChip(
-                                selected = history.filterEnabled,
-                                onClick = { viewModel.toggleFilter(!history.filterEnabled) },
-                                label = {
-                                    Text(
-                                        stringResource(
-                                            if (history.filterEnabled) R.string.shr_filter_on else R.string.shr_filter_off,
-                                        ),
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Default.FilterList,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                },
-                            )
-                            AssistChip(
-                                onClick = { showFilterRulesDialog = true },
-                                label = { Text(stringResource(R.string.shr_filter_rules_btn)) },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Default.Tune,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                },
-                            )
-                            if (history.filterEnabled && hiddenCount > 0) {
-                                SuggestionChip(
-                                    onClick = { showFilterRulesDialog = true },
-                                    label = { Text(stringResource(R.string.shr_filter_hidden_count, hiddenCount)) },
-                                )
-                            }
-                        }
-                    }
+                    ShrineHeaderAndFilterRow(
+                        handedInCredits = state.page.handedInCredits,
+                        maxPrimaryStatBonus = state.page.maxPrimaryStatBonus,
+                        filterEnabled = history.filterEnabled,
+                        hiddenCount = hiddenCount,
+                        compact = isLandscape,
+                        onToggleFilter = { viewModel.toggleFilter(!history.filterEnabled) },
+                        onOpenFilterRules = { showFilterRulesDialog = true },
+                    )
                 }
 
                 if (visibleOfferings.isEmpty() && !state.isLoading) {
@@ -387,88 +296,20 @@ fun BazaarShrineScreen(navController: NavController) {
                         )
                     }
                 } else {
-                    items(visibleOfferings, key = { "${it.itemId}_${it.name}" }) { item ->
-                        val translated = HvDictionary.item(item.name, language)
-                        val isNonEquip = isArtifactOrNonEquipOffering(item.name, item.itemType)
-                        val canDonate = !state.isSubmitting && item.ownedQuantity >= item.requiredQuantity.coerceAtLeast(1L)
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(enabled = canDonate) {
-                                    selectedOffering = item
-                                },
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    com.hentaiverse.app.core.ui.components.HvItemLabel(item.name, translated, style = MaterialTheme.typography.bodyLarge)
-                                    if (translated != item.name) {
-                                        Text(
-                                            item.name,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            stringResource(if (isNonEquip) R.string.shr_tag_non_equip else R.string.shr_tag_equip),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (isNonEquip) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.Medium,
-                                        )
-                                        Text(
-                                            "· ${stringResource(R.string.sub_shrine_owned, item.ownedQuantity)}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.secondary,
-                                        )
-                                        if (item.requiredQuantity > 1L) {
-                                            Text(
-                                                "· ${stringResource(R.string.shr_required_per_offer, item.requiredQuantity)}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    }
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Button(
-                                    onClick = { selectedOffering = item },
-                                    enabled = canDonate,
-                                ) {
-                                    Text(stringResource(R.string.sub_shrine_donate_btn))
-                                }
-                            }
-                        }
+                    adaptiveItems(visibleOfferings, isLandscape = isLandscape, key = { "${it.itemId}_${it.name}" }) { item ->
+                        ShrineOfferingRowCard(
+                            item = item,
+                            isSubmitting = state.isSubmitting,
+                            language = language,
+                            onClick = {
+                                activeOfferItemId = item.itemId
+                                countText = "1"
+                            },
+                        )
                     }
                 }
             }
-            }
         }
-    }
-
-    selectedOffering?.let { item ->
-        ShrineDonateDialog(
-            item = item,
-            translatedName = HvDictionary.item(item.name, language),
-            language = language,
-            onDismiss = { selectedOffering = null },
-            onConfirm = { times, rewardType, rewardSlot ->
-                selectedOffering = null
-                viewModel.donate(
-                    itemId = item.itemId,
-                    itemName = item.name,
-                    times = times,
-                    rewardType = rewardType,
-                    rewardSlot = rewardSlot,
-                )
-            },
-        )
     }
 
     if (showFilterRulesDialog) {
@@ -484,199 +325,31 @@ fun BazaarShrineScreen(navController: NavController) {
     }
 
     if (showResetConfirm) {
-        AlertDialog(
-            onDismissRequest = { showResetConfirm = false },
-            title = { Text(stringResource(R.string.shr_stats_reset_confirm_title)) },
-            text = { Text(stringResource(R.string.shr_stats_reset_confirm_body)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showResetConfirm = false
-                        viewModel.resetHistory()
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) {
-                    Text(stringResource(R.string.sub_confirm))
-                }
+        ShrineResetConfirmDialog(
+            onConfirm = {
+                showResetConfirm = false
+                viewModel.resetHistory()
             },
-            dismissButton = {
-                TextButton(onClick = { showResetConfirm = false }) {
-                    Text(stringResource(R.string.sub_cancel))
-                }
-            },
+            onDismiss = { showResetConfirm = false },
         )
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ShrineDonateDialog(
-    item: ShrineOfferingEntry,
-    translatedName: String,
-    language: String,
+private fun ShrineResetConfirmDialog(
+    onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: (times: Int, rewardType: String, rewardSlot: String) -> Unit,
 ) {
-    val maxTimes = (item.ownedQuantity / item.requiredQuantity.coerceAtLeast(1L))
-        .coerceIn(1L, BazaarShrineViewModel.MAX_BATCH_COUNT.toLong())
-        .toInt()
-    val isNonEquip = isArtifactOrNonEquipOffering(item.name, item.itemType)
-    val isCollectible = item.itemType.equals("Collectable", ignoreCase = true) ||
-        item.itemType.equals("Collectible", ignoreCase = true) ||
-        item.name.contains("Figurine", ignoreCase = true)
-    val localizedDesc = HvDictionary.itemDescription(item.name, language) ?: item.description
-    var countText by remember(item) { mutableStateOf("1") }
-    var selectedSlot by remember(item) { mutableStateOf("0") }
-    var confirmStep by remember(item) { mutableStateOf(false) }
-
-    val slotOptions = listOf(
-        "0" to stringResource(R.string.sub_shrine_slot_random),
-        "1" to stringResource(R.string.sub_shrine_slot_1h),
-        "2" to stringResource(R.string.sub_shrine_slot_2h),
-        "3" to stringResource(R.string.sub_shrine_slot_staff),
-        "4" to stringResource(R.string.sub_shrine_slot_shield),
-        "5" to stringResource(R.string.sub_shrine_slot_cloth),
-        "6" to stringResource(R.string.sub_shrine_slot_light),
-        "7" to stringResource(R.string.sub_shrine_slot_heavy),
-    )
-
-    val count = (countText.toIntOrNull() ?: 0).coerceIn(0, maxTimes)
-
-    if (confirmStep) {
-        AlertDialog(
-            onDismissRequest = { confirmStep = false },
-            title = { Text(stringResource(R.string.sub_shrine_dialog_title)) },
-            text = { Text(stringResource(R.string.sub_shrine_confirm_offer, count, translatedName)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (isNonEquip) {
-                            onConfirm(count, "", "")
-                        } else {
-                            val rewardType = if (selectedSlot == "0") "0" else "1"
-                            onConfirm(count, rewardType, selectedSlot)
-                        }
-                    },
-                ) {
-                    Text(stringResource(R.string.sub_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmStep = false }) {
-                    Text(stringResource(R.string.sub_cancel))
-                }
-            },
-        )
-        return
-    }
-
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(translatedName) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (localizedDesc.isNotBlank()) {
-                    Text(
-                        localizedDesc,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                // Clear Artifact / Collectible / Trophy info badge
-                Surface(
-                    color = if (isNonEquip) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.primaryContainer
-                    },
-                    shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = stringResource(
-                            when {
-                                isCollectible -> R.string.shr_collectible_hint
-                                isNonEquip -> R.string.shr_artifact_no_equip_hint
-                                else -> R.string.shr_trophy_equip_hint
-                            },
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (isNonEquip) {
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        },
-                        modifier = Modifier.padding(10.dp),
-                    )
-                }
-
-                OutlinedTextField(
-                    value = countText,
-                    onValueChange = { raw -> countText = raw.filter(Char::isDigit).take(3) },
-                    label = { Text(stringResource(R.string.sub_shrine_qty_label, maxTimes.toLong())) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                // Quick batch count presets
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    listOf(1, 10, 50).filter { it <= maxTimes }.forEach { preset ->
-                        AssistChip(
-                            onClick = { countText = preset.toString() },
-                            label = { Text("×$preset") },
-                        )
-                    }
-                    if (maxTimes > 1 && maxTimes !in listOf(10, 50)) {
-                        AssistChip(
-                            onClick = { countText = maxTimes.toString() },
-                            label = { Text(stringResource(R.string.shr_batch_all, maxTimes)) },
-                        )
-                    }
-                }
-
-                // Equipment slot selector ONLY for Trophies / Peerless Voucher (NEVER for Artifacts)
-                if (!isNonEquip) {
-                    Text(
-                        stringResource(R.string.sub_shrine_reward_slot_label),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    slotOptions.forEach { (slotVal, label) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { selectedSlot = slotVal }
-                                .padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = selectedSlot == slotVal,
-                                onClick = { selectedSlot = slotVal },
-                            )
-                            Text(
-                                label,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(start = 6.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        },
+        title = { Text(stringResource(R.string.shr_stats_reset_confirm_title)) },
+        text = { Text(stringResource(R.string.shr_stats_reset_confirm_body)) },
         confirmButton = {
-            Button(
-                onClick = { if (count > 0) confirmStep = true },
-                enabled = count > 0,
+            TextButton(
+                onClick = onConfirm,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) {
-                Text(stringResource(R.string.sub_shrine_donate_btn))
+                Text(stringResource(R.string.sub_confirm))
             }
         },
         dismissButton = {
@@ -685,6 +358,768 @@ private fun ShrineDonateDialog(
             }
         },
     )
+}
+
+@Composable
+private fun ShrineErrorBanner(err: String, onRetry: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                stringResource(R.string.sub_network_error, err),
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onRetry) {
+                Text(stringResource(R.string.sub_retry))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ShrineHeaderAndFilterRow(
+    handedInCredits: String,
+    maxPrimaryStatBonus: String,
+    filterEnabled: Boolean,
+    hiddenCount: Int,
+    compact: Boolean,
+    onToggleFilter: () -> Unit,
+    onOpenFilterRules: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (handedInCredits.isNotBlank() || maxPrimaryStatBonus.isNotBlank()) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    if (handedInCredits.isNotBlank()) {
+                        Text(
+                            text = stringResource(R.string.shr_handed_in_progress, handedInCredits),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (maxPrimaryStatBonus.isNotBlank()) {
+                        Text(
+                            text = stringResource(R.string.shr_artifact_stat_cap, maxPrimaryStatBonus),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            FilterChip(
+                selected = filterEnabled,
+                onClick = onToggleFilter,
+                label = {
+                    Text(
+                        stringResource(if (filterEnabled) R.string.shr_filter_on else R.string.shr_filter_off),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                },
+                leadingIcon = {
+                    Icon(Icons.Default.FilterList, contentDescription = null, modifier = Modifier.size(15.dp))
+                },
+                modifier = if (compact) Modifier.height(30.dp) else Modifier,
+            )
+            AssistChip(
+                onClick = onOpenFilterRules,
+                label = {
+                    Text(
+                        stringResource(R.string.shr_filter_rules_btn),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                },
+                leadingIcon = {
+                    Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(15.dp))
+                },
+                modifier = if (compact) Modifier.height(30.dp) else Modifier,
+            )
+            if (filterEnabled && hiddenCount > 0) {
+                SuggestionChip(
+                    onClick = onOpenFilterRules,
+                    label = {
+                        Text(
+                            stringResource(R.string.shr_filter_hidden_count, hiddenCount),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    },
+                    modifier = if (compact) Modifier.height(30.dp) else Modifier,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShrineOfferingRowCard(
+    item: ShrineOfferingEntry,
+    isSubmitting: Boolean,
+    language: String,
+    onClick: () -> Unit,
+) {
+    val translated = HvDictionary.item(item.name, language)
+    val isNonEquip = isArtifactOrNonEquipOffering(item.name, item.itemType)
+    val maxTimes = item.ownedQuantity / item.requiredQuantity.coerceAtLeast(1L)
+    val canDonate = !isSubmitting && maxTimes > 0L
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = !isSubmitting, onClick = onClick),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                com.hentaiverse.app.core.ui.components.HvItemLabel(
+                    item.name,
+                    translated,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                if (translated != item.name) {
+                    Text(
+                        item.name,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(if (isNonEquip) R.string.shr_tag_non_equip else R.string.shr_tag_equip),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isNonEquip) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        "· ${stringResource(R.string.sub_shrine_owned, item.ownedQuantity)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (canDonate) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
+                    )
+                    if (item.requiredQuantity > 1L) {
+                        Text(
+                            "· ${stringResource(R.string.shr_required_per_offer, item.requiredQuantity)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Button(
+                onClick = onClick,
+                enabled = canDonate,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                Text(stringResource(R.string.sub_shrine_donate_btn))
+            }
+        }
+    }
+}
+
+/**
+ * 独立的「雪花祭坛献祭」全屏页：
+ * - 1:1 还原原版 HV 祭坛部位：武器/盾牌（单手/双手/法杖/盾牌）+ 布甲/轻甲/重甲各 5 部位（头/胸/手/腿/鞋）
+ * - 横屏双列：左列平铺部位选择器 + 次数 + 一键献祭；右列实时献祭结果 + 当前批次统计
+ * - 竖屏单列：顶部部位选择与献祭控制，下方实时献祭结果
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun ShrineOfferFullScreen(
+    item: ShrineOfferingEntry?,
+    selectedRewardType: String,
+    selectedRewardSlot: String,
+    onSelectReward: (rewardType: String, rewardSlot: String) -> Unit,
+    countText: String,
+    onCountTextChange: (String) -> Unit,
+    state: BazaarShrineUiState,
+    language: String,
+    isLandscape: Boolean,
+    onDonate: (item: ShrineOfferingEntry, times: Int, rewardType: String, rewardSlot: String) -> Unit,
+    onCancelBatch: () -> Unit,
+    onClearRewards: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onBack: () -> Unit,
+) {
+    BackHandler(enabled = !state.isSubmitting, onBack = onBack)
+    val isZh = language.startsWith("zh", ignoreCase = true)
+    val titleText = item?.let { HvDictionary.item(it.name, language) } ?: stringResource(R.string.shrine_title)
+
+    val selectorAndDonateBlock: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            state.errorMessage?.let { err ->
+                ShrineErrorBanner(err = err, onRetry = onRetry)
+            }
+
+            if (item == null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = if (isZh) "该献祭品已全部献祭完毕。" else "This offering has been completely used up.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        OutlinedButton(onClick = onBack) {
+                            Text(if (isZh) "返回列表选择其他献祭品" else "Back to Offerings List")
+                        }
+                    }
+                }
+            } else {
+                val translatedName = HvDictionary.item(item.name, language)
+                val isNonEquip = isArtifactOrNonEquipOffering(item.name, item.itemType)
+                val isCollectible = item.itemType.equals("Collectable", ignoreCase = true) ||
+                    item.itemType.equals("Collectible", ignoreCase = true) ||
+                    item.name.contains("Figurine", ignoreCase = true)
+                val maxTimes = (item.ownedQuantity / item.requiredQuantity.coerceAtLeast(1L))
+                    .coerceIn(0L, BazaarShrineViewModel.MAX_BATCH_COUNT.toLong())
+                    .toInt()
+                val parsedCount = (countText.toIntOrNull() ?: 0).coerceIn(0, maxTimes)
+                val canSubmit = !state.isSubmitting && parsedCount > 0 && maxTimes > 0
+
+                // 1. Selected Offering Header
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                com.hentaiverse.app.core.ui.components.HvItemLabel(
+                                    item.name,
+                                    translatedName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Text(
+                                    text = if (item.requiredQuantity > 1L) {
+                                        "${stringResource(R.string.sub_shrine_owned, item.ownedQuantity)} · ${stringResource(R.string.shr_required_per_offer, item.requiredQuantity)} · ${if (isZh) "可献祭 $maxTimes 次" else "Max $maxTimes"}"
+                                    } else {
+                                        "${stringResource(R.string.sub_shrine_owned, item.ownedQuantity)} · ${if (isZh) "可献祭 $maxTimes 次" else "Max $maxTimes"}"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Surface(
+                                color = if (isNonEquip) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer,
+                                shape = MaterialTheme.shapes.small,
+                            ) {
+                                Text(
+                                    text = stringResource(if (isNonEquip) R.string.shr_tag_non_equip else R.string.shr_tag_equip),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isNonEquip) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+
+                        // 2. Original HV Flat Equipment Slot Selector (only for Trophies / Peerless Voucher)
+                        if (!isNonEquip) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                // 武器与盾牌（4 按钮平铺）
+                                Text(
+                                    text = if (isZh) "武器与盾牌" else "Weapons & Shield",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    SHRINE_WEAPON_CHOICES.forEach { choice ->
+                                        val isSelected = selectedRewardType == choice.rewardType && selectedRewardSlot == choice.rewardSlot
+                                        ShrineSlotTile(
+                                            label = if (isZh) choice.labelZh else choice.labelEn,
+                                            selected = isSelected,
+                                            enabled = !state.isSubmitting,
+                                            onClick = { onSelectReward(choice.rewardType, choice.rewardSlot) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+
+                                // 布甲 / 轻甲 / 重甲，每种 5 个具体部位（头/胸/手/腿/鞋）
+                                SHRINE_ARMOR_GROUPS.forEach { (armorType, groupZh, groupEn) ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            text = if (isZh) groupZh else groupEn,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            SHRINE_ARMOR_SLOTS.forEach { (slotId, slotZh, slotEn) ->
+                                                val isSelected = selectedRewardType == armorType && selectedRewardSlot == slotId
+                                                ShrineSlotTile(
+                                                    label = if (isZh) slotZh else slotEn,
+                                                    selected = isSelected,
+                                                    enabled = !state.isSubmitting,
+                                                    onClick = { onSelectReward(armorType, slotId) },
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        if (isCollectible) R.string.shr_collectible_hint else R.string.shr_artifact_no_equip_hint,
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(10.dp),
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+                        // 3. Quantity Input + Quick Presets + Donate Button
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedTextField(
+                                value = countText,
+                                onValueChange = { raw -> onCountTextChange(raw.filter(Char::isDigit).take(3)) },
+                                label = { Text(if (isZh) "次数" else "Qty") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                enabled = !state.isSubmitting && maxTimes > 0,
+                                modifier = Modifier.width(84.dp),
+                            )
+                            FlowRow(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                listOf(1, 5, 10, 50).filter { it <= maxTimes }.forEach { preset ->
+                                    FilterChip(
+                                        selected = parsedCount == preset,
+                                        onClick = { onCountTextChange(preset.toString()) },
+                                        enabled = !state.isSubmitting,
+                                        label = { Text("×$preset", style = MaterialTheme.typography.labelSmall) },
+                                        modifier = Modifier.height(30.dp),
+                                    )
+                                }
+                                if (maxTimes > 1 && maxTimes !in listOf(5, 10, 50)) {
+                                    FilterChip(
+                                        selected = parsedCount == maxTimes,
+                                        onClick = { onCountTextChange(maxTimes.toString()) },
+                                        enabled = !state.isSubmitting,
+                                        label = { Text(if (isZh) "全($maxTimes)" else "All($maxTimes)", style = MaterialTheme.typography.labelSmall) },
+                                        modifier = Modifier.height(30.dp),
+                                    )
+                                }
+                            }
+                            Button(
+                                onClick = {
+                                    if (isNonEquip) {
+                                        onDonate(item, parsedCount, "", "")
+                                    } else {
+                                        onDonate(item, parsedCount, selectedRewardType, selectedRewardSlot)
+                                    }
+                                },
+                                enabled = canSubmit,
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            ) {
+                                Text(stringResource(R.string.sub_shrine_donate_btn), fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        // 4. Live Batch Progress
+                        if (state.isSubmitting && state.batchTotal > 0) {
+                            val batchLabel = HvDictionary.item(state.batchItemName, language)
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.shr_batch_progress, batchLabel, state.batchCurrent, state.batchTotal),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        TextButton(
+                                            onClick = onCancelBatch,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                        ) {
+                                            Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(15.dp))
+                                            Spacer(Modifier.width(2.dp))
+                                            Text(stringResource(R.string.shr_batch_cancel), style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { state.batchCurrent.toFloat() / state.batchTotal.coerceAtLeast(1) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val resultsBlock: @Composable () -> Unit = {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (isZh) "实时献祭结果" else "Live Offering Results",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (state.rewardLogs.isNotEmpty()) {
+                            TextButton(
+                                onClick = onClearRewards,
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                modifier = Modifier.height(28.dp),
+                            ) {
+                                Text(if (isZh) "清空" else "Clear", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        TextButton(
+                            onClick = onOpenHistory,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier.height(28.dp),
+                        ) {
+                            Text(if (isZh) "完整日志 →" else "Full History →", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+
+                if (state.rewardLogs.isEmpty()) {
+                    Text(
+                        text = if (isZh) "选择部位并点击「献祭」，结果将实时展示在这里（出无双/传奇会触发不同振动提醒）。" else "Pick a slot and tap Donate. Results appear here in real time (distinct vibration for Peerless/Legendary).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    state.rewardLogs.take(8).forEachIndexed { idx, log ->
+                        val eqName = log.equipmentName?.takeIf { it.isNotBlank() }
+                        val eqQuality = eqName?.let { EquipmentQuality.fromName(it) }
+                            ?: EquipmentQuality.fromName(log.quality.orEmpty())
+                        val isPeerless = eqQuality == EquipmentQuality.PEERLESS
+                        val isLegendary = eqQuality == EquipmentQuality.LEGENDARY
+                        val hasEquipColor = eqQuality != EquipmentQuality.UNKNOWN
+                        val qualityColor = eqQuality.color
+                        val extraNote = if (eqName != null) {
+                            extractShrineEquipExtraNote(log.rawMessage, eqName, language)
+                        } else {
+                            HvDictionary.shrineRewardMessage(log.rawMessage, language)
+                        }
+                        Surface(
+                            color = when {
+                                isPeerless -> qualityColor.copy(alpha = 0.16f)
+                                isLegendary -> qualityColor.copy(alpha = 0.14f)
+                                hasEquipColor -> qualityColor.copy(alpha = if (idx == 0) 0.11f else 0.06f)
+                                idx == 0 -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
+                                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            },
+                            border = when {
+                                isPeerless || isLegendary -> BorderStroke(1.4.dp, qualityColor)
+                                hasEquipColor -> BorderStroke(0.8.dp, qualityColor.copy(alpha = 0.45f))
+                                else -> null
+                            },
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                if (isPeerless || isLegendary) {
+                                    Text(
+                                        text = if (isPeerless) {
+                                            if (isZh) "☯ 无双出货！" else "☯ PEERLESS DROP!"
+                                        } else {
+                                            if (isZh) "✪ 传奇出货！" else "✪ LEGENDARY DROP!"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = qualityColor,
+                                    )
+                                }
+                                if (eqName != null) {
+                                    EquipmentStyledName(
+                                        rawName = eqName,
+                                        quality = eqQuality,
+                                        language = language,
+                                        nameStyle = MaterialTheme.typography.bodySmall,
+                                        maxLines = 2,
+                                        showEnglishSubtitle = true,
+                                    )
+                                }
+                                if (extraNote.isNotBlank()) {
+                                    Text(
+                                        text = extraNote,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                expandedHeight = 46.dp,
+                navigationIcon = {
+                    IconButton(onClick = onBack, enabled = !state.isSubmitting) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = if (isZh) "返回" else "Back",
+                        )
+                    }
+                },
+                title = {
+                    Text(
+                        text = titleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                actions = {
+                    TextButton(onClick = onOpenHistory, enabled = !state.isSubmitting) {
+                        Icon(Icons.Default.BarChart, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.shr_stats_btn))
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+            )
+        },
+    ) { ip ->
+        if (isLandscape) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(ip),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1.15f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    selectorAndDonateBlock()
+                    Spacer(Modifier.height(12.dp))
+                }
+                VerticalDivider()
+                Column(
+                    modifier = Modifier
+                        .weight(0.9f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    resultsBlock()
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(ip)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                selectorAndDonateBlock()
+                resultsBlock()
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShrineSlotTile(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .height(34.dp)
+            .clickable(enabled = enabled, onClick = onClick),
+        shape = MaterialTheme.shapes.small,
+        color = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+        },
+        border = if (selected) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * 独立的「献祭统计与日志」全屏页面（汇总统计 + 分次记录），支持横屏双列与预测性返回
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ShrineHistoryFullScreen(
+    summaries: List<ShrineItemSummary>,
+    sessions: List<ShrineSessionRecord>,
+    forceNewSessionArmed: Boolean,
+    dateFormat: SimpleDateFormat,
+    language: String,
+    isLandscape: Boolean,
+    onBack: () -> Unit,
+    onStartNewSession: () -> Unit,
+    onRequestReset: () -> Unit,
+    onDeleteSession: (String) -> Unit,
+) {
+    BackHandler(onBack = onBack)
+    var historyTab by remember { mutableIntStateOf(0) } // 0=汇总统计, 1=分次记录
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                expandedHeight = 44.dp,
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = if (language.startsWith("zh", ignoreCase = true)) "返回" else "Back",
+                        )
+                    }
+                },
+                title = { Text(stringResource(R.string.shr_stats_title)) },
+                actions = {
+                    if (summaries.isNotEmpty() || sessions.isNotEmpty()) {
+                        TextButton(
+                            onClick = onRequestReset,
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        ) {
+                            Text(stringResource(R.string.shr_stats_reset), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+            )
+        },
+    ) { ip ->
+        Column(Modifier.fillMaxSize().padding(ip)) {
+            TabRow(selectedTabIndex = historyTab) {
+                Tab(
+                    selected = historyTab == 0,
+                    onClick = { historyTab = 0 },
+                    text = { Text(stringResource(R.string.shr_tab_summary)) },
+                )
+                Tab(
+                    selected = historyTab == 1,
+                    onClick = { historyTab = 1 },
+                    text = { Text(stringResource(R.string.shr_tab_sessions)) },
+                )
+            }
+            when (historyTab) {
+                0 -> ShrineSummaryTab(
+                    summaries = summaries,
+                    language = language,
+                    isLandscape = isLandscape,
+                    onRequestReset = onRequestReset,
+                )
+                else -> ShrineSessionsTab(
+                    sessions = sessions,
+                    forceNewSessionArmed = forceNewSessionArmed,
+                    dateFormat = dateFormat,
+                    language = language,
+                    isLandscape = isLandscape,
+                    onStartNewSession = onStartNewSession,
+                    onRequestReset = onRequestReset,
+                    onDeleteSession = onDeleteSession,
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -769,6 +1204,7 @@ private fun ShrineFilterRulesDialog(
 private fun ShrineSummaryTab(
     summaries: List<ShrineItemSummary>,
     language: String,
+    isLandscape: Boolean = false,
     onRequestReset: () -> Unit,
 ) {
     val totalOffered = remember(summaries) { summaries.sumOf { it.totalOffered } }
@@ -846,7 +1282,7 @@ private fun ShrineSummaryTab(
                 )
             }
         } else {
-            items(summaries, key = { it.itemName }) { summary ->
+            adaptiveItems(summaries, isLandscape = isLandscape, key = { it.itemName }) { summary ->
                 ShrineSummaryTableCard(summary = summary, language = language)
             }
         }
@@ -1015,12 +1451,14 @@ private fun ShrineSummaryTableCard(
                     color = MaterialTheme.colorScheme.tertiary,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     summary.notableEquipments.take(12).forEach { eqName ->
-                        Text(
-                            "• ${HvDictionary.equipment(eqName, language)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
+                        EquipmentStyledName(
+                            rawName = eqName,
+                            quality = EquipmentQuality.fromName(eqName),
+                            language = language,
+                            nameStyle = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
                         )
                     }
                 }
@@ -1035,6 +1473,7 @@ private fun ShrineSessionsTab(
     forceNewSessionArmed: Boolean,
     dateFormat: SimpleDateFormat,
     language: String,
+    isLandscape: Boolean = false,
     onStartNewSession: () -> Unit,
     onRequestReset: () -> Unit,
     onDeleteSession: (String) -> Unit,
@@ -1094,7 +1533,7 @@ private fun ShrineSessionsTab(
                 )
             }
         } else {
-            items(sessions, key = { it.id }) { session ->
+            adaptiveItems(sessions, isLandscape = isLandscape, key = { it.id }) { session ->
                 ShrineSessionCard(
                     session = session,
                     formattedTime = dateFormat.format(Date(session.startedAtMillis)),
@@ -1161,12 +1600,14 @@ private fun ShrineSessionStatsBody(
 
     // Notable Equipment Names
     if (notableEquipments.isNotEmpty()) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             notableEquipments.forEach { eqName ->
-                Text(
-                    "• ${HvDictionary.equipment(eqName, language)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                EquipmentStyledName(
+                    rawName = eqName,
+                    quality = EquipmentQuality.fromName(eqName),
+                    language = language,
+                    nameStyle = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
                 )
             }
         }
@@ -1276,6 +1717,26 @@ private fun ShrineSessionCard(
             )
         }
     }
+}
+
+/** 提取装备献祭响应中的附加说明（如自动出售/自动分解），剔除与 EquipmentStyledName 重复的标题与英文装备名行。 */
+private fun extractShrineEquipExtraNote(
+    rawMessage: String,
+    equipmentName: String,
+    language: String,
+): String {
+    val eqTrimmed = equipmentName.trim()
+    val filtered = rawMessage.lines()
+        .map { it.trim() }
+        .filter { line ->
+            line.isNotEmpty() &&
+                !line.equals(eqTrimmed, ignoreCase = true) &&
+                !line.startsWith("Snowflake has blessed you with an item", ignoreCase = true) &&
+                !line.startsWith("Hit Space Bar", ignoreCase = true)
+        }
+        .joinToString("\n")
+    if (filtered.isBlank()) return ""
+    return HvDictionary.shrineRewardMessage(filtered, language)
 }
 
 private fun formatQualityLabel(quality: String, isZh: Boolean): String = when (quality) {

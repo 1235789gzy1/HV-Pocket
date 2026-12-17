@@ -98,6 +98,7 @@ fun BazaarMonsterLabScreen(
         viewModel.ensureLoadedForUtcDay()
     }
 
+    val monsterLabListState = androidx.compose.foundation.lazy.rememberLazyListState()
     var showSummaryDialog by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     var showBatchSheet by remember { mutableStateOf(false) }
@@ -334,12 +335,20 @@ fun BazaarMonsterLabScreen(
         )
     }
 
+    // 独立怪物详情页（合并礼物信息、喂食、改名与水晶/混沌加点，适配横屏双列；保留列表滚动进度）
     detailState.slot?.let { activeSlot ->
-        MonsterUpgradeAndRenameSheet(
+        val activeMonster = remember(activeSlot, data.monsters) {
+            data.monsters.firstOrNull { it.slot == activeSlot }
+        }
+        MonsterDetailFullScreen(
+            monster = activeMonster,
+            data = data,
+            prices = prices,
             state = detailState,
             draft = singleDrafts[activeSlot] ?: SingleUpgradeDraft(),
             presets = data.upgradePresets,
             language = language,
+            onFeed = { slot, action -> viewModel.feedMonster(slot, action) },
             onUpdateDraft = { transform -> viewModel.updateSingleDraft(activeSlot, transform) },
             onSavePreset = { name, crystalTargets, chaosTargets ->
                 viewModel.saveUpgradePreset(name, crystalTargets, chaosTargets, renameTemplate = null)
@@ -350,12 +359,13 @@ fun BazaarMonsterLabScreen(
             onApplyUpgrades = { slot, crystalTargets, chaosTargets ->
                 viewModel.applySingleMonsterUpgrades(slot, crystalTargets, chaosTargets)
             },
-            onDismiss = { viewModel.clearMonsterDetail() },
+            onBack = { viewModel.clearMonsterDetail() },
         )
+        return
     }
 
     if (showBatchSheet) {
-        BatchMonsterTemplateSheet(
+        BatchMonsterTemplateFullScreen(
             monsters = data.monsters,
             draft = batchDraft,
             presets = data.upgradePresets,
@@ -375,6 +385,7 @@ fun BazaarMonsterLabScreen(
                 showBatchSheet = false
             },
         )
+        return
     }
 
     if (showResetConfirm) {
@@ -456,6 +467,7 @@ fun BazaarMonsterLabScreen(
             BazaarSubTabRow(navController = navController, selectedIndex = 0)
 
             LazyColumn(
+                state = monsterLabListState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -676,7 +688,7 @@ fun BazaarMonsterLabScreen(
                             if (monster.isEmpty) {
                                 viewModel.openCreateMonster(monster.createUrl)
                             } else {
-                                selectedMonsterForDetail = monster
+                                viewModel.loadMonsterDetail(monster.slot)
                             }
                         },
                     )
@@ -1758,6 +1770,8 @@ internal fun BazaarSubTabRow(
         com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_LOTTERY,
         com.hentaiverse.app.core.data.preferences.UiLayoutConfig.BAZAAR_EXCHANGE,
     )
+    // 横屏双列模式下，二级标签卡由 NavHost 侧边栏统一展示，不再占用顶部高度
+    if (com.hentaiverse.app.core.ui.layout.LocalIsLandscape.current) return
     val orderedKeys = com.hentaiverse.app.core.data.preferences.LocalUiLayoutConfig.current.normalizedBazaarTabs()
     val currentKey = logicalKeys.getOrElse(selectedIndex) { logicalKeys.first() }
     val displaySelected = orderedKeys.indexOf(currentKey).coerceAtLeast(0)
@@ -1814,7 +1828,7 @@ internal fun BazaarSubTabRow(
     )
 }
 
-private enum class MonsterRace(val labelRes: Int, val emoji: String, val legacyLabel: String) {
+internal enum class MonsterRace(val labelRes: Int, val emoji: String, val legacyLabel: String) {
     ARTHROPOD(R.string.monsterlab_race_arthropod, "🕷️", "节肢动物"),
     AVION(R.string.monsterlab_race_avion, "🐦", "飞禽"),
     BEAST(R.string.monsterlab_race_beast, "🐺", "野兽"),

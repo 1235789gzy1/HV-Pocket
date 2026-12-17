@@ -31,6 +31,7 @@ class OnboardingViewModel @Inject constructor(
     }
 
     fun completeOnboarding(
+        hvBaseUrl: String,
         proxyEnabled: Boolean,
         proxyType: String,
         proxyHost: String,
@@ -40,6 +41,8 @@ class OnboardingViewModel @Inject constructor(
         onReady: () -> Unit,
     ) {
         viewModelScope.launch {
+            val normalizedUrl = AppPreferences.normalizeHvBaseUrl(hvBaseUrl)
+            prefsRepo.setHvBaseUrl(normalizedUrl)
             prefsRepo.saveProxy(
                 enabled = proxyEnabled,
                 type = proxyType,
@@ -51,6 +54,7 @@ class OnboardingViewModel @Inject constructor(
             prefsRepo.setOnboardingCompleted(true)
             val updated = prefs.value.copy(
                 onboardingCompleted = true,
+                hvBaseUrl = normalizedUrl,
                 proxyEnabled = proxyEnabled,
                 proxyType = proxyType,
                 proxyHost = proxyHost.trim(),

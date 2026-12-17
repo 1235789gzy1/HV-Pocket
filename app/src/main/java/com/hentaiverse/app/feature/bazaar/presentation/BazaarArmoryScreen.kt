@@ -1,15 +1,18 @@
 package com.hentaiverse.app.feature.bazaar.presentation
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -71,6 +75,10 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
+import com.hentaiverse.app.core.ui.layout.adaptiveItems
+import com.hentaiverse.app.core.ui.layout.rememberLandscapeHeaderCollapsible
 import com.hentaiverse.app.core.hv.HvDictionary
 import com.hentaiverse.app.core.ui.components.EquipFilterEmptyState
 import com.hentaiverse.app.core.ui.components.EquipmentFilterSortBar
@@ -78,6 +86,7 @@ import com.hentaiverse.app.core.ui.components.EquipmentStyledName
 import com.hentaiverse.app.core.ui.components.HvSubTabRow
 import com.hentaiverse.app.feature.bazaar.data.ArmoryStatusTranslator
 import com.hentaiverse.app.feature.battle.data.BattleLogTranslator
+import com.hentaiverse.app.feature.character.data.EquipmentStatScaler
 import com.hentaiverse.app.core.ui.components.rememberFilteredEquipment
 import com.hentaiverse.app.navigation.Screen
 import com.hentaiverse.app.core.ui.theme.HvColors
@@ -152,7 +161,7 @@ private fun ArmoryTabIntroBanner(screen: ArmoryScreenTab) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun BazaarArmoryScreen(navController: NavController) {
     val viewModel: BazaarArmoryViewModel = hiltViewModel()
@@ -225,6 +234,9 @@ fun BazaarArmoryScreen(navController: NavController) {
 
     // 比较：选中恰好两件时，在列表底部居中浮动一个「比较」按钮
     var showCompare by remember { mutableStateOf(false) }
+    // 将列表滚动状态提升到 showCompare / modifyPage / statFusePage 提前返回之前，
+    // 确保从比较页或改造页返回时完整保留军械库列表滚动位置，不回到顶部。
+    val armoryListState = rememberLazyListState()
 
     // 返回：分类是筛选项，不参与层级回退，直接交给导航栈
     BackHandler(enabled = state.modifyPage == null && state.statFusePage == null) {
@@ -254,26 +266,31 @@ fun BazaarArmoryScreen(navController: NavController) {
         return
     }
 
+    val isLandscapeArmory = LocalIsLandscape.current
+    val isInSubDetail = state.statFusePage != null || state.modifyPage != null
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                expandedHeight = 44.dp,
-                title = { Text(stringResource(R.string.nav_bazaar)) },
-                actions = {
-                    IconButton(
-                        onClick = { viewModel.refresh() },
-                        enabled = !state.isLoading && !state.isLoadingModify,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = stringResource(R.string.eqa_refresh),
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ),
-            )
+            if (isInSubDetail) {
+                TopAppBar(
+                    expandedHeight = 44.dp,
+                    title = { Text(stringResource(R.string.nav_bazaar)) },
+                    actions = {
+                        IconButton(
+                            onClick = { viewModel.refresh() },
+                            enabled = !state.isLoading && !state.isLoadingModify,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = stringResource(R.string.eqa_refresh),
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                    ),
+                )
+            }
         },
         floatingActionButton = {
             // 选中恰好两件时，底部居中浮动「比较」按钮（点击进入对比页）
@@ -288,35 +305,40 @@ fun BazaarArmoryScreen(navController: NavController) {
         },
         floatingActionButtonPosition = androidx.compose.material3.FabPosition.Center,
     ) { ip ->
-        Column(Modifier.fillMaxSize().padding(ip)) {
-            // 大墟市一级标签：恢复正常显示（HV 没有三级页面，不需要隐藏逻辑）
-            BazaarSubTabRow(navController, selectedIndex = 4)
-
-            // 二级功能菜单（整理/改造/修理…）
-            val screenIndex = screenTabs.indexOfFirst { it.first == state.selectedScreen }.coerceAtLeast(0)
-            HvSubTabRow(
-                tabs = screenTabs.map { it.second },
-                selectedIndex = screenIndex,
-                onTabSelected = { idx -> screenTabs.getOrNull(idx)?.let { viewModel.selectScreen(it.first) } },
-                scrollable = true,
-            )
-
-            // 装备分类（全部/单手/双手/…）：只是筛选条件，不是导航层级
-            HvSubTabRow(
-                tabs = visibleFilters.map { it.second },
-                selectedIndex = visibleFilters.indexOfFirst { it.first == state.selectedFilter }.coerceAtLeast(0),
-                onTabSelected = { idx ->
-                    visibleFilters.getOrNull(idx)?.let { viewModel.selectFilter(it.first) }
-                },
-                scrollable = true,
-            )
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(ip),
+        ) {
+            if (isInSubDetail) {
+                BazaarSubTabRow(navController, selectedIndex = 4)
+            }
 
             if (state.isLoading || state.isLoadingModify || state.isLoadingCharmEdit || state.isLoadingStatFuse) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
 
             if (!state.isLoggedIn) {
-                Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                TopAppBar(
+                    expandedHeight = 44.dp,
+                    title = { Text(stringResource(R.string.nav_bazaar)) },
+                    actions = {
+                        IconButton(
+                            onClick = { viewModel.refresh() },
+                            enabled = !state.isLoading && !state.isLoadingModify,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = stringResource(R.string.eqa_refresh),
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                    ),
+                )
+                BazaarSubTabRow(navController, selectedIndex = 4)
+                Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                     Text(
                         text = stringResource(R.string.eqa_login_expired),
                         style = MaterialTheme.typography.bodyLarge,
@@ -422,9 +444,35 @@ fun BazaarArmoryScreen(navController: NavController) {
             }
 
             val page = state.page
+            val screenIndex = screenTabs.indexOfFirst { it.first == state.selectedScreen }.coerceAtLeast(0)
             if (page == null) {
-                if (state.isLoading) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                TopAppBar(
+                    expandedHeight = 44.dp,
+                    title = { Text(stringResource(R.string.nav_bazaar)) },
+                    actions = {
+                        IconButton(
+                            onClick = { viewModel.refresh() },
+                            enabled = !state.isLoading && !state.isLoadingModify,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = stringResource(R.string.eqa_refresh),
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                    ),
+                )
+                BazaarSubTabRow(navController, selectedIndex = 4)
+                HvSubTabRow(
+                    tabs = screenTabs.map { it.second },
+                    selectedIndex = screenIndex,
+                    onTabSelected = { idx -> screenTabs.getOrNull(idx)?.let { viewModel.selectScreen(it.first) } },
+                    scrollable = true,
+                )
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    if (state.isLoading) {
                         CircularProgressIndicator()
                     }
                 }
@@ -433,198 +481,253 @@ fun BazaarArmoryScreen(navController: NavController) {
 
             // Header info bar (Capacity / Balance / Soul Fragment Stock)
             val soulFragmentStock = page.itemStock["Soul Fragment"]
-            ArmoryTabIntroBanner(screen = page.screen)
-            if (page.inventoryUsed != null || page.creditBalance != null || (page.screen == ArmoryScreenTab.SOULBIND && soulFragmentStock != null)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (page.inventoryUsed != null && page.inventoryMax != null) {
-                        Text(
-                            text = stringResource(R.string.eqa_armory_inv_cap, page.inventoryUsed, page.inventoryMax),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.secondary,
-                        )
-                    }
-                    if (page.storageUsed != null && page.storageMax != null) {
-                        Text(
-                            text = stringResource(R.string.eqa_armory_store_cap, page.storageUsed, page.storageMax),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (page.screen == ArmoryScreenTab.SOULBIND && soulFragmentStock != null) {
-                        Text(
-                            text = stringResource(R.string.eqa_armory_soul_fragment_stock, formatNumber(soulFragmentStock)),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.tertiary,
-                        )
-                    }
-                    page.creditBalance?.let { bal ->
-                        Text(
-                            text = stringResource(R.string.eqa_armory_balance, formatNumber(bal)),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = HvColors.GoldColor,
-                        )
-                    }
-                }
-            }
-
             val filteredResult = rememberFilteredEquipment(
                 items = page.items,
                 filterState = equipFilterState,
                 language = language,
                 nameSelector = { it.name },
                 qualitySelector = { it.quality },
+                // 评分来自内联详情（Base Roll 均值百分制），没有详情时按 0 处理
+                ratingSelector = { row ->
+                    row.inlineDetail
+                        ?.let { EquipmentStatScaler.computeExcellenceRating(it)?.scorePercent }
+                        ?: 0.0
+                },
             )
             val displayedItems = filteredResult.items
             val displayedIds = remember(displayedItems) { displayedItems.map { it.equipId }.toSet() }
 
-            // Quality / Prefix / Suffix filter & sort bar
-            if (page.items.isNotEmpty()) {
-                EquipmentFilterSortBar(
-                    state = equipFilterState,
-                    facets = filteredResult.facets,
-                    matchedCount = displayedItems.size,
-                    totalCount = filteredResult.totalCount,
-                    onStateChange = { equipFilterState = it },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-                )
-            }
-
-            // Batch selection toolbar (not shown on Modify list where tapping opens item)
-            if (page.items.isNotEmpty() && page.screen != ArmoryScreenTab.MODIFY) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    FilterChip(
-                        selected = false,
-                        onClick = { viewModel.selectAllUnprotected(displayedIds) },
-                        label = { Text(stringResource(R.string.eqa_armory_select_unprotected)) },
-                    )
-                    if (page.screen == ArmoryScreenTab.SELL || page.screen == ArmoryScreenTab.SALVAGE) {
-                        FilterChip(
-                            selected = false,
-                            onClick = { viewModel.selectBetterToSell(displayedIds) },
-                            label = { Text(stringResource(R.string.eqa_armory_select_better_sell)) },
+            // 统一单列/双列滚动容器：顶栏、功能标签、余额与提示随列表自然滚出，最终顶部仅吸顶保留筛选项
+            LazyColumn(
+                state = armoryListState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                // 0. 顶栏 + 功能标签 + 容量余额（随滑动自然滚出）
+                item(key = "armory_scroll_header") {
+                    Column(Modifier.fillMaxWidth()) {
+                        TopAppBar(
+                            expandedHeight = 44.dp,
+                            title = { Text(stringResource(R.string.nav_bazaar)) },
+                            actions = {
+                                IconButton(
+                                    onClick = { viewModel.refresh() },
+                                    enabled = !state.isLoading && !state.isLoadingModify,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Refresh,
+                                        contentDescription = stringResource(R.string.eqa_refresh),
+                                    )
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                            ),
                         )
-                        FilterChip(
-                            selected = false,
-                            onClick = { viewModel.selectBetterToSalvage(displayedIds) },
-                            label = { Text(stringResource(R.string.eqa_armory_select_better_salvage)) },
+                        BazaarSubTabRow(navController, selectedIndex = 4)
+                        HvSubTabRow(
+                            tabs = screenTabs.map { it.second },
+                            selectedIndex = screenIndex,
+                            onTabSelected = { idx -> screenTabs.getOrNull(idx)?.let { viewModel.selectScreen(it.first) } },
+                            scrollable = true,
                         )
+                        ArmoryTabIntroBanner(screen = page.screen)
+                        if (page.inventoryUsed != null || page.creditBalance != null || (page.screen == ArmoryScreenTab.SOULBIND && soulFragmentStock != null)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (page.inventoryUsed != null && page.inventoryMax != null) {
+                                    Text(
+                                        text = stringResource(R.string.eqa_armory_inv_cap, page.inventoryUsed, page.inventoryMax),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.secondary,
+                                    )
+                                }
+                                if (page.storageUsed != null && page.storageMax != null) {
+                                    Text(
+                                        text = stringResource(R.string.eqa_armory_store_cap, page.storageUsed, page.storageMax),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (page.screen == ArmoryScreenTab.SOULBIND && soulFragmentStock != null) {
+                                    Text(
+                                        text = stringResource(R.string.eqa_armory_soul_fragment_stock, formatNumber(soulFragmentStock)),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.tertiary,
+                                    )
+                                }
+                                page.creditBalance?.let { bal ->
+                                    Text(
+                                        text = stringResource(R.string.eqa_armory_balance, formatNumber(bal)),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = HvColors.GoldColor,
+                                    )
+                                }
+                            }
+                        }
                     }
-                    if (state.selectedIds.isNotEmpty()) {
-                        FilterChip(
-                            selected = false,
-                            onClick = { viewModel.clearSelection() },
-                            label = { Text(stringResource(R.string.eqa_armory_clear_selection)) },
-                        )
+                }
+
+                // 1. 吸顶筛选栏（装备分类 + 品质/词缀/排序 + 快捷勾选）
+                stickyHeader(key = "armory_sticky_filters") {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 1.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                            HvSubTabRow(
+                                tabs = visibleFilters.map { it.second },
+                                selectedIndex = visibleFilters.indexOfFirst { it.first == state.selectedFilter }.coerceAtLeast(0),
+                                onTabSelected = { idx ->
+                                    visibleFilters.getOrNull(idx)?.let { viewModel.selectFilter(it.first) }
+                                },
+                                scrollable = true,
+                            )
+                            if (page.items.isNotEmpty()) {
+                                EquipmentFilterSortBar(
+                                    state = equipFilterState,
+                                    facets = filteredResult.facets,
+                                    matchedCount = displayedItems.size,
+                                    totalCount = filteredResult.totalCount,
+                                    onStateChange = { equipFilterState = it },
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                                )
+                            }
+                            if (page.items.isNotEmpty() && page.screen != ArmoryScreenTab.MODIFY) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = { viewModel.selectAllUnprotected(displayedIds) },
+                                        label = { Text(stringResource(R.string.eqa_armory_select_unprotected)) },
+                                    )
+                                    if (page.screen == ArmoryScreenTab.SELL || page.screen == ArmoryScreenTab.SALVAGE) {
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = { viewModel.selectBetterToSell(displayedIds) },
+                                            label = { Text(stringResource(R.string.eqa_armory_select_better_sell)) },
+                                        )
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = { viewModel.selectBetterToSalvage(displayedIds) },
+                                            label = { Text(stringResource(R.string.eqa_armory_select_better_salvage)) },
+                                        )
+                                    }
+                                    if (state.selectedIds.isNotEmpty()) {
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = { viewModel.clearSelection() },
+                                            label = { Text(stringResource(R.string.eqa_armory_clear_selection)) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-            }
 
-            // Options row for Salvage / Repair
-            if (page.screen == ArmoryScreenTab.SALVAGE && page.hasSellSalvageOption) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { viewModel.setSellSalvageRemains(!state.sellSalvageRemains) }
-                        .padding(horizontal = 12.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(
-                        checked = state.sellSalvageRemains,
-                        onCheckedChange = { viewModel.setSellSalvageRemains(it) },
-                    )
-                    Text(
-                        text = stringResource(R.string.eqa_armory_sell_salvage_remains),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                // 2. 分解/修理附加选项
+                if (page.screen == ArmoryScreenTab.SALVAGE && page.hasSellSalvageOption) {
+                    item(key = "armory_salvage_opt") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { viewModel.setSellSalvageRemains(!state.sellSalvageRemains) }
+                                .padding(horizontal = 12.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = state.sellSalvageRemains,
+                                onCheckedChange = { viewModel.setSellSalvageRemains(it) },
+                            )
+                            Text(
+                                text = stringResource(R.string.eqa_armory_sell_salvage_remains),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                } else if (page.screen == ArmoryScreenTab.REPAIR && page.hasReplaceCharmsOption) {
+                    item(key = "armory_repair_opt") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { viewModel.setReplaceCharms(!state.replaceCharms) }
+                                .padding(horizontal = 12.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = state.replaceCharms,
+                                onCheckedChange = { viewModel.setReplaceCharms(it) },
+                            )
+                            Text(
+                                text = stringResource(R.string.eqa_armory_replace_charms),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
                 }
-            } else if (page.screen == ArmoryScreenTab.REPAIR && page.hasReplaceCharmsOption) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { viewModel.setReplaceCharms(!state.replaceCharms) }
-                        .padding(horizontal = 12.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(
-                        checked = state.replaceCharms,
-                        onCheckedChange = { viewModel.setReplaceCharms(it) },
-                    )
-                    Text(
-                        text = stringResource(R.string.eqa_armory_replace_charms),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
 
-            // Equipment List
-            if (page.items.isEmpty()) {
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(R.string.eqa_armory_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            } else if (displayedItems.isEmpty()) {
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    EquipFilterEmptyState(onReset = { equipFilterState = equipFilterState.reset() })
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        horizontal = 12.dp,
-                        vertical = 6.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    items(displayedItems, key = { it.equipId }) { row ->
-                        // Depend on priceSnapshot.updatedAtMillis so salvage value updates when prices change
+                // 3. 装备列表（横屏双列、竖屏单列）
+                if (page.items.isEmpty()) {
+                    item(key = "armory_empty") {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(24.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.eqa_armory_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else if (displayedItems.isEmpty()) {
+                    item(key = "armory_filter_empty") {
+                        EquipFilterEmptyState(onReset = { equipFilterState = equipFilterState.reset() })
+                    }
+                } else {
+                    adaptiveItems(displayedItems, isLandscape = isLandscapeArmory, key = { it.equipId }) { row ->
                         val salvageVal = remember(row, priceSnapshot.updatedAtMillis, state.selectedScreen) {
                             viewModel.estimatedSalvageValue(row)
                         }
                         val sellVal = viewModel.sellPriceOf(row)
-                        ArmoryEquipRowCard(
-                            row = row,
-                            screen = page.screen,
-                            selected = row.equipId in state.selectedIds,
-                            sellPrice = sellVal,
-                            salvageValue = salvageVal,
-                            language = language,
-                            isZh = isZh,
-                            onRowClick = {
-                                if (page.screen == ArmoryScreenTab.MODIFY) {
-                                    viewModel.openModifyItem(row.equipId)
-                                } else {
-                                    viewModel.toggleSelect(row.equipId)
-                                }
-                            },
-                            onInfoClick = {
-                                viewModel.cacheInlineDetail(row.inlineDetail)
-                                navController.navigate(Screen.EquipmentDetail.createRoute(row.equipId, row.equipKey))
-                            },
-                        )
+                        Box(modifier = Modifier.padding(horizontal = 12.dp)) {
+                            ArmoryEquipRowCard(
+                                row = row,
+                                screen = page.screen,
+                                selected = row.equipId in state.selectedIds,
+                                sellPrice = sellVal,
+                                salvageValue = salvageVal,
+                                language = language,
+                                isZh = isZh,
+                                onRowClick = {
+                                    if (page.screen == ArmoryScreenTab.MODIFY) {
+                                        viewModel.openModifyItem(row.equipId)
+                                    } else {
+                                        viewModel.toggleSelect(row.equipId)
+                                    }
+                                },
+                                onInfoClick = {
+                                    viewModel.cacheInlineDetail(row.inlineDetail)
+                                    navController.navigate(Screen.EquipmentDetail.createRoute(row.equipId, row.equipKey))
+                                },
+                            )
+                        }
                     }
                 }
             }

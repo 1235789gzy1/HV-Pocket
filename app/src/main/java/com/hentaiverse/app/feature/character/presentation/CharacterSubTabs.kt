@@ -36,6 +36,8 @@ internal fun CharacterSubTabRow(
     navController: NavController,
     selectedLogicalIndex: Int,
 ) {
+    // 横屏双列模式下，二级标签卡由 NavHost 侧边栏统一展示，不再占用顶部高度
+    if (com.hentaiverse.app.core.ui.layout.LocalIsLandscape.current) return
     val layout = LocalUiLayoutConfig.current
     val orderedKeys = layout.normalizedCharacterTabs()
     val currentKey = CHARACTER_LOGICAL_KEYS.getOrElse(selectedLogicalIndex) { UiLayoutConfig.CHAR_STATS }

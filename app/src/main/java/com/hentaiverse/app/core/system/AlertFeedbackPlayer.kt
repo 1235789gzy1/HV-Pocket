@@ -22,7 +22,9 @@ import javax.inject.Singleton
 class AlertFeedbackPlayer @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
+    private val toneLock = Any()
     private var toneGenerator: ToneGenerator? = null
+    private var lastToneVolume: Int = -1
 
     private val vibrator: Vibrator? by lazy {
         runCatching {
@@ -38,17 +40,24 @@ class AlertFeedbackPlayer @Inject constructor(
 
     /** 播放一次短提示音，[volumePercent] 为 0..100 的相对音量。 */
     fun play(sound: RuleAlertSound, volumePercent: Int) {
-        val tone = runCatching {
-            toneGenerator ?: ToneGenerator(AudioManager.STREAM_NOTIFICATION, volumePercent.coerceIn(0, 100))
-                .also { toneGenerator = it }
-        }.getOrNull() ?: return
+        val vol = volumePercent.coerceIn(0, 100)
         val toneType = when (sound) {
             RuleAlertSound.NOTIFICATION -> ToneGenerator.TONE_PROP_ACK
             RuleAlertSound.ALARM -> ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD
             RuleAlertSound.CLICK -> ToneGenerator.TONE_PROP_BEEP
             RuleAlertSound.BEEP -> ToneGenerator.TONE_PROP_BEEP2
         }
-        runCatching { tone.startTone(toneType, 250) }
+        synchronized(toneLock) {
+            val tone = runCatching {
+                if (toneGenerator == null || lastToneVolume != vol) {
+                    runCatching { toneGenerator?.release() }
+                    toneGenerator = ToneGenerator(AudioManager.STREAM_NOTIFICATION, vol)
+                    lastToneVolume = vol
+                }
+                toneGenerator
+            }.getOrNull() ?: return
+            runCatching { tone.startTone(toneType, 250) }
+        }
     }
 
     /** 触发一次振动。 */

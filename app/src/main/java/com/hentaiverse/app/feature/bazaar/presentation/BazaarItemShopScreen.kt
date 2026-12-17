@@ -1,5 +1,6 @@
 package com.hentaiverse.app.feature.bazaar.presentation
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,6 +24,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
+import com.hentaiverse.app.core.ui.layout.adaptiveItems
 import com.hentaiverse.app.core.hv.HvDictionary
 import com.hentaiverse.app.core.ui.components.HvSubTabRow
 import com.hentaiverse.app.feature.bazaar.data.ShopItemEntry
@@ -31,7 +34,7 @@ import java.util.Locale
 import kotlin.math.roundToLong
 
 // ─── Item Shop (ss=is) ────────────────────────────────────────────────────────
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun BazaarItemShopScreen(navController: NavController) {
     val viewModel: BazaarItemShopViewModel = hiltViewModel()
@@ -62,147 +65,213 @@ fun BazaarItemShopScreen(navController: NavController) {
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                expandedHeight = 44.dp,
-                title = { Text(stringResource(R.string.nav_bazaar)) },
-                actions = {
-                    IconButton(onClick = { viewModel.refresh() }, enabled = !state.isLoading && !state.isSubmitting) {
-                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sub_refresh))
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-            )
-        },
-    ) { ip ->
+    val isLandscapeShop = LocalIsLandscape.current
+
+    Scaffold { ip ->
         Column(Modifier.fillMaxSize().padding(ip)) {
-            BazaarSubTabRow(navController, selectedIndex = 1)
-            HvSubTabRow(
-                tabs = categoryTabs,
-                selectedIndex = selectedCategoryIdx,
-                onTabSelected = { idx ->
-                    val code = BazaarItemShopViewModel.FILTER_CODES.getOrElse(idx) { "all" }
-                    viewModel.loadFilter(code)
-                },
-                scrollable = true,
-            )
             if (state.isLoading || state.isSubmitting) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
 
             if (!state.page.isLoggedIn) {
+                TopAppBar(
+                    expandedHeight = 44.dp,
+                    title = { Text(stringResource(R.string.nav_bazaar)) },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                )
+                BazaarSubTabRow(navController, selectedIndex = 1)
                 Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     Text(stringResource(R.string.sub_not_logged_in), color = MaterialTheme.colorScheme.error)
                 }
                 return@Column
             }
 
-            state.errorMessage?.let { err ->
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            stringResource(R.string.sub_network_error, err),
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = { viewModel.refresh() }) {
-                            Text(stringResource(R.string.sub_retry))
-                        }
-                    }
-                }
+            val ownedById = remember(state.page.yourInventory) {
+                state.page.yourInventory.associate { it.itemId to it.quantity }
+            }
+            val ownedByName = remember(state.page.yourInventory) {
+                state.page.yourInventory.associate { it.name.lowercase() to it.quantity }
             }
 
-            state.statusMessage?.let { msg ->
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            if (msg == "OK") stringResource(R.string.sub_action_success) else msg,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = { viewModel.clearStatus() }) {
-                            Text(stringResource(R.string.sub_close))
-                        }
-                    }
-                }
-            }
-
-            // Credits & Buy/Sell Mode Switcher
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            // 统一单列表整体滚动：标题栏、余额、买卖切换与搜索框随列表自然滚出（消除嵌套折叠回弹），
+            // 最终顶部仅吸顶保留分类筛选条。
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 12.dp),
             ) {
-                Text(
-                    stringResource(R.string.sub_credits_label, state.page.credits.ifBlank { "—" }),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.secondary,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(
-                        selected = paneTab == 0,
-                        onClick = { paneTab = 0 },
-                        label = { Text("${stringResource(R.string.sub_shop_buy_tab)} (${state.page.storeInventory.size})") },
-                    )
-                    FilterChip(
-                        selected = paneTab == 1,
-                        onClick = { paneTab = 1 },
-                        label = { Text("${stringResource(R.string.sub_shop_sell_tab)} (${state.page.yourInventory.size})") },
-                    )
-                }
-            }
+                item(key = "shop_top_chrome") {
+                    Column(Modifier.fillMaxWidth()) {
+                        TopAppBar(
+                            expandedHeight = 44.dp,
+                            title = { Text(stringResource(R.string.nav_bazaar)) },
+                            actions = {
+                                IconButton(onClick = { viewModel.refresh() }, enabled = !state.isLoading && !state.isSubmitting) {
+                                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sub_refresh))
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                        )
+                        BazaarSubTabRow(navController, selectedIndex = 1)
 
-            // Search Bar
-            OutlinedTextField(
-                value = state.searchQuery,
-                onValueChange = { viewModel.setSearchQuery(it) },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-                placeholder = { Text(stringResource(R.string.sub_search_items_hint)) },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = if (state.searchQuery.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { viewModel.setSearchQuery("") }) {
-                            Icon(Icons.Default.Clear, contentDescription = null)
+                        state.errorMessage?.let { err ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        stringResource(R.string.sub_network_error, err),
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = { viewModel.refresh() }) {
+                                        Text(stringResource(R.string.sub_retry))
+                                    }
+                                }
+                            }
+                        }
+
+                        state.statusMessage?.let { msg ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        if (msg == "OK") stringResource(R.string.sub_action_success) else msg,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = { viewModel.clearStatus() }) {
+                                        Text(stringResource(R.string.sub_close))
+                                    }
+                                }
+                            }
+                        }
+
+                        if (isLandscapeShop) {
+                            // 横屏下把余额、买卖切换与紧凑搜索框合并为一行，不再占一整行大块高度
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    stringResource(R.string.sub_credits_label, state.page.credits.ifBlank { "—" }),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    maxLines = 1,
+                                )
+                                FilterChip(
+                                    selected = paneTab == 0,
+                                    onClick = { paneTab = 0 },
+                                    label = { Text("${stringResource(R.string.sub_shop_buy_tab)} (${state.page.storeInventory.size})") },
+                                )
+                                FilterChip(
+                                    selected = paneTab == 1,
+                                    onClick = { paneTab = 1 },
+                                    label = { Text("${stringResource(R.string.sub_shop_sell_tab)} (${state.page.yourInventory.size})") },
+                                )
+                                OutlinedTextField(
+                                    value = state.searchQuery,
+                                    onValueChange = { viewModel.setSearchQuery(it) },
+                                    modifier = Modifier.weight(1f),
+                                    placeholder = { Text(stringResource(R.string.sub_search_items_hint), style = MaterialTheme.typography.bodySmall) },
+                                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                    trailingIcon = if (state.searchQuery.isNotEmpty()) {
+                                        {
+                                            IconButton(onClick = { viewModel.setSearchQuery("") }) {
+                                                Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                    } else null,
+                                    textStyle = MaterialTheme.typography.bodySmall,
+                                    singleLine = true,
+                                )
+                            }
+                        } else {
+                            // 竖屏：余额与买卖切换 + 搜索框
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    stringResource(R.string.sub_credits_label, state.page.credits.ifBlank { "—" }),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FilterChip(
+                                        selected = paneTab == 0,
+                                        onClick = { paneTab = 0 },
+                                        label = { Text("${stringResource(R.string.sub_shop_buy_tab)} (${state.page.storeInventory.size})") },
+                                    )
+                                    FilterChip(
+                                        selected = paneTab == 1,
+                                        onClick = { paneTab = 1 },
+                                        label = { Text("${stringResource(R.string.sub_shop_sell_tab)} (${state.page.yourInventory.size})") },
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = state.searchQuery,
+                                onValueChange = { viewModel.setSearchQuery(it) },
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                                placeholder = { Text(stringResource(R.string.sub_search_items_hint)) },
+                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                trailingIcon = if (state.searchQuery.isNotEmpty()) {
+                                    {
+                                        IconButton(onClick = { viewModel.setSearchQuery("") }) {
+                                            Icon(Icons.Default.Clear, contentDescription = null)
+                                        }
+                                    }
+                                } else null,
+                                singleLine = true,
+                            )
                         }
                     }
-                } else null,
-                singleLine = true,
-            )
+                }
 
-            if (filteredList.isEmpty() && !state.isLoading) {
-                Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.sub_empty_list), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // 分类筛选吸顶常驻
+                stickyHeader(key = "shop_sticky_categories") {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 1.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        HvSubTabRow(
+                            tabs = categoryTabs,
+                            selectedIndex = selectedCategoryIdx,
+                            onTabSelected = { idx ->
+                                val code = BazaarItemShopViewModel.FILTER_CODES.getOrElse(idx) { "all" }
+                                viewModel.loadFilter(code)
+                            },
+                            scrollable = true,
+                        )
+                    }
                 }
-            } else {
-                val ownedById = remember(state.page.yourInventory) {
-                    state.page.yourInventory.associate { it.itemId to it.quantity }
-                }
-                val ownedByName = remember(state.page.yourInventory) {
-                    state.page.yourInventory.associate { it.name.lowercase() to it.quantity }
-                }
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                ) {
-                    items(filteredList, key = { "${it.isStoreItem}_${it.itemId}_${it.name}" }) { item ->
+
+                if (filteredList.isEmpty() && !state.isLoading) {
+                    item(key = "shop_empty") {
+                        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                            Text(stringResource(R.string.sub_empty_list), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                } else {
+                    adaptiveItems(filteredList, isLandscape = isLandscapeShop, key = { "${it.isStoreItem}_${it.itemId}_${it.name}" }) { item ->
                         val translated = HvDictionary.item(item.name, language)
                         val marketRef = state.marketPrices[item.name]?.takeIf { it > 0.0 }
                         val belowMarketSell = !item.isStoreItem && marketRef != null && item.price < marketRef

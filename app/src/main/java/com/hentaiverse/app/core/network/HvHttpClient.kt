@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -59,10 +60,7 @@ class HvHttpClient @Inject constructor(
 
     suspend fun get(url: String): HttpFetchResult {
         val target = resolveWorldUrl(url)
-        return executeRequest(
-            Request.Builder().url(target).get().build(),
-            fallbackUrl = target,
-        )
+        return executeRequest(fallbackUrl = target) { Request.Builder().url(target).get().build() }
     }
 
     /**
@@ -76,16 +74,17 @@ class HvHttpClient @Inject constructor(
     /** 按指定世界访问页面（战斗期间用于锁定「这场战斗实际所在的世界」）。 */
     suspend fun getInWorld(url: String, isekai: Boolean): HttpFetchResult {
         val target = resolveUrlInWorld(url, isekai)
-        return executeRequest(Request.Builder().url(target).get().build(), fallbackUrl = target)
+        return executeRequest(fallbackUrl = target) { Request.Builder().url(target).get().build() }
     }
 
     /** 按指定世界提交 JSON（战斗动作必须发到战斗实际所在的世界）。 */
     suspend fun postJsonInWorld(url: String, jsonBody: String, isekai: Boolean): HttpFetchResult {
         val target = resolveUrlInWorld(url, isekai)
-        val request = Request.Builder().url(target)
-            .post(jsonBody.toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        return executeRequest(request, fallbackUrl = target)
+        return executeRequest(fallbackUrl = target) {
+            Request.Builder().url(target)
+                .post(jsonBody.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+        }
     }
 
     /** 按指定世界提交多值表单（小马验证答案）。 */
@@ -95,16 +94,18 @@ class HvHttpClient @Inject constructor(
         isekai: Boolean,
     ): HttpFetchResult {
         val target = resolveUrlInWorld(url, isekai)
-        val bodyBuilder = FormBody.Builder()
-        formEntries.forEach { (k, v) -> bodyBuilder.add(k, v) }
-        val request = Request.Builder().url(target).post(bodyBuilder.build()).build()
-        return executeRequest(request, fallbackUrl = target)
+        return executeRequest(fallbackUrl = target) {
+            val bodyBuilder = FormBody.Builder()
+            formEntries.forEach { (k, v) -> bodyBuilder.add(k, v) }
+            Request.Builder().url(target).post(bodyBuilder.build()).build()
+        }
     }
 
     private suspend fun resolveUrlInWorld(url: String, isekai: Boolean): String {
         val prefs = preferencesRepository.prefs.first()
         cookieJar.setCustomHvBaseUrl(prefs.hvBaseUrl)
-        return rewriteUrlForWorld(url, isekai, prefs.hvBaseUrl)
+        cookieJar.setCustomEhBaseUrl(prefs.ehBaseUrl)
+        return rewriteUrlForWorld(url, isekai, prefs.hvBaseUrl, prefs.ehBaseUrl)
     }
 
     /** 以当前会话 Cookie 与代理设置拉取二进制资源（例如小马验证图）。 */
@@ -125,50 +126,64 @@ class HvHttpClient @Inject constructor(
 
     suspend fun postForm(url: String, formParams: Map<String, String> = emptyMap()): HttpFetchResult {
         val target = resolveWorldUrl(url)
-        val bodyBuilder = FormBody.Builder()
-        formParams.forEach { (k, v) -> bodyBuilder.add(k, v) }
-        val request = Request.Builder().url(target).post(bodyBuilder.build()).build()
-        return executeRequest(request, fallbackUrl = target)
+        return executeRequest(fallbackUrl = target) {
+            val bodyBuilder = FormBody.Builder()
+            formParams.forEach { (k, v) -> bodyBuilder.add(k, v) }
+            Request.Builder().url(target).post(bodyBuilder.build()).build()
+        }
     }
 
     /** 提交允许同名多值的表单（如多选 checkbox：`riddleanswer[]`）。 */
     suspend fun postFormEntries(url: String, formEntries: List<Pair<String, String>>): HttpFetchResult {
         val target = resolveWorldUrl(url)
-        val bodyBuilder = FormBody.Builder()
-        formEntries.forEach { (k, v) -> bodyBuilder.add(k, v) }
-        val request = Request.Builder().url(target).post(bodyBuilder.build()).build()
-        return executeRequest(request, fallbackUrl = target)
+        return executeRequest(fallbackUrl = target) {
+            val bodyBuilder = FormBody.Builder()
+            formEntries.forEach { (k, v) -> bodyBuilder.add(k, v) }
+            Request.Builder().url(target).post(bodyBuilder.build()).build()
+        }
     }
 
     /** 发送 JSON 请求（战斗动作 /json 接口）。 */
     suspend fun postJson(url: String, jsonBody: String): HttpFetchResult {
         val target = resolveWorldUrl(url)
-        val request = Request.Builder().url(target)
-            .post(jsonBody.toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        return executeRequest(request, fallbackUrl = target)
+        return executeRequest(fallbackUrl = target) {
+            Request.Builder().url(target)
+                .post(jsonBody.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+        }
     }
 
     private suspend fun resolveWorldUrl(url: String): String {
         val prefs = preferencesRepository.prefs.first()
         cookieJar.setCustomHvBaseUrl(prefs.hvBaseUrl)
-        return rewriteUrlForWorld(url, prefs.isekaiMode, prefs.hvBaseUrl)
+        cookieJar.setCustomEhBaseUrl(prefs.ehBaseUrl)
+        return rewriteUrlForWorld(url, prefs.isekaiMode, prefs.hvBaseUrl, prefs.ehBaseUrl)
     }
 
     companion object {
         private val HV_HOST_REGEX = Regex("""^(https?://(?:alt\.)?hentaiverse\.org)(/.*)?$""", RegexOption.IGNORE_CASE)
+        private val EH_HOST_REGEX = Regex("""^(https?://e-hentai\.org)(/.*)?$""", RegexOption.IGNORE_CASE)
 
         /**
          * Rewrite HentaiVerse URLs to the configured HV base URL (e.g. `https://hentaiverse.org`,
          * `https://alt.hentaiverse.org`, or a custom reverse proxy) AND between Persistent (`/`)
-         * and Isekai (`/isekai/`), leaving external hosts (e.g. `e-hentai.org`) untouched.
+         * and Isekai (`/isekai/`), and rewrite `https://e-hentai.org/...` to [ehBaseUrl].
          */
         fun rewriteUrlForWorld(
             url: String,
             isekaiMode: Boolean,
             hvBaseUrl: String = com.hentaiverse.app.core.data.preferences.AppPreferences.DEFAULT_HV_BASE_URL,
+            ehBaseUrl: String = com.hentaiverse.app.core.data.preferences.AppPreferences.DEFAULT_EH_BASE_URL,
         ): String {
             val trimmedUrl = url.trim()
+            val normalizedEhBase = com.hentaiverse.app.core.data.preferences.AppPreferences.normalizeEhBaseUrl(ehBaseUrl)
+            val ehMatch = EH_HOST_REGEX.matchEntire(trimmedUrl)
+            if (ehMatch != null) {
+                val ehPath = ehMatch.groupValues[2].ifEmpty { "/" }
+                val normalizedEhPath = if (ehPath.startsWith("/")) ehPath else "/$ehPath"
+                return "$normalizedEhBase$normalizedEhPath"
+            }
+
             val normalizedBase = com.hentaiverse.app.core.data.preferences.AppPreferences.normalizeHvBaseUrl(hvBaseUrl)
             val match = HV_HOST_REGEX.matchEntire(trimmedUrl)
             val pathAndQuery = when {
@@ -188,17 +203,23 @@ class HvHttpClient @Inject constructor(
             if (normalizedPath.startsWith("/y/", ignoreCase = true)) {
                 return "$normalizedBase$normalizedPath"
             }
+            val hasIsekaiPrefix = normalizedPath.startsWith("/isekai", ignoreCase = true) &&
+                (normalizedPath.length == 7 || normalizedPath[7] == '/' || normalizedPath[7] == '?')
             return if (isekaiMode) {
-                if (normalizedPath.startsWith("/isekai/", ignoreCase = true) || normalizedPath.equals("/isekai", ignoreCase = true)) {
+                if (hasIsekaiPrefix) {
                     "$normalizedBase$normalizedPath"
                 } else {
                     "$normalizedBase/isekai$normalizedPath"
                 }
             } else {
-                if (normalizedPath.startsWith("/isekai/", ignoreCase = true)) {
-                    "$normalizedBase/${normalizedPath.removePrefix("/isekai/")}"
-                } else if (normalizedPath.equals("/isekai", ignoreCase = true)) {
-                    "$normalizedBase/"
+                if (hasIsekaiPrefix) {
+                    val rest = normalizedPath.substring(7)
+                    val cleaned = when {
+                        rest.isEmpty() -> "/"
+                        rest.startsWith("/") -> rest
+                        else -> "/$rest"
+                    }
+                    "$normalizedBase$cleaned"
                 } else {
                     "$normalizedBase$normalizedPath"
                 }
@@ -206,9 +227,10 @@ class HvHttpClient @Inject constructor(
         }
     }
 
-    private suspend fun executeRequest(request: Request, fallbackUrl: String): HttpFetchResult =
+    private suspend fun executeRequest(fallbackUrl: String, buildRequest: () -> Request): HttpFetchResult =
         withContext(Dispatchers.IO) {
             try {
+                val request = buildRequest()
                 val client = getClient()
                 client.newCall(request).execute().use { response ->
                     val bodyStr = response.body?.string().orEmpty()
@@ -232,12 +254,23 @@ class HvHttpClient @Inject constructor(
             }
         }
 
-    private fun AppPreferences.toProxyConfig(): ProxyConfig = ProxyConfig(
-        enabled = proxyEnabled,
-        type = if (proxyType.equals("socks5", ignoreCase = true)) ProxyType.SOCKS else ProxyType.HTTP,
-        host = proxyHost.trim(),
-        port = proxyPort,
-        username = proxyUser.takeIf { it.isNotBlank() },
-        password = proxyPass.takeIf { it.isNotBlank() },
-    )
+    private fun AppPreferences.toProxyConfig(): ProxyConfig {
+        val hvHost = hvBaseUrl.toHttpUrlOrNull()?.host
+        val ehHost = ehBaseUrl.toHttpUrlOrNull()?.host
+        return ProxyConfig(
+            enabled = proxyEnabled,
+            type = if (proxyType.equals("socks5", ignoreCase = true)) ProxyType.SOCKS else ProxyType.HTTP,
+            scope = when (proxyScope) {
+                "hv" -> ProxyScope.HV_ONLY
+                "eh" -> ProxyScope.EH_ONLY
+                else -> ProxyScope.BOTH
+            },
+            host = proxyHost.trim(),
+            port = proxyPort,
+            username = proxyUser.takeIf { it.isNotBlank() },
+            password = proxyPass.takeIf { it.isNotBlank() },
+            hvHost = hvHost,
+            ehHost = ehHost,
+        )
+    }
 }

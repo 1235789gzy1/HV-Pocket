@@ -5,12 +5,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -31,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -41,7 +44,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
+import com.hentaiverse.app.core.ui.rotation.rotateDialogWithDevice
 import com.hentaiverse.app.core.hv.HvDictionary
 import com.hentaiverse.app.feature.battle.data.PreBattleCheckState
 import com.hentaiverse.app.feature.battle.data.PreBattleEquipDurability
@@ -75,9 +82,152 @@ internal fun PreBattleConfirmDialog(
 
     val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
     val numberFormat = NumberFormat.getIntegerInstance(Locale.US)
+    val isLandscape = LocalIsLandscape.current
+    val isPlaceholder = !checkState.hasLoaded
+
+    if (isLandscape) {
+        // 原生横屏专用宽屏双列弹窗：采用 Dialog + 固定头尾 + 中间 weight(1f) 双列独立滚动，
+        // 彻底避免横屏高度有限时 AlertDialog 底部确认/取消按钮被挤出屏幕。
+        Dialog(
+            onDismissRequest = onDismiss,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth(0.90f)
+                    .widthIn(max = 780.dp)
+                    .fillMaxHeight(0.90f),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight()
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    // 顶部紧凑标题栏 + 关卡摘要
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.battle_enter_confirm_title, title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = stringResource(R.string.battle_enter_confirm_body, title, details),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(
+                            onClick = { onRequestLoad(true) },
+                            enabled = !checkState.isLoading && !checkState.isRepairing,
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = stringResource(R.string.common_refresh),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+
+                    if (checkState.error && !checkState.hasLoaded) {
+                        Text(
+                            text = stringResource(R.string.pre_battle_load_failed),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    if (checkState.hasLoaded) {
+                        PreBattleWarningsBlock(
+                            checkState = checkState,
+                            onNavigateToRepair = onNavigateToRepair,
+                            onNavigateToInventory = onNavigateToInventory,
+                        )
+                    }
+
+                    HorizontalDivider()
+
+                    // 中间自适应高度的双列内容区（weight(1f) 保证永不挤压底部按钮）
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (isPlaceholder || checkState.equipment.isNotEmpty()) {
+                                PreBattleEquipSection(
+                                    isPlaceholder = isPlaceholder,
+                                    checkState = checkState,
+                                    isEntering = isEntering,
+                                    language = language,
+                                    onQuickRepair = onQuickRepair,
+                                )
+                            }
+                        }
+                        VerticalDivider(modifier = Modifier.fillMaxHeight())
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (isPlaceholder || checkState.battleItems.isNotEmpty()) {
+                                PreBattleItemsSection(
+                                    isPlaceholder = isPlaceholder,
+                                    checkState = checkState,
+                                    language = language,
+                                    numberFormat = numberFormat,
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    // 固定底部操作栏：始终完整可见
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(onClick = onDismiss) {
+                            Text(stringResource(R.string.common_cancel))
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(onClick = onConfirm, enabled = !isEntering) {
+                            Text(stringResource(R.string.battle_enter_confirm_cta))
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.rotateDialogWithDevice(),
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -104,7 +254,6 @@ internal fun PreBattleConfirmDialog(
             }
         },
         text = {
-            val isPlaceholder = !checkState.hasLoaded
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -126,194 +275,33 @@ internal fun PreBattleConfirmDialog(
                     )
                 }
 
-                // ── Warnings ──
                 if (checkState.hasLoaded) {
-                    if (checkState.lowDurabilityCount > 0) {
-                        PreBattleWarningBanner(
-                            message = stringResource(R.string.pre_battle_low_durability_warn, checkState.lowDurabilityCount),
-                            actionLabel = onNavigateToRepair?.let { stringResource(R.string.pre_battle_goto_repair) },
-                            onAction = onNavigateToRepair,
-                        )
-                    }
-                    if (checkState.battleItems.isNotEmpty() && checkState.equippedItemCount == 0) {
-                        PreBattleWarningBanner(
-                            message = stringResource(R.string.pre_battle_no_items_warn),
-                            actionLabel = onNavigateToInventory?.let { stringResource(R.string.pre_battle_goto_inventory) },
-                            onAction = onNavigateToInventory,
-                        )
-                    } else if (checkState.outOfStockEquippedCount > 0) {
-                        PreBattleWarningBanner(
-                            message = stringResource(R.string.pre_battle_out_of_stock_warn, checkState.outOfStockEquippedCount),
-                            actionLabel = onNavigateToInventory?.let { stringResource(R.string.pre_battle_goto_inventory) },
-                            onAction = onNavigateToInventory,
-                        )
-                    }
+                    PreBattleWarningsBlock(
+                        checkState = checkState,
+                        onNavigateToRepair = onNavigateToRepair,
+                        onNavigateToInventory = onNavigateToInventory,
+                    )
                 }
 
-                // ── Section 1: Equipment Durability（未加载完成前预先绘制 7 个部位占位行 "-"，防止弹窗高度跳动） ──
                 if (isPlaceholder || checkState.equipment.isNotEmpty()) {
                     HorizontalDivider()
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = if (isPlaceholder) {
-                                    stringResource(R.string.pre_battle_equip_section, 0).replace("0", "-")
-                                } else {
-                                    stringResource(R.string.pre_battle_equip_section, checkState.activeSet)
-                                },
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            if (checkState.isLoading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(13.dp),
-                                    strokeWidth = 1.8.dp,
-                                )
-                            }
-                        }
-                        // 始终展示 HVU 同款「快捷修复」按钮，有损耗件数时高亮并标出件数
-                        FilledTonalButton(
-                            onClick = onQuickRepair,
-                            enabled = !isPlaceholder && !checkState.isRepairing && !checkState.isLoading && !isEntering,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.heightIn(min = 30.dp),
-                        ) {
-                            if (checkState.isRepairing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(13.dp),
-                                    strokeWidth = 1.8.dp,
-                                )
-                                Spacer(Modifier.width(5.dp))
-                                Text(
-                                    text = stringResource(R.string.pre_battle_repairing),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Default.Build,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                val btnLabel = if (checkState.needsRepairCount > 0) {
-                                    "${stringResource(R.string.pre_battle_quick_repair)} (${checkState.needsRepairCount})"
-                                } else {
-                                    stringResource(R.string.pre_battle_quick_repair)
-                                }
-                                Text(
-                                    text = btnLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
-                    }
-                    val repairBaseText = when (checkState.repairOutcome) {
-                        QuickRepairOutcome.DONE -> stringResource(R.string.pre_battle_repair_done)
-                        QuickRepairOutcome.NONE_NEEDED -> stringResource(R.string.pre_battle_repair_none)
-                        QuickRepairOutcome.FAILED -> stringResource(R.string.pre_battle_repair_failed)
-                        null -> ""
-                    }
-                    val repairFeedback = listOfNotNull(
-                        repairBaseText.takeIf { it.isNotBlank() },
-                        checkState.repairMessage?.takeIf { it.isNotBlank() },
-                    ).joinToString(" — ")
-                    if (repairFeedback.isNotBlank()) {
-                        val (bgColor, fgColor) = when (checkState.repairOutcome) {
-                            QuickRepairOutcome.FAILED ->
-                                MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
-                            QuickRepairOutcome.DONE ->
-                                MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-                            else ->
-                                MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = bgColor,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = repairFeedback,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = fgColor,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                            )
-                        }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (isPlaceholder) {
-                            PLACEHOLDER_EQUIP_SLOTS.forEach { slotName ->
-                                PreBattlePlaceholderEquipRow(
-                                    slotLabel = localizedEquipSlot(slotName, language),
-                                )
-                            }
-                        } else {
-                            checkState.equipment.forEach { slot ->
-                                PreBattleEquipRow(slot = slot, language = language)
-                            }
-                        }
-                    }
+                    PreBattleEquipSection(
+                        isPlaceholder = isPlaceholder,
+                        checkState = checkState,
+                        isEntering = isEntering,
+                        language = language,
+                        onQuickRepair = onQuickRepair,
+                    )
                 }
 
-                // ── Section 2: Equipped Battle Items（未加载完成前预先绘制 6 行占位 "-"） ──
                 if (isPlaceholder || checkState.battleItems.isNotEmpty()) {
                     HorizontalDivider()
-                    Text(
-                        text = if (isPlaceholder) {
-                            stringResource(R.string.pre_battle_items_section, 0, 0).replace("0/0", "-/-")
-                        } else {
-                            stringResource(
-                                R.string.pre_battle_items_section,
-                                checkState.equippedItemCount,
-                                checkState.battleItems.size,
-                            )
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
+                    PreBattleItemsSection(
+                        isPlaceholder = isPlaceholder,
+                        checkState = checkState,
+                        language = language,
+                        numberFormat = numberFormat,
                     )
-                    Text(
-                        text = stringResource(R.string.pre_battle_items_hint),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (isPlaceholder) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            for (idx in 1..PLACEHOLDER_ITEM_ROWS) {
-                                PreBattlePlaceholderItemRow(slotLabel = "#$idx")
-                            }
-                        }
-                    } else {
-                        val equippedSlots = checkState.battleItems.filter { !it.isEmpty }
-                        if (equippedSlots.isNotEmpty()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                equippedSlots.forEach { slot ->
-                                    PreBattleItemRow(
-                                        slot = slot,
-                                        language = language,
-                                        numberFormat = numberFormat,
-                                    )
-                                }
-                            }
-                        }
-                        if (checkState.emptySlotCount > 0) {
-                            Text(
-                                text = stringResource(R.string.pre_battle_empty_slots, checkState.emptySlotCount),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
                 }
             }
         },
@@ -328,6 +316,208 @@ internal fun PreBattleConfirmDialog(
             }
         },
     )
+}
+
+@Composable
+private fun PreBattleWarningsBlock(
+    checkState: PreBattleCheckState,
+    onNavigateToRepair: (() -> Unit)?,
+    onNavigateToInventory: (() -> Unit)?,
+) {
+    if (checkState.lowDurabilityCount > 0) {
+        PreBattleWarningBanner(
+            message = stringResource(R.string.pre_battle_low_durability_warn, checkState.lowDurabilityCount),
+            actionLabel = onNavigateToRepair?.let { stringResource(R.string.pre_battle_goto_repair) },
+            onAction = onNavigateToRepair,
+        )
+    }
+    if (checkState.battleItems.isNotEmpty() && checkState.equippedItemCount == 0) {
+        PreBattleWarningBanner(
+            message = stringResource(R.string.pre_battle_no_items_warn),
+            actionLabel = onNavigateToInventory?.let { stringResource(R.string.pre_battle_goto_inventory) },
+            onAction = onNavigateToInventory,
+        )
+    } else if (checkState.outOfStockEquippedCount > 0) {
+        PreBattleWarningBanner(
+            message = stringResource(R.string.pre_battle_out_of_stock_warn, checkState.outOfStockEquippedCount),
+            actionLabel = onNavigateToInventory?.let { stringResource(R.string.pre_battle_goto_inventory) },
+            onAction = onNavigateToInventory,
+        )
+    }
+}
+
+@Composable
+private fun PreBattleEquipSection(
+    isPlaceholder: Boolean,
+    checkState: PreBattleCheckState,
+    isEntering: Boolean,
+    language: String,
+    onQuickRepair: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = if (isPlaceholder) {
+                    stringResource(R.string.pre_battle_equip_section, 0).replace("0", "-")
+                } else {
+                    stringResource(R.string.pre_battle_equip_section, checkState.activeSet)
+                },
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            if (checkState.isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(13.dp),
+                    strokeWidth = 1.8.dp,
+                )
+            }
+        }
+        FilledTonalButton(
+            onClick = onQuickRepair,
+            enabled = !isPlaceholder && !checkState.isRepairing && !checkState.isLoading && !isEntering,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.heightIn(min = 30.dp),
+        ) {
+            if (checkState.isRepairing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(13.dp),
+                    strokeWidth = 1.8.dp,
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = stringResource(R.string.pre_battle_repairing),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.Build,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                val btnLabel = if (checkState.needsRepairCount > 0) {
+                    "${stringResource(R.string.pre_battle_quick_repair)} (${checkState.needsRepairCount})"
+                } else {
+                    stringResource(R.string.pre_battle_quick_repair)
+                }
+                Text(
+                    text = btnLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+    val repairBaseText = when (checkState.repairOutcome) {
+        QuickRepairOutcome.DONE -> stringResource(R.string.pre_battle_repair_done)
+        QuickRepairOutcome.NONE_NEEDED -> stringResource(R.string.pre_battle_repair_none)
+        QuickRepairOutcome.FAILED -> stringResource(R.string.pre_battle_repair_failed)
+        null -> ""
+    }
+    val repairFeedback = listOfNotNull(
+        repairBaseText.takeIf { it.isNotBlank() },
+        checkState.repairMessage?.takeIf { it.isNotBlank() },
+    ).joinToString(" — ")
+    if (repairFeedback.isNotBlank()) {
+        val (bgColor, fgColor) = when (checkState.repairOutcome) {
+            QuickRepairOutcome.FAILED ->
+                MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+            QuickRepairOutcome.DONE ->
+                MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+            else ->
+                MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+        }
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = bgColor,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = repairFeedback,
+                style = MaterialTheme.typography.labelSmall,
+                color = fgColor,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            )
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (isPlaceholder) {
+            PLACEHOLDER_EQUIP_SLOTS.forEach { slotName ->
+                PreBattlePlaceholderEquipRow(
+                    slotLabel = localizedEquipSlot(slotName, language),
+                )
+            }
+        } else {
+            checkState.equipment.forEach { slot ->
+                PreBattleEquipRow(slot = slot, language = language)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreBattleItemsSection(
+    isPlaceholder: Boolean,
+    checkState: PreBattleCheckState,
+    language: String,
+    numberFormat: NumberFormat,
+) {
+    Text(
+        text = if (isPlaceholder) {
+            stringResource(R.string.pre_battle_items_section, 0, 0).replace("0/0", "-/-")
+        } else {
+            stringResource(
+                R.string.pre_battle_items_section,
+                checkState.equippedItemCount,
+                checkState.battleItems.size,
+            )
+        },
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.primary,
+    )
+    Text(
+        text = stringResource(R.string.pre_battle_items_hint),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (isPlaceholder) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (idx in 1..PLACEHOLDER_ITEM_ROWS) {
+                PreBattlePlaceholderItemRow(slotLabel = "#$idx")
+            }
+        }
+    } else {
+        val equippedSlots = checkState.battleItems.filter { !it.isEmpty }
+        if (equippedSlots.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                equippedSlots.forEach { slot ->
+                    PreBattleItemRow(
+                        slot = slot,
+                        language = language,
+                        numberFormat = numberFormat,
+                    )
+                }
+            }
+        }
+        if (checkState.emptySlotCount > 0) {
+            Text(
+                text = stringResource(R.string.pre_battle_empty_slots, checkState.emptySlotCount),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 @Composable

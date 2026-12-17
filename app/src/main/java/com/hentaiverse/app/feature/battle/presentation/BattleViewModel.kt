@@ -49,6 +49,7 @@ import com.hentaiverse.app.feature.news.domain.NewsMonitorManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -71,6 +72,8 @@ internal data class BattleUiState(
     val isSubmitting: Boolean = false,
     val log: List<BattleLogEntry> = emptyList(),
     val actionsPerSecond: Float = 0f,
+    /** 最近一次战斗网络请求往返延迟（毫秒）；未测得时为 null。 */
+    val lastLatencyMs: Long? = null,
     val round: BattleRound? = null,
     val settlement: BattleSettlement? = null,
     val canAdvanceRound: Boolean = false,
@@ -115,6 +118,21 @@ class BattleViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(BattleUiState())
     internal val uiState: StateFlow<BattleUiState> = _uiState.asStateFlow()
+
+    private var sequenceJob: Job? = null
+
+    /** 多步宏 / 多动作规则正在串行执行时拒绝并发重入。 */
+    private fun isSequenceActive(): Boolean = sequenceJob?.isActive == true
+
+    private fun canContinueBattleSequence(): Boolean {
+        val cur = _uiState.value
+        return cur.page != null &&
+            cur.settlement == null &&
+            !cur.isRiddle &&
+            !cur.isFinished &&
+            !cur.canAdvanceRound &&
+            !cur.showSparkAlert
+    }
 
     val itemPriceSnapshot: StateFlow<ItemPriceSnapshot> = itemPriceRepository.snapshot
 
@@ -199,15 +217,13 @@ class BattleViewModel @Inject constructor(
         }
 
         // 同时触发（一键连发所有可用步骤，每步最多触发一次）
-        viewModelScope.launch {
+        if (isSequenceActive()) return
+        sequenceJob = viewModelScope.launch {
             val executedSteps = mutableSetOf<Int>()
             var executedCount = 0
             for (attempt in macro.steps.indices) {
-                val curState = _uiState.value
-                val curPage = curState.page ?: break
-                if (curState.settlement != null || curState.isRiddle || curState.isFinished ||
-                    curState.canAdvanceRound || curState.showSparkAlert
-                ) break
+                if (!canContinueBattleSequence()) break
+                val curPage = _uiState.value.page ?: break
 
                 when (val decision = BattleMacroEngine.evaluate(macro, curPage, executedSteps)) {
                     is BattleMacroDecision.UseBattleItem -> {
@@ -375,9 +391,11 @@ class BattleViewModel @Inject constructor(
             return
         }
 
-        // 一条规则可以配置多个动作：按顺序串行提交，任一动作失败即中断剩余动作。
-        viewModelScope.launch {
+        // 一条规则可以配置多个动作：按顺序串行提交，任一动作失败或战斗中断即停止剩余动作。
+        if (isSequenceActive()) return
+        sequenceJob = viewModelScope.launch {
             for (decision in decisions) {
+                if (!canContinueBattleSequence()) break
                 val keepGoing = applyRuleDecision(decision)
                 if (!keepGoing) break
                 delay(RULE_ACTION_GAP_MS)
@@ -689,6 +707,7 @@ class BattleViewModel @Inject constructor(
             isLoading = false,
             log = sampleLogs,
             actionsPerSecond = 2.4f,
+            lastLatencyMs = 68L,
         )
     }
 
@@ -794,7 +813,12 @@ class BattleViewModel @Inject constructor(
             }
             // 每轮结束（nextRound）不弹窗，直接 GET 战斗页自动进入下一轮。
             // 世界锁定：异世界爬塔时可能通过通知进入主世界遭遇战，请求必须跟着战斗实际所在的世界。
+            val reqStart = android.os.SystemClock.elapsedRealtime()
             val res = httpClient.getInWorld(lastBattleUrl, currentBattleWorld())
+            val elapsedMs = (android.os.SystemClock.elapsedRealtime() - reqStart).coerceAtLeast(1L)
+            if (actionSnapshot == null || _uiState.value.lastLatencyMs == null) {
+                _uiState.value = _uiState.value.copy(lastLatencyMs = elapsedMs)
+            }
             if (!res.isSuccess) {
                 if (actionSnapshot != null) ledger.mergeAction(actionSnapshot)
                 _uiState.value = _uiState.value.copy(
@@ -838,6 +862,7 @@ class BattleViewModel @Inject constructor(
         if (snapshot.isFinal || !active && battleSeen) {
             showSettlement(snapshot.outcome ?: actionSnapshot?.outcome)
         } else if (!active) {
+            battleWorldSession.clear()
             battleStateManager.markEnded()
             newsMonitorManager.onBattleFinished()
             _uiState.value = _uiState.value.copy(
@@ -1011,6 +1036,9 @@ class BattleViewModel @Inject constructor(
             name = skill.name,
             fallback = skill.isFriendly,
         )
+        if (!selfCast && target == null && SkillTargetRegistry.requiresEnemyTarget(skill.skillId, skill.name)) {
+            return
+        }
         val targetIdx = if (selfCast) 0 else target?.targetIndex ?: 0
         submitAction(mode = skill.actionMode.ifBlank { "magic" }, target = targetIdx, skillInt = skill.skillId)
     }
@@ -1081,8 +1109,11 @@ class BattleViewModel @Inject constructor(
                 page.items.firstOrNull { it.skillId.toString() == skillStr }?.name
             } else null
             recordAction()
+            val reqStart = android.os.SystemClock.elapsedRealtime()
             val res = httpClient.postJsonInWorld(JSON_URL, body.toString(), currentBattleWorld())
-            Timber.d("Battle action $mode target=$target -> HTTP ${res.statusCode}")
+            val elapsedMs = (android.os.SystemClock.elapsedRealtime() - reqStart).coerceAtLeast(1L)
+            _uiState.value = _uiState.value.copy(lastLatencyMs = elapsedMs)
+            Timber.d("Battle action $mode target=$target -> HTTP ${res.statusCode} (${elapsedMs}ms)")
             if (res.isSuccess) {
                 totalActionCounter++
                 if (mode == "items" && !submittedItemName.isNullOrBlank() &&

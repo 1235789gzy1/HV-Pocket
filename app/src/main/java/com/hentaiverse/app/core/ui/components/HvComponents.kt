@@ -14,8 +14,10 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.hentaiverse.app.core.ui.rotation.RotatableGlyphText
 
 /**
  * Reusable horizontal sub-tab row for sections with multiple sub-pages.
@@ -28,22 +30,27 @@ fun HvSubTabRow(
     onTabSelected: (Int) -> Unit,
     scrollable: Boolean = false,
     contentWeighted: Boolean = false,
+    rotateLabels: Boolean = false,
 ) {
+    if (tabs.isEmpty()) return
+    val safeSelectedIndex = selectedIndex.coerceIn(0, tabs.lastIndex)
     if (contentWeighted) {
         val style = MaterialTheme.typography.labelLarge
         val measurer = rememberTextMeasurer()
         val density = LocalDensity.current
-        val textWidths = tabs.map { measurer.measure(AnnotatedString(it), style, softWrap = false).size.width.toFloat() }
+        val textWidths = remember(tabs, style, density) {
+            tabs.map { measurer.measure(AnnotatedString(it), style, softWrap = false).size.width.toFloat() }
+        }
         Surface(color = MaterialTheme.colorScheme.surface) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val widthPx = with(density) { maxWidth.toPx() }
                 val paddingPx = with(density) { 12.dp.toPx() }
                 val textTotal = textWidths.sum().coerceAtLeast(1f)
-                val scale = ((widthPx - paddingPx * tabs.size).coerceAtLeast(1f) / textTotal).coerceAtMost(1f)
+                val scale = ((widthPx - paddingPx * tabs.size).coerceAtLeast(1f) / textTotal).coerceIn(0.65f, 1f)
                 val widths = textWidths.map { it * scale + paddingPx }
                 Row(Modifier.fillMaxWidth()) {
                     tabs.forEachIndexed { index, title ->
-                        val selected = selectedIndex == index
+                        val selected = safeSelectedIndex == index
                         Tab(
                             selected = selected,
                             onClick = { onTabSelected(index) },
@@ -53,13 +60,20 @@ fun HvSubTabRow(
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Box(Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-                                    Text(
-                                        title,
-                                        style = style.copy(fontSize = style.fontSize * scale),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Clip,
-                                    )
+                                    if (rotateLabels) {
+                                        RotatableGlyphText(
+                                            text = title,
+                                            style = style.copy(fontSize = style.fontSize * scale),
+                                        )
+                                    } else {
+                                        Text(
+                                            title,
+                                            style = style.copy(fontSize = style.fontSize * scale),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Clip,
+                                        )
+                                    }
                                 }
                                 Surface(
                                     modifier = Modifier.fillMaxWidth().height(2.dp),
@@ -73,7 +87,7 @@ fun HvSubTabRow(
         }
     } else if (scrollable) {
         ScrollableTabRow(
-            selectedTabIndex = selectedIndex,
+            selectedTabIndex = safeSelectedIndex,
             modifier = Modifier.fillMaxWidth(),
             containerColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.primary,
@@ -81,37 +95,51 @@ fun HvSubTabRow(
         ) {
             tabs.forEachIndexed { index, title ->
                 Tab(
-                    selected = selectedIndex == index,
+                    selected = safeSelectedIndex == index,
                     onClick = { onTabSelected(index) },
                     text = {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+                        if (rotateLabels) {
+                            RotatableGlyphText(
+                                text = title,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        } else {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     },
                 )
             }
         }
     } else {
         TabRow(
-            selectedTabIndex = selectedIndex,
+            selectedTabIndex = safeSelectedIndex,
             modifier = Modifier.fillMaxWidth(),
             containerColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.primary,
         ) {
             tabs.forEachIndexed { index, title ->
                 Tab(
-                    selected = selectedIndex == index,
+                    selected = safeSelectedIndex == index,
                     onClick = { onTabSelected(index) },
                     text = {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+                        if (rotateLabels) {
+                            RotatableGlyphText(
+                                text = title,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        } else {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     },
                 )
             }
@@ -140,7 +168,7 @@ fun HvStatBar(
         }
         androidx.compose.foundation.layout.Spacer(Modifier.height(2.dp))
         androidx.compose.material3.LinearProgressIndicator(
-            progress = { if (max > 0) current.toFloat() / max else 0f },
+            progress = { if (max > 0) (current.toFloat() / max).coerceIn(0f, 1f) else 0f },
             modifier = Modifier.fillMaxWidth().height(6.dp),
             color = color,
             trackColor = color.copy(alpha = 0.2f),

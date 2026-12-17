@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,10 +16,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -71,6 +76,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
+import com.hentaiverse.app.core.ui.layout.adaptiveItems
 import com.hentaiverse.app.core.hv.HvDictionary
 import com.hentaiverse.app.core.ui.components.EquipFilterEmptyState
 import com.hentaiverse.app.core.ui.components.EquipmentFilterSortBar
@@ -445,6 +452,141 @@ private fun SlotCandidatePickerDialog(
         qualitySelector = { it.quality },
     )
     val displayedCandidates = filteredResult.items
+    val isLandscape = LocalIsLandscape.current
+
+    val candidateCard: @Composable (CandidateEquipItem) -> Unit = { item ->
+        val badges = buildString {
+            if (item.isEquipped) append("🗡️")
+            if (item.isPinned) append("📌")
+            if (item.isLocked) append("🔒")
+            if (item.isProtected) append("🛡️")
+        }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = item.quality.color.copy(alpha = 0.08f),
+            ),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onEquip(item) }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    if (badges.isNotEmpty()) {
+                        Text(
+                            text = badges,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                    EquipmentStyledName(
+                        rawName = item.name,
+                        quality = item.quality,
+                        language = language,
+                        detail = item.inlineDetail,
+                        nameStyle = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                        showEnglishSubtitle = isZh,
+                    )
+                }
+                IconButton(
+                    onClick = { onInspect(item) },
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = stringResource(R.string.eqa_info),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    if (isLandscape) {
+        // 横屏宽屏换装弹窗：90% 屏宽（最大 780dp）× 90% 屏高，双列候选装备充裕不挤压
+        Dialog(
+            onDismissRequest = onDismiss,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            androidx.compose.material3.Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth(0.90f)
+                    .widthIn(max = 780.dp)
+                    .fillMaxHeight(0.90f),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.eqa_select_for_slot, slotTitle),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (picker.canUnequip) {
+                            OutlinedButton(
+                                onClick = onUnequip,
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            ) {
+                                Text(stringResource(R.string.eqa_unequip), style = MaterialTheme.typography.labelMedium)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        TextButton(onClick = onDismiss) {
+                            Text(stringResource(R.string.eqa_close))
+                        }
+                    }
+
+                    if (picker.candidates.isEmpty()) {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = stringResource(R.string.eqa_no_candidates),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        EquipmentFilterSortBar(
+                            state = filterState,
+                            facets = filteredResult.facets,
+                            matchedCount = displayedCandidates.size,
+                            totalCount = filteredResult.totalCount,
+                            onStateChange = { filterState = it },
+                        )
+                        if (displayedCandidates.isEmpty()) {
+                            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                EquipFilterEmptyState(onReset = { filterState = filterState.reset() })
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                adaptiveItems(displayedCandidates, isLandscape = true, key = { it.equipId }) { item ->
+                                    candidateCard(item)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -484,58 +626,10 @@ private fun SlotCandidatePickerDialog(
                                 .heightIn(max = 360.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            items(displayedCandidates, key = { it.equipId }) { item ->
-                            val translated = HvDictionary.equipment(item.name, language)
-                            val badges = buildString {
-                                if (item.isEquipped) append("🗡️")
-                                if (item.isPinned) append("📌")
-                                if (item.isLocked) append("🔒")
-                                if (item.isProtected) append("🛡️")
-                            }
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = item.quality.color.copy(alpha = 0.08f),
-                                ),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onEquip(item) }
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        if (badges.isNotEmpty()) {
-                                            Text(
-                                                text = badges,
-                                                style = MaterialTheme.typography.labelSmall,
-                                            )
-                                        }
-                                        EquipmentStyledName(
-                                            rawName = item.name,
-                                            quality = item.quality,
-                                            language = language,
-                                            detail = item.inlineDetail,
-                                            nameStyle = MaterialTheme.typography.bodySmall,
-                                            maxLines = 2,
-                                            showEnglishSubtitle = isZh,
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { onInspect(item) },
-                                        modifier = Modifier.size(32.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Info,
-                                            contentDescription = stringResource(R.string.eqa_info),
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
+                            adaptiveItems(displayedCandidates, isLandscape = false, key = { it.equipId }) { item ->
+                                candidateCard(item)
                             }
                         }
-                    }
                     }
                 }
             }

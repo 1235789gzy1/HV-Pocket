@@ -1,5 +1,6 @@
 package com.hentaiverse.app.feature.bazaar.presentation
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -83,6 +86,11 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
+import com.hentaiverse.app.core.ui.layout.adaptiveItems
+import com.hentaiverse.app.core.ui.layout.rememberLandscapeHeaderCollapsible
 import com.hentaiverse.app.core.hv.HvDictionary
 import com.hentaiverse.app.core.hv.ItemPriceRepository
 import com.hentaiverse.app.core.hv.ItemPriceSnapshot
@@ -101,7 +109,7 @@ import java.text.DecimalFormat
 import java.text.NumberFormat
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun BazaarMarketScreen(navController: NavController) {
     val viewModel: BazaarMarketViewModel = hiltViewModel()
@@ -136,22 +144,22 @@ fun BazaarMarketScreen(navController: NavController) {
         stringResource(R.string.market_trade_log),
     )
 
+    val orderedMarketTabs = com.hentaiverse.app.core.data.preferences.LocalUiLayoutConfig.current
+        .normalizedMarketTabs()
+        .mapNotNull { key ->
+            when (key) {
+                "browse" -> MarketScreenTab.BROWSE
+                "buy_orders" -> MarketScreenTab.MY_BUY_ORDERS
+                "sell_orders" -> MarketScreenTab.MY_SELL_ORDERS
+                "account_log" -> MarketScreenTab.ACCOUNT_LOG
+                "trade_log" -> MarketScreenTab.TRADE_LOG
+                else -> null
+            }
+        }
+    val orderedSubTabs = orderedMarketTabs.map { tab -> subTabs[tab.ordinal] }
+    val displayMarketTabIdx = orderedMarketTabs.indexOf(state.selectedTab).coerceAtLeast(0)
+
     Scaffold(
-        topBar = {
-            TopAppBar(
-                expandedHeight = 44.dp,
-                title = { Text(stringResource(R.string.nav_bazaar)) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-                actions = {
-                    IconButton(
-                        onClick = { viewModel.refresh() },
-                        enabled = !state.isLoading && !state.isFetchingAllCategories,
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.mk_refresh))
-                    }
-                },
-            )
-        },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
         Column(
@@ -159,57 +167,67 @@ fun BazaarMarketScreen(navController: NavController) {
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            BazaarSubTabRow(navController, selectedIndex = 3)
-
             if (state.isLoading || state.isSubmittingAction) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
-            MarketBalanceCard(
-                balances = state.balances,
-                isBusy = state.isLoading || state.isSubmittingAction,
-                onTransferClick = { showTransferDialog = true },
-            )
-
-            ReferencePriceToolbarCard(
-                pricedCount = state.pricedItemCount,
-                hasCurrentItems = state.currentBrowseItems.isNotEmpty(),
-                isFetchingAll = state.isFetchingAllCategories,
-                fetchAllProgress = state.fetchAllProgress,
-                onSetBid = { viewModel.applyRefPricesFromCurrentCategory(PriceSource.BID) },
-                onSetAsk = { viewModel.applyRefPricesFromCurrentCategory(PriceSource.ASK) },
-                onFetchAll = { source -> viewModel.fetchAllCategoriesAndUpdateRefPrices(source) },
-                onOpenEditor = { showRefPriceEditorDialog = true },
-            )
-
-            val orderedMarketTabs = com.hentaiverse.app.core.data.preferences.LocalUiLayoutConfig.current
-                .normalizedMarketTabs()
-                .mapNotNull { key ->
-                    when (key) {
-                        "browse" -> MarketScreenTab.BROWSE
-                        "buy_orders" -> MarketScreenTab.MY_BUY_ORDERS
-                        "sell_orders" -> MarketScreenTab.MY_SELL_ORDERS
-                        "account_log" -> MarketScreenTab.ACCOUNT_LOG
-                        "trade_log" -> MarketScreenTab.TRADE_LOG
-                        else -> null
+            // 统一滚动头部：标题栏、余额、参考价与功能标签随列表自然滚出，最终顶部仅吸顶保留分类筛选栏
+            val marketScrollHeader: LazyListScope.() -> Unit = {
+                item(key = "market_scroll_chrome") {
+                    Column(Modifier.fillMaxWidth()) {
+                        TopAppBar(
+                            expandedHeight = 44.dp,
+                            title = { Text(stringResource(R.string.nav_bazaar)) },
+                            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                            actions = {
+                                IconButton(
+                                    onClick = { viewModel.refresh() },
+                                    enabled = !state.isLoading && !state.isFetchingAllCategories,
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.mk_refresh))
+                                }
+                            },
+                        )
+                        BazaarSubTabRow(navController, selectedIndex = 3)
+                        MarketBalanceCard(
+                            balances = state.balances,
+                            isBusy = state.isLoading || state.isSubmittingAction,
+                            onTransferClick = { showTransferDialog = true },
+                        )
+                        ReferencePriceToolbarCard(
+                            pricedCount = state.pricedItemCount,
+                            hasCurrentItems = state.currentBrowseItems.isNotEmpty(),
+                            isFetchingAll = state.isFetchingAllCategories,
+                            fetchAllProgress = state.fetchAllProgress,
+                            onSetBid = { viewModel.applyRefPricesFromCurrentCategory(PriceSource.BID) },
+                            onSetAsk = { viewModel.applyRefPricesFromCurrentCategory(PriceSource.ASK) },
+                            onFetchAll = { source -> viewModel.fetchAllCategoriesAndUpdateRefPrices(source) },
+                            onOpenEditor = { showRefPriceEditorDialog = true },
+                        )
+                        HvSubTabRow(
+                            tabs = orderedSubTabs,
+                            selectedIndex = displayMarketTabIdx,
+                            onTabSelected = { displayIdx ->
+                                orderedMarketTabs.getOrNull(displayIdx)?.let { viewModel.selectTab(it) }
+                            },
+                            scrollable = true,
+                        )
                     }
                 }
-            val orderedSubTabs = orderedMarketTabs.map { tab -> subTabs[tab.ordinal] }
-            val displayMarketTabIdx = orderedMarketTabs.indexOf(state.selectedTab).coerceAtLeast(0)
-            HvSubTabRow(
-                tabs = orderedSubTabs,
-                selectedIndex = displayMarketTabIdx,
-                onTabSelected = { displayIdx ->
-                    orderedMarketTabs.getOrNull(displayIdx)?.let { viewModel.selectTab(it) }
-                },
-                scrollable = true,
-            )
-
-            if (state.selectedTab.supportsCategoryFilter) {
-                MarketCategoryChipsRow(
-                    selected = state.selectedCategory,
-                    onSelect = { viewModel.selectCategory(it) },
-                )
+                if (state.selectedTab.supportsCategoryFilter) {
+                    stickyHeader(key = "market_sticky_categories") {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 1.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            MarketCategoryChipsRow(
+                                selected = state.selectedCategory,
+                                onSelect = { viewModel.selectCategory(it) },
+                            )
+                        }
+                    }
+                }
             }
 
             when (state.selectedTab) {
@@ -225,6 +243,7 @@ fun BazaarMarketScreen(navController: NavController) {
                         onToggleOnlyInStock = viewModel::toggleOnlyInStock,
                         onItemClick = { item -> viewModel.openItemDetail(item.filterCode, item.itemId) },
                         onRefPriceClick = { item -> editingSingleItem = item },
+                        scrollHeader = marketScrollHeader,
                     )
                 }
 
@@ -239,6 +258,7 @@ fun BazaarMarketScreen(navController: NavController) {
                             }
                         },
                         onCancelOrder = { order -> viewModel.cancelOrderFromList(order) },
+                        scrollHeader = marketScrollHeader,
                     )
                 }
 
@@ -247,6 +267,7 @@ fun BazaarMarketScreen(navController: NavController) {
                         page = state.currentLogPage,
                         isLoading = state.isLoading,
                         language = language,
+                        scrollHeader = marketScrollHeader,
                     )
                 }
             }
@@ -529,6 +550,7 @@ private fun MarketBrowseContent(
     onToggleOnlyInStock: () -> Unit,
     onItemClick: (MarketBrowseItem) -> Unit,
     onRefPriceClick: (MarketBrowseItem) -> Unit,
+    scrollHeader: LazyListScope.() -> Unit = {},
 ) {
     val filteredItems = remember(items, searchQuery, onlyInStock, language) {
         val q = searchQuery.trim().lowercase()
@@ -540,81 +562,88 @@ private fun MarketBrowseContent(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchChange,
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-                placeholder = { Text(stringResource(R.string.mk_search_hint), style = MaterialTheme.typography.bodySmall) },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                trailingIcon = if (searchQuery.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { onSearchChange("") }) {
-                            Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                } else null,
-                textStyle = MaterialTheme.typography.bodySmall,
-            )
-            FilterChip(
-                selected = onlyInStock,
-                onClick = onToggleOnlyInStock,
-                label = { Text(stringResource(R.string.mk_only_in_stock), style = MaterialTheme.typography.labelSmall) },
-            )
-        }
+    val isLandscape = LocalIsLandscape.current
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 24.dp),
+    ) {
+        scrollHeader()
 
-        // Column headers
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(stringResource(R.string.market_col_stock), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            Text(stringResource(R.string.market_col_bid), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
-            Text(stringResource(R.string.market_col_ask), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
-            Text(stringResource(R.string.market_col_market), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
-            Text(stringResource(R.string.mk_col_ref), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+        item(key = "mk_browse_search_header") {
+            Column(Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchChange,
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        placeholder = { Text(stringResource(R.string.mk_search_hint), style = MaterialTheme.typography.bodySmall) },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        trailingIcon = if (searchQuery.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { onSearchChange("") }) {
+                                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        } else null,
+                        textStyle = MaterialTheme.typography.bodySmall,
+                    )
+                    FilterChip(
+                        selected = onlyInStock,
+                        onClick = onToggleOnlyInStock,
+                        label = { Text(stringResource(R.string.mk_only_in_stock), style = MaterialTheme.typography.labelSmall) },
+                    )
+                }
+
+                // Column headers
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(stringResource(R.string.market_col_stock), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.market_col_bid), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+                    Text(stringResource(R.string.market_col_ask), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+                    Text(stringResource(R.string.market_col_market), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+                    Text(stringResource(R.string.mk_col_ref), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+                }
+                HorizontalDivider()
+            }
         }
-        HorizontalDivider()
 
         if (filteredItems.isEmpty() && !isLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = stringResource(R.string.mk_empty_browse),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            item(key = "mk_browse_empty") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.mk_empty_browse),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 24.dp),
-            ) {
-                items(filteredItems, key = { "${it.filterCode}_${it.itemId}" }) { item ->
-                    val refPrice = priceSnapshot.prices[item.name]?.takeIf { it > 0.0 }
-                    MarketBrowseRow(
-                        item = item,
-                        refPrice = refPrice,
-                        language = language,
-                        onClick = { onItemClick(item) },
-                        onRefPriceClick = { onRefPriceClick(item) },
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                }
+            adaptiveItems(filteredItems, isLandscape = isLandscape, key = { "${it.filterCode}_${it.itemId}" }) { item ->
+                val refPrice = priceSnapshot.prices[item.name]?.takeIf { it > 0.0 }
+                MarketBrowseRow(
+                    item = item,
+                    refPrice = refPrice,
+                    language = language,
+                    onClick = { onItemClick(item) },
+                    onRefPriceClick = { onRefPriceClick(item) },
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             }
         }
     }
@@ -725,37 +754,40 @@ private fun MarketOrdersContent(
     language: String,
     onOrderClick: (MarketUserOrder) -> Unit,
     onCancelOrder: (MarketUserOrder) -> Unit,
+    scrollHeader: LazyListScope.() -> Unit = {},
 ) {
     val orders = page?.orders.orEmpty()
-    if (orders.isEmpty() && !isLoading) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = page?.emptyMessage?.let { translateMarketOrderMessage(it, language) }
-                    ?: stringResource(R.string.mk_empty_orders),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        return
-    }
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(12.dp),
+        contentPadding = PaddingValues(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(orders) { order ->
-            val displayName = HvDictionary.item(order.itemName, language)
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onOrderClick(order) },
-            ) {
+        scrollHeader()
+        if (orders.isEmpty() && !isLoading) {
+            item(key = "mk_orders_empty") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = page?.emptyMessage?.let { translateMarketOrderMessage(it, language) }
+                            ?: stringResource(R.string.mk_empty_orders),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else {
+            items(orders) { order ->
+                val displayName = HvDictionary.item(order.itemName, language)
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .clickable { onOrderClick(order) },
+                ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -821,6 +853,7 @@ private fun MarketOrdersContent(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -832,32 +865,34 @@ private fun MarketLogContent(
     page: MarketLogPage?,
     isLoading: Boolean,
     language: String,
+    scrollHeader: LazyListScope.() -> Unit = {},
 ) {
     val entries = page?.entries.orEmpty()
-    if (entries.isEmpty() && !isLoading) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = page?.emptyMessage?.let { translateMarketLogMessage(it, language) }
-                    ?: stringResource(R.string.mk_empty_logs),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        return
-    }
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(12.dp),
+        contentPadding = PaddingValues(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(entries) { entry ->
-            Card(modifier = Modifier.fillMaxWidth()) {
+        scrollHeader()
+        if (entries.isEmpty() && !isLoading) {
+            item(key = "mk_logs_empty") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = page?.emptyMessage?.let { translateMarketLogMessage(it, language) }
+                            ?: stringResource(R.string.mk_empty_logs),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else {
+            items(entries) { entry ->
+                Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     entry.labeledColumns.forEach { (header, value) ->
                         if (value.isNotBlank()) {
@@ -886,6 +921,7 @@ private fun MarketLogContent(
                         }
                     }
                 }
+            }
             }
         }
     }

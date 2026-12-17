@@ -88,6 +88,12 @@
     <string name="eqa_filter_sort_quality_asc">品质 低→高</string>
     <string name="eqa_filter_sort_prefix">按前缀</string>
     <string name="eqa_filter_sort_suffix">按后缀</string>
+    <string name="eqa_filter_sort_default_label">排序（按装备材料）</string>
+    <string name="eqa_filter_sort_default_option">默认顺序（按装备材料）</string>
+    <string name="eqa_filter_sort_name">名称排序</string>
+    <string name="eqa_filter_sort_name_option">名称排序（同一名称按品质从高到低）</string>
+    <string name="eqa_filter_sort_rating">评分从高到低</string>
+    <string name="eqa_filter_sort_rating_option">评分从高到低（按 Base Roll 均值）</string>
     <string name="eqa_filter_quality">品质</string>
     <string name="eqa_filter_prefix">前缀</string>
     <string name="eqa_filter_suffix">后缀</string>

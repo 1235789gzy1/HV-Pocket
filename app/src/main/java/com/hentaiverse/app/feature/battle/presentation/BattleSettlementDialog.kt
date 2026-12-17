@@ -53,6 +53,8 @@ import androidx.compose.ui.zIndex
 import com.hentaiverse.app.R
 import com.hentaiverse.app.core.hv.HvDictionary
 import com.hentaiverse.app.core.ui.components.EquipmentStyledName
+import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
+import com.hentaiverse.app.core.ui.rotation.rotateViewportWithDevice
 import com.hentaiverse.app.core.ui.theme.HvColors
 import com.hentaiverse.app.feature.battle.data.BattleDamage
 import com.hentaiverse.app.feature.battle.data.BattleDamageKind
@@ -267,10 +269,13 @@ internal fun BattleSettlementDialog(
     }
 
     // 直接作为全屏覆盖层绘制在主窗口内（避免 Android Dialog 独立窗口导致底栏按钮被系统栏挤出屏幕）
+    // 横握时通过 rotateViewportWithDevice 旋转为宽屏视口，并采用经典双列布局（左：伤害+已使用 / 右：收益与掉落）
+    val isLandscape = LocalIsLandscape.current
     Surface(
         modifier = Modifier
             .fillMaxSize()
-            .zIndex(30f),
+            .zIndex(30f)
+            .rotateViewportWithDevice(),
         color = MaterialTheme.colorScheme.background,
     ) {
         Column(
@@ -407,7 +412,7 @@ internal fun BattleSettlementDialog(
                 }
 
                 // ── 2. 收益板块（经验 / 熟练度 / 信用点 / 装备 / 物品收支表） ──
-                item {
+                val rewardsSection: @Composable () -> Unit = {
                     SectionCard(
                         title = stringResource(R.string.settlement_rewards),
                         accent = SettlementAmberText,
@@ -604,7 +609,7 @@ internal fun BattleSettlementDialog(
                 }
 
                 // ── 3. 造成的伤害 / 受到的伤害矩阵 ──────────────────────────
-                item {
+                val damageSection: @Composable () -> Unit = {
                     SectionCard(
                         title = "${stringResource(R.string.settlement_damage_dealt)} / ${stringResource(R.string.settlement_damage_taken)}",
                         accent = SettlementRedText,
@@ -847,17 +852,16 @@ internal fun BattleSettlementDialog(
 
                 // ── 4. 已使用（行动 / 物品 / 技能 / 辅助法术 / 伤害法术 / 减益法术 / 杂项） ──
                 val hasUsed = stats.basicActions.isNotEmpty() || stats.items.isNotEmpty() || stats.skills.isNotEmpty()
-                if (hasUsed) {
-                    item {
-                        val groupedSkills = remember(stats.skills) {
-                            stats.skills.entries.groupBy { classifyUsedSkill(it.key) }
-                        }
-                        SectionCard(
-                            title = stringResource(R.string.settlement_used_section),
-                            accent = SettlementCyanText,
-                        ) {
-                            if (stats.basicActions.isNotEmpty()) {
-                                val parts = stats.basicActions.entries.map { (k, v) ->
+                val usedSection: @Composable () -> Unit = {
+                    val groupedSkills = remember(stats.skills) {
+                        stats.skills.entries.groupBy { classifyUsedSkill(it.key) }
+                    }
+                    SectionCard(
+                        title = stringResource(R.string.settlement_used_section),
+                        accent = SettlementCyanText,
+                    ) {
+                        if (stats.basicActions.isNotEmpty()) {
+                            val parts = stats.basicActions.entries.map { (k, v) ->
                                     "${stringResource(basicActionLabel(k))}: ${numbers.format(v)}"
                                 }
                                 UsedCategoryRow(stringResource(R.string.settlement_used_actions), parts.joinToString("，"), SettlementAmberText)
@@ -899,6 +903,34 @@ internal fun BattleSettlementDialog(
                                 UsedCategoryRow(stringResource(R.string.settlement_used_misc), text, MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
+                    }
+
+                if (isLandscape) {
+                    item(key = "settlement_two_columns") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                damageSection()
+                                if (hasUsed) usedSection()
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                rewardsSection()
+                            }
+                        }
+                    }
+                } else {
+                    item { rewardsSection() }
+                    item { damageSection() }
+                    if (hasUsed) {
+                        item { usedSection() }
                     }
                 }
 

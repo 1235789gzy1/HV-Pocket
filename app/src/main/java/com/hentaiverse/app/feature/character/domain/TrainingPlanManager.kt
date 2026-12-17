@@ -165,6 +165,10 @@ class TrainingPlanManager @Inject constructor(
                     // POST 成功但响应页尚未体现新训练：短周期复查，绝不误发「计划暂停」
                     scheduleCheckAfter(AUTO_START_VERIFY_SEC)
                     return page
+                } else {
+                    // 网络失败 / 临时错误：不要误停自动计划，稍后重试
+                    scheduleCheckAfter(AUTO_START_VERIFY_SEC)
+                    return page
                 }
             }
             // 确实无法继续（例如信用点不足）：暂停自动计划并通知用户

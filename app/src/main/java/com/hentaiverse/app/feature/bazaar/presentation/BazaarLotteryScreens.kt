@@ -23,6 +23,7 @@ import com.hentaiverse.app.R
 import com.hentaiverse.app.core.hv.HvDictionary
 import com.hentaiverse.app.core.hv.i18n.LotteryDictZh
 import com.hentaiverse.app.core.ui.components.HvSubTabRow
+import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
 import com.hentaiverse.app.feature.bazaar.data.LotterySchedule
 import com.hentaiverse.app.navigation.Screen
 import kotlinx.coroutines.delay
@@ -76,39 +77,60 @@ private fun BazaarLotteryContent(
         if (isWeapon) R.string.sub_lot_schedule_weapon else R.string.sub_lot_schedule_armor,
     )
 
+    val isLandscape = LocalIsLandscape.current
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                expandedHeight = 44.dp,
-                title = { Text(stringResource(R.string.nav_bazaar)) },
-                actions = {
-                    IconButton(onClick = { viewModel.refresh(isWeapon) }, enabled = !state.isLoading && !state.isSubmitting) {
-                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sub_refresh))
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-            )
+            if (!isLandscape) {
+                TopAppBar(
+                    expandedHeight = 44.dp,
+                    title = { Text(stringResource(R.string.nav_bazaar)) },
+                    actions = {
+                        IconButton(onClick = { viewModel.refresh(isWeapon) }, enabled = !state.isLoading && !state.isSubmitting) {
+                            Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sub_refresh))
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                )
+            }
         },
     ) { ip ->
         Column(Modifier.fillMaxSize().padding(ip)) {
-            BazaarSubTabRow(navController, selectedIndex = 6)
-            HvSubTabRow(
-                tabs = listOf(
-                    stringResource(R.string.sub_lot_weapon_tab),
-                    stringResource(R.string.sub_lot_armor_tab),
-                ),
-                selectedIndex = if (isWeapon) 0 else 1,
-                onTabSelected = { idx ->
-                    if (idx == 0 && !isWeapon) navController.navigate(Screen.BazaarWeaponLottery.route) {
-                        popUpTo(Screen.CharacterStats.route) { inclusive = false }
-                        launchSingleTop = true
+            if (!isLandscape) {
+                BazaarSubTabRow(navController, selectedIndex = 6)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    HvSubTabRow(
+                        tabs = listOf(
+                            stringResource(R.string.sub_lot_weapon_tab),
+                            stringResource(R.string.sub_lot_armor_tab),
+                        ),
+                        selectedIndex = if (isWeapon) 0 else 1,
+                        onTabSelected = { idx ->
+                            if (idx == 0 && !isWeapon) navController.navigate(Screen.BazaarWeaponLottery.route) {
+                                popUpTo(Screen.CharacterStats.route) { inclusive = false }
+                                launchSingleTop = true
+                            }
+                            if (idx == 1 && isWeapon) navController.navigate(Screen.BazaarArmorLottery.route) {
+                                popUpTo(Screen.CharacterStats.route) { inclusive = false }
+                                launchSingleTop = true
+                            }
+                        },
+                    )
+                }
+                if (isLandscape) {
+                    IconButton(
+                        onClick = { viewModel.refresh(isWeapon) },
+                        enabled = !state.isLoading && !state.isSubmitting,
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sub_refresh))
                     }
-                    if (idx == 1 && isWeapon) navController.navigate(Screen.BazaarArmorLottery.route) {
-                        popUpTo(Screen.CharacterStats.route) { inclusive = false }
-                        launchSingleTop = true
-                    }
-                },
-            )
+                }
+            }
             if (state.isLoading || state.isSubmitting) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
@@ -158,13 +180,7 @@ private fun BazaarLotteryContent(
                 }
             }
 
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            val prizeAndSpecsBlock: @Composable () -> Unit = {
                 state.errorMessage?.let { err ->
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                         Row(
@@ -287,7 +303,9 @@ private fun BazaarLotteryContent(
                         }
                     }
                 }
+            }
 
+            val purchaseAndSecondaryBlock: @Composable () -> Unit = {
                 // Ticket Purchase & Balance Card
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -451,6 +469,46 @@ private fun BazaarLotteryContent(
                             }
                         }
                     }
+                }
+            }
+
+            if (isLandscape) {
+                // 横屏双列彩票布局：左列大奖详情与属性，右列购票、黄金票与副奖名单
+                Row(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        prizeAndSpecsBlock()
+                    }
+                    VerticalDivider()
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        purchaseAndSecondaryBlock()
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    prizeAndSpecsBlock()
+                    purchaseAndSecondaryBlock()
                 }
             }
         }

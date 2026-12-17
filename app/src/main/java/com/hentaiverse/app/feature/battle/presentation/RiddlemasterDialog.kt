@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -79,6 +80,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
+import com.hentaiverse.app.core.ui.rotation.rotateViewportWithDevice
 import com.hentaiverse.app.feature.battle.data.BattleRiddleData
 import com.hentaiverse.app.feature.battle.data.BattleRiddleOption
 import java.util.Locale
@@ -187,6 +190,7 @@ fun RiddlemasterDialog(
     ) {
         val remainingSec = rememberRiddleCountdown(riddle)
         Scaffold(
+            modifier = Modifier.fillMaxSize().rotateViewportWithDevice(),
             topBar = {
                 TopAppBar(
                     expandedHeight = 44.dp,
@@ -295,177 +299,155 @@ fun RiddlemasterContent(
     }
 
     val options = riddle?.options.orEmpty()
+    val isLandscape = LocalIsLandscape.current
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .weight(1f, fill = false)
+    val imageBox: @Composable (Modifier) -> Unit = { boxMod ->
+        Box(
+            modifier = boxMod
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF1F1D24))
+                .clipToBounds()
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        scale = (scale * zoom).coerceIn(0.5f, 4.0f)
+                        offsetX = (offsetX + pan.x).coerceIn(-500f, 500f)
+                        offsetY = (offsetY + pan.y).coerceIn(-500f, 500f)
+                    }
+                },
+            contentAlignment = Alignment.Center,
         ) {
-            if (!feedbackBanner.isNullOrBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = feedbackBanner,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
-                }
-            }
+            RiddleImageLayer(
+                displayBitmap = displayBitmap,
+                imageUrl = riddle?.imageUrl,
+                isLoading = isLoading,
+                scale = scale,
+                rotation = rotation,
+                offsetX = offsetX,
+                offsetY = offsetY,
+                contrastFilter = contrastFilter,
+            )
 
-            // 验证图展示区（支持拖动平移、双指缩放、旋转、对比度调节及全屏查看）
-            Box(
+            // 右上角：全屏查看 + 重置视图
+            Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(185.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF1F1D24))
-                    .clipToBounds()
-                    .pointerInput(Unit) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(0.5f, 4.0f)
-                            offsetX = (offsetX + pan.x).coerceIn(-500f, 500f)
-                            offsetY = (offsetY + pan.y).coerceIn(-500f, 500f)
-                        }
-                    },
-                contentAlignment = Alignment.Center,
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                RiddleImageLayer(
-                    displayBitmap = displayBitmap,
-                    imageUrl = riddle?.imageUrl,
-                    isLoading = isLoading,
-                    scale = scale,
-                    rotation = rotation,
-                    offsetX = offsetX,
-                    offsetY = offsetY,
-                    contrastFilter = contrastFilter,
-                )
-
-                // 右上角：全屏查看 + 重置视图
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                FilledTonalIconButton(
+                    onClick = { showFullscreenImage = true },
+                    enabled = displayBitmap != null || !riddle?.imageUrl.isNullOrBlank(),
+                    modifier = Modifier.size(32.dp),
                 ) {
-                    FilledTonalIconButton(
-                        onClick = { showFullscreenImage = true },
-                        enabled = displayBitmap != null || !riddle?.imageUrl.isNullOrBlank(),
-                        modifier = Modifier.size(32.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Fullscreen,
-                            contentDescription = stringResource(R.string.battle_riddle_fullscreen),
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    FilledTonalIconButton(
-                        onClick = resetView,
-                        modifier = Modifier.size(32.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.RestartAlt,
-                            contentDescription = stringResource(R.string.battle_riddle_reset_view),
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Outlined.Fullscreen,
+                        contentDescription = stringResource(R.string.battle_riddle_fullscreen),
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
-
-                // 左下角手势提示
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Color.Black.copy(alpha = 0.55f),
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(6.dp),
+                FilledTonalIconButton(
+                    onClick = resetView,
+                    modifier = Modifier.size(32.dp),
                 ) {
-                    Text(
-                        text = stringResource(R.string.battle_riddle_gesture_hint),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.9f),
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    Icon(
+                        imageVector = Icons.Outlined.RestartAlt,
+                        contentDescription = stringResource(R.string.battle_riddle_reset_view),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
 
-            // 图像辅助调节面板（旋转 / 缩放 / 对比度）
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                ),
-                shape = RoundedCornerShape(12.dp),
+            // 左下角手势提示
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color.Black.copy(alpha = 0.55f),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(6.dp),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
-                ) {
-                    RiddleSliderRow(
-                        label = stringResource(R.string.battle_riddle_rotate),
-                        valueText = "${rotation.roundToInt()}°",
-                        value = rotation,
-                        valueRange = -180f..180f,
-                        onValueChange = { rotation = it },
-                    )
-                    RiddleSliderRow(
-                        label = stringResource(R.string.battle_riddle_zoom),
-                        valueText = String.format(Locale.US, "%.1fx", scale),
-                        value = scale,
-                        valueRange = 0.5f..3.5f,
-                        onValueChange = { scale = it },
-                    )
-                    RiddleSliderRow(
-                        label = stringResource(R.string.battle_riddle_contrast),
-                        valueText = String.format(Locale.US, "%.1f", contrast),
-                        value = contrast,
-                        valueRange = 1.0f..2.5f,
-                        onValueChange = { contrast = it },
-                    )
-                }
-            }
-
-            // 多选选项列表（附带参考小马图片与中英文名称）
-            if (options.isNotEmpty()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    options.forEach { option ->
-                        val checked = option.value in selectedValues
-                        RiddleOptionCard(
-                            option = option,
-                            checked = checked,
-                            enabled = !isSubmitting && !isLoading && (checked || selectedValues.size < 3),
-                            onToggle = {
-                                selectedValues = if (checked) {
-                                    selectedValues - option.value
-                                } else if (selectedValues.size < 3) {
-                                    selectedValues + option.value
-                                } else {
-                                    selectedValues
-                                }
-                            },
-                        )
-                    }
-                }
-            } else {
                 Text(
-                    text = stringResource(R.string.battle_riddle_no_options),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = stringResource(R.string.battle_riddle_gesture_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                 )
             }
         }
+    }
 
-        // 底部固定提交按钮（对齐原版 check_submit_button：必须选择 1~3 项才可提交）
+    val controlsCard: @Composable () -> Unit = {
+        Card(
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            ),
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
+                RiddleSliderRow(
+                    label = stringResource(R.string.battle_riddle_rotate),
+                    valueText = "${rotation.roundToInt()}°",
+                    value = rotation,
+                    valueRange = -180f..180f,
+                    onValueChange = { rotation = it },
+                )
+                RiddleSliderRow(
+                    label = stringResource(R.string.battle_riddle_zoom),
+                    valueText = String.format(Locale.US, "%.1fx", scale),
+                    value = scale,
+                    valueRange = 0.5f..3.5f,
+                    onValueChange = { scale = it },
+                )
+                RiddleSliderRow(
+                    label = stringResource(R.string.battle_riddle_contrast),
+                    valueText = String.format(Locale.US, "%.1f", contrast),
+                    value = contrast,
+                    valueRange = 1.0f..2.5f,
+                    onValueChange = { contrast = it },
+                )
+            }
+        }
+    }
+
+    val optionsList: @Composable () -> Unit = {
+        if (options.isNotEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                options.forEach { option ->
+                    val checked = option.value in selectedValues
+                    RiddleOptionCard(
+                        option = option,
+                        checked = checked,
+                        enabled = !isSubmitting && !isLoading && (checked || selectedValues.size < 3),
+                        onToggle = {
+                            selectedValues = if (checked) {
+                                selectedValues - option.value
+                            } else if (selectedValues.size < 3) {
+                                selectedValues + option.value
+                            } else {
+                                selectedValues
+                            }
+                        },
+                    )
+                }
+            }
+        } else {
+            Text(
+                text = stringResource(R.string.battle_riddle_no_options),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
+    val submitButton: @Composable () -> Unit = {
         Button(
             onClick = { onSubmit(selectedValues) },
             enabled = selectedValues.size in 1..3 && !isSubmitting && !isLoading && options.isNotEmpty(),
@@ -489,6 +471,77 @@ fun RiddlemasterContent(
                 },
                 fontWeight = FontWeight.SemiBold,
             )
+        }
+    }
+
+    if (isLandscape) {
+        // 横屏双列布局：左侧（对应竖屏上半部分）= 验证图 + 确认按钮；右侧（对应下半部分）= 图片调节面板 + 小马选项
+        Row(
+            modifier = modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (!feedbackBanner.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = feedbackBanner,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+                imageBox(Modifier.weight(1f))
+                submitButton()
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                controlsCard()
+                optionsList()
+            }
+        }
+    } else {
+        Column(modifier = modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!feedbackBanner.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = feedbackBanner,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+                imageBox(Modifier.height(185.dp))
+                controlsCard()
+                optionsList()
+            }
+            submitButton()
         }
     }
 }
@@ -578,6 +631,7 @@ private fun RiddleFullscreenImageDialog(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .rotateViewportWithDevice()
                 .background(Color(0xFF0E0D12)),
         ) {
             // 顶部控制栏：对比度调节条 + 重置 + 退出全屏（位于顶部安全区，绝不被底部手势条遮挡）

@@ -3,9 +3,7 @@ package com.hentaiverse.app.feature.bazaar.data
 import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
 import com.hentaiverse.app.core.network.HvHttpClient
 import com.hentaiverse.app.feature.character.data.HomeCacheStore
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,7 +33,6 @@ class LotteryAutoRefresher @Inject constructor(
     private val homeCacheStore: HomeCacheStore,
     private val preferencesRepository: AppPreferencesRepository,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
 
     /** 缓存版本号：每次真正写入新数据后 +1，主页据此重新读取缓存。 */

@@ -476,4 +476,16 @@ class ShrineHistoryRepository @Inject constructor(
         return runCatching { json.decodeFromString<ShrineHistoryState>(raw) }
             .getOrDefault(ShrineHistoryState())
     }
+
+    suspend fun exportStates(): Pair<ShrineHistoryState, ShrineHistoryState> {
+        val prefs = context.shrineHistoryDataStore.data.first()
+        return decode(prefs[stateKey]) to decode(prefs[stateKeyIsekai])
+    }
+
+    suspend fun restoreStates(persistent: ShrineHistoryState?, isekai: ShrineHistoryState?) {
+        context.shrineHistoryDataStore.edit { prefs ->
+            if (persistent != null) prefs[stateKey] = json.encodeToString(persistent)
+            if (isekai != null) prefs[stateKeyIsekai] = json.encodeToString(isekai)
+        }
+    }
 }

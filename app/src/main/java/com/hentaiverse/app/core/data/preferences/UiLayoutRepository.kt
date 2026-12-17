@@ -9,7 +9,9 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
@@ -182,11 +184,13 @@ class UiLayoutRepository @Inject constructor(
     private val keyIsekaiConfig = stringPreferencesKey("ui_layout_config_isekai_json")
 
     val config: Flow<UiLayoutConfig> = combine(
-        context.uiLayoutDataStore.data,
-        preferencesRepository.prefs.map { it.isekaiMode },
+        context.uiLayoutDataStore.data.catch { e ->
+            if (e is java.io.IOException) emit(androidx.datastore.preferences.core.emptyPreferences()) else throw e
+        },
+        preferencesRepository.prefs.map { it.isekaiMode }.distinctUntilChanged(),
     ) { prefs, isIsekai ->
         decodeConfig(prefs[if (isIsekai) keyIsekaiConfig else keyConfig]).forWorld(isIsekai)
-    }
+    }.distinctUntilChanged()
 
     private fun decodeConfig(raw: String?): UiLayoutConfig = if (raw.isNullOrBlank()) {
         UiLayoutConfig()
@@ -219,6 +223,18 @@ class UiLayoutRepository @Inject constructor(
         val key = if (preferencesRepository.prefs.first().isekaiMode) keyIsekaiConfig else keyConfig
         context.uiLayoutDataStore.edit { prefs ->
             prefs.remove(key)
+        }
+    }
+
+    suspend fun exportRawConfigs(): Pair<UiLayoutConfig, UiLayoutConfig> {
+        val raw = context.uiLayoutDataStore.data.first()
+        return decodeConfig(raw[keyConfig]) to decodeConfig(raw[keyIsekaiConfig])
+    }
+
+    suspend fun restoreRawConfigs(persistent: UiLayoutConfig?, isekai: UiLayoutConfig?) {
+        context.uiLayoutDataStore.edit { prefs ->
+            if (persistent != null) prefs[keyConfig] = json.encodeToString(persistent)
+            if (isekai != null) prefs[keyIsekaiConfig] = json.encodeToString(isekai)
         }
     }
 }

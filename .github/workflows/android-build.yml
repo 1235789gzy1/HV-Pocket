@@ -38,8 +38,23 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew assembleDebug --stacktrace
 
-      - name: Build Unsigned Release APK
+      - name: Decode Release Keystore (if configured)
+        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: echo "$KEYSTORE_BASE64" | base64 --decode > release-keystore.jks
+
+      - name: Build Release APK
+        env:
+          KEYSTORE_PATH: ${{ secrets.KEYSTORE_BASE64 != '' && 'release-keystore.jks' || '' }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew assembleRelease --stacktrace
+
+      - name: Clean up decoded keystore
+        if: always()
+        run: rm -f release-keystore.jks
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
@@ -48,10 +63,10 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-      - name: Upload Unsigned Release APK artifact
+      - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HentaiverseApp-release-unsigned-apk
+          name: HentaiverseApp-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: warn
 
@@ -59,22 +74,109 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          name: HentaiverseApp ${{ github.ref_name }}
+          name: HentaiverseAPP ${{ github.ref_name }}
           prerelease: ${{ contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') || contains(github.ref_name, 'rc') }}
           body: |
-            ## 0.3.0-beta3
-            - 可视化条件判断引擎与快捷宏：步骤编辑、长按排序、主动刷新饮剂。
-            - 战斗布局和结算体验改进，执行动作统一显示技能与物品图标。
-            - 28 个矢量物品图标，物品选择入口统一图标与名称，能力图标持久缓存。
-            - 货币兑换、Hath Perks、主页缓存及邮件、装备交互改进。
-            - 重写英文 README，新增中文文档及语言跳转。
+            ## HentaiverseAPP ${{ github.ref_name }} 首个正式版
 
-            Install app-debug.apk directly on Android 15+ ARM64 devices.
-            app-release-unsigned.apk requires signing before installation.
-            Debug signing keys may differ between local and CI builds.
+            专为 [HentaiVerse](https://hentaiverse.org) 打造的原生 Android 客户端（Kotlin + Jetpack Compose + Material 3），支持 **Android 8.0+（arm64-v8a）**。
 
-            [English documentation](https://github.com/1235789gzy1/HentaiverseAPP/blob/${{ github.ref_name }}/README.md) · [中文说明](https://github.com/1235789gzy1/HentaiverseAPP/blob/${{ github.ref_name }}/README.zh-CN.md)
+            ### 核心功能亮点
+            - **积木式条件判断引擎**：可视化嵌套条件与多动作串联（支持按主手武器细分类型、前后缀、自身/怪物 Buff 与倒计时、HP/MP/SP/OC 阈值与目标筛选自动施法或使用道具），支持长按拖拽排序与 JSON 剪贴板导入分享。
+            - **快捷宏与防误触机制**：自由编排自身增益/治疗/饮剂/卷轴一键宏，支持单步顺序触发或一键全放，内置「单击 / 点击 2 次确认 / 长按 3 秒蓄力」三种防误触模式与分级振动反馈。
+            - **战斗操控与实时监测**：长按目标连击、伤害跳字、低生命火花危险闪烁警告、效果剩余 3 回合闪烁提示；顶栏实时显示当前刷速（次/秒）与通讯延迟（ms）分级指示；战后完整结算收益、道具消耗与伤害统计。
+            - **深度打磨的横屏与旋转适配**：支持「原生双列横屏（双侧导航栏 + 2×8 满屏快捷技能格 + 吸顶筛选）」与「相机式原地旋转」自由切换，全面适配战斗、装备、物品库、市场、军械库、雪花祭坛、怪物实验室、彩票与设置页。
+            - **全功能角色与市场设施**：
+              - 装备品质与前后缀词缀语义分色、SS/S/A 优秀度评分、属性比价与全量手绘物品/药水图标；
+              - 军械库完整支持整理、修理、强化、魔符与属性融合自动规划；
+              - 雪花祭坛 1:1 还原原版 19 部位平铺选择器，实时着色展示产物，无双/传奇出货提供差异化振动提醒并配备独立统计日志页；
+              - 怪物实验室独立详情页与横屏双列批量加点/改名、每日礼物自动统计；
+              - 莫古力邮局、交易市场参考价同步、道具店、彩票与货币交易。
+            - **网络分流与云端备份**：支持主世界 / 异世界无缝切换、后台遭遇战与训练完成提醒；支持 HTTP / SOCKS5 分流代理（仅 HV / 仅 EH / 全部）与自定义 HV / EH 通讯地址测速；支持全量配置、规则、宏、邮件、怪物与祭坛历史的本地 JSON / WebDAV 同步。
+
+            ### 安装说明
+            - 推荐直接下载已签名的 **arm64-v8a Release APK** 安装（支持 Android 8.0 及以上设备）。
+            - 如遇覆盖安装签名冲突，请先在设置中通过 JSON / WebDAV 导出数据再重新安装。
+
+            [官方网站与教程](https://1235789gzy1.github.io/HentaiverseAPP/) · [Telegram 频道](https://t.me/HentaiverseApp) · [中文说明](https://github.com/1235789gzy1/HentaiverseAPP/blob/${{ github.ref_name }}/README.zh-CN.md) · [English README](https://github.com/1235789gzy1/HentaiverseAPP/blob/${{ github.ref_name }}/README.md)
           files: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
-          generate_release_notes: true
+          generate_release_notes: false
+
+      - name: Send arm64-v8a Release APK to Telegram
+        if: ${{ secrets.TELEGRAM_BOT_TOKEN != '' && secrets.TELEGRAM_CHAT_ID != '' && github.event_name != 'pull_request' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import glob, json, os, subprocess, sys, urllib.request
+
+          apk_candidates = sorted(glob.glob("app/build/outputs/apk/release/*.apk"))
+          apk_path = next((p for p in apk_candidates if "unsigned" not in os.path.basename(p)), None)
+          if not apk_path and apk_candidates:
+              apk_path = apk_candidates[0]
+          if not apk_path:
+              print("No release APK found; skipping Telegram upload.")
+              sys.exit(0)
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          ref = os.environ["GITHUB_REF"]
+          ref_name = os.environ["GITHUB_REF_NAME"]
+          short_sha = os.environ["GITHUB_SHA"][:7]
+          is_tag = ref.startswith("refs/tags/v")
+
+          version_label = ref_name if is_tag else f"{ref_name}-{short_sha}"
+          upload_name = f"HentaiverseAPP-{version_label}-arm64-v8a-release.apk"
+
+          release_body = ""
+          release_url = f"https://github.com/{repo}/commit/{short_sha}"
+          if is_tag:
+              release_url = f"https://github.com/{repo}/releases/tag/{ref_name}"
+              try:
+                  req = urllib.request.Request(
+                      f"https://api.github.com/repos/{repo}/releases/tags/{ref_name}",
+                      headers={
+                          "Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}",
+                          "Accept": "application/vnd.github+json",
+                          "User-Agent": "HentaiverseAPP-CI",
+                      },
+                  )
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      data = json.loads(resp.read().decode("utf-8"))
+                      release_body = (data.get("body") or "").strip()
+              except Exception as exc:
+                  print(f"Warn: failed to fetch release body: {exc}")
+
+          if not release_body:
+              release_body = subprocess.check_output(
+                  ["git", "log", "-1", "--pretty=%B"], text=True
+              ).strip()
+
+          size_mb = os.path.getsize(apk_path) / (1024 * 1024)
+          header = f"HentaiverseAPP {version_label} (arm64-v8a, {size_mb:.2f} MB)\n\n"
+          footer = f"\n\n{release_url}"
+          max_body = 1024 - len(header) - len(footer)
+          if len(release_body) > max_body:
+              release_body = release_body[: max(0, max_body - 3)].rstrip() + "..."
+          caption = f"{header}{release_body}{footer}"
+
+          url = f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}/sendDocument"
+          subprocess.run(
+              [
+                  "curl", "--silent", "--show-error", "--fail-with-body",
+                  "-F", f"chat_id={os.environ['TELEGRAM_CHAT_ID']}",
+                  "-F", f"document=@{apk_path};filename={upload_name}",
+                  "-F", f"caption={caption}",
+                  url,
+              ],
+              check=True,
+          )
+          print(f"Sent {upload_name} ({size_mb:.2f} MB) to Telegram.")
+          PY

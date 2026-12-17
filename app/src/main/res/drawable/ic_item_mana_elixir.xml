@@ -1,7 +1,13 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
- <path android:pathData="M9.5,2 H14.5 V5 H9.5 Z" android:fillColor="#F59E0B" android:strokeColor="#1F2937" android:strokeWidth="1.2" android:strokeLineCap="round" android:strokeLineJoin="round"/>
- <path android:pathData="M6,6 L9,7.5 V9 L5,8 Z M18,6 L15,7.5 V9 L19,8 Z" android:fillColor="#F59E0B" android:strokeColor="#1F2937" android:strokeWidth="1" android:strokeLineCap="round" android:strokeLineJoin="round"/>
- <path android:pathData="M12,6 L20,14 L12,22 L4,14 Z" android:fillColor="#F3F4F6" android:strokeColor="#1F2937" android:strokeWidth="1.5" android:strokeLineCap="round" android:strokeLineJoin="round"/>
- <path android:pathData="M12,9 L18.2,14 L12,20.2 L5.8,14 Z" android:fillColor="#3B82F6"/>
- <path android:pathData="M12,10.5 L15.5,14 L12,17.5" android:strokeColor="#FFFFFF" android:strokeWidth="1.2" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <!-- 瓶口与饱满大瓶（泰拉瑞亚三阶：大号鼓腹宝瓶 + 2 道金环） -->
+    <path android:pathData="M8.2,1.8 H15.8 V4.4 H8.2 Z" android:fillColor="#CBD5E1" android:strokeColor="#1E293B" android:strokeWidth="1.2" android:strokeLineJoin="round"/>
+    <path android:pathData="M9.4,4.4 H14.6 V7.4 C18.2,8.4 20.2,11.2 20.2,14.8 C20.2,19.2 17,22.2 12,22.2 C7,22.2 3.8,19.2 3.8,14.8 C3.8,11.2 5.8,8.4 9.4,7.4 Z" android:fillColor="#E2E8F0" android:strokeColor="#1E293B" android:strokeWidth="1.4" android:strokeLineJoin="round"/>
+    <!-- 满瓶药液 -->
+    <path android:pathData="M9.4,8.6 H14.6 C17.6,9.5 19,11.8 19,14.8 C19,18.5 16.2,21 12,21 C7.8,21 5,18.5 5,14.8 C5,11.8 6.4,9.5 9.4,8.6 Z" android:fillColor="#2563EB"/>
+    <path android:pathData="M9.6,9.2 H14.4 C16.6,9.9 17.6,11.5 17.6,13.5 H6.4 C6.4,11.5 7.4,9.9 9.6,9.2 Z" android:fillColor="#3B82F6"/>
+    <!-- 2 道华丽金环 -->
+    <path android:pathData="M4.2,12.5 Q12,13.8 19.8,12.5 L19.9,14.3 Q12,15.6 4.1,14.3 Z" android:fillColor="#FACC15" android:strokeColor="#854D0E" android:strokeWidth="0.9" android:strokeLineJoin="round"/>
+    <path android:pathData="M4.3,16.4 Q12,17.7 19.7,16.4 L19.4,18.2 Q12,19.5 4.6,18.2 Z" android:fillColor="#FACC15" android:strokeColor="#854D0E" android:strokeWidth="0.9" android:strokeLineJoin="round"/>
+    <!-- 高光 -->
+    <path android:pathData="M7.8,10.3 C7.1,10.9 6.8,11.5 6.7,12" android:strokeColor="#DBEAFE" android:strokeWidth="1.2" android:strokeLineCap="round"/>
 </vector>

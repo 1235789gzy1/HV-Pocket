@@ -72,6 +72,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
+import com.hentaiverse.app.core.ui.layout.adaptiveItems
+import com.hentaiverse.app.core.ui.rotation.rotateWithDevice
 import com.hentaiverse.app.feature.battle.data.BattleDamagePopup
 import com.hentaiverse.app.feature.battle.data.BattleEffect
 import com.hentaiverse.app.feature.battle.data.BattleEnemy
@@ -121,6 +124,7 @@ fun BattleEnemyListHost(
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
+    val isLandscape = LocalIsLandscape.current
     val enemyBounds = remember { mutableMapOf<Int, Rect>() }
     var listCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var holdActive by remember { mutableStateOf(false) }
@@ -273,7 +277,13 @@ fun BattleEnemyListHost(
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(page.enemies, key = { it.targetIndex }) { enemy ->
+                    val isLandscapeEnemies = isLandscape
+                    adaptiveItems(
+                        items = page.enemies,
+                        isLandscape = isLandscapeEnemies,
+                        horizontalSpacing = 8.dp,
+                        key = { it.targetIndex },
+                    ) { enemy ->
                         DisposableEffect(enemy.targetIndex) {
                             onDispose { enemyBounds.remove(enemy.targetIndex) }
                         }
@@ -646,6 +656,21 @@ private fun EnemyEffectTags(
     onEffectClick: (BattleEffect) -> Unit,
 ) {
     val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
+    val hasExpiring = effects.any { it.durationTurns != null && it.durationTurns in 0..3 }
+    val blinkAlphaState = if (hasExpiring) {
+        val transition = rememberInfiniteTransition(label = "enemy_effect_blink")
+        transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.28f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 420, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "enemy_effect_blink_alpha",
+        )
+    } else {
+        null
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -658,23 +683,9 @@ private fun EnemyEffectTags(
                 BattleLogTranslator.displayEffectName(effect.name, language)
             }
             val expiring = effect.durationTurns != null && effect.durationTurns in 0..3
-            val blinkAlpha = if (expiring) {
-                val transition = rememberInfiniteTransition(label = "enemy_effect_blink")
-                transition.animateFloat(
-                    initialValue = 1f,
-                    targetValue = 0.28f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(durationMillis = 420, easing = LinearEasing),
-                        repeatMode = RepeatMode.Reverse,
-                    ),
-                    label = "enemy_effect_blink_alpha",
-                ).value
-            } else {
-                1f
-            }
             Box(
                 modifier = Modifier
-                    .graphicsLayer { alpha = blinkAlpha }
+                    .graphicsLayer { alpha = if (expiring) blinkAlphaState?.value ?: 1f else 1f }
                     .clickable { onEffectClick(effect) },
             ) {
                 when (display) {

@@ -82,10 +82,16 @@ object HvDictionary {
         if (!isZh(language) || raw.isBlank()) return raw
         var out = raw
             .replace("Snowflake has blessed you with an item:", "雪花女神赐予了你一件物品：", ignoreCase = true)
+            .replace("Snowflake has blessed you with an item!", "雪花女神赐予了你一件物品！", ignoreCase = true)
             .replace("Snowflake has blessed you with an item", "雪花女神赐予了你一件物品", ignoreCase = true)
             .replace("Snowflake has blessed you with", "雪花女神赐予了你", ignoreCase = true)
-            .replace("Salvaged it for", "自动分解获得", ignoreCase = true)
-            .replace("Sold the remains for", "自动出售残骸获得", ignoreCase = true)
+            .replace("Your equipment inventory is full!", "装备栏已满！", ignoreCase = true)
+            .replace("Your equipment inventory is full.", "装备栏已满。", ignoreCase = true)
+            .replace("Your equipment inventory is full", "装备栏已满", ignoreCase = true)
+            .replace("Salvaged it for", "已自动分解获得", ignoreCase = true)
+            .replace("Sold the remains for", "已自动出售残骸获得", ignoreCase = true)
+            .replace("Sold it for", "已自动出售，获得", ignoreCase = true)
+            .replace(Regex("""(\d[\d,]*)\s+credits""", RegexOption.IGNORE_CASE), "$1 C")
             .replace("Hit Space Bar to offer another item like this.", "", ignoreCase = true)
             .replace("You gain a permanent", "你获得了永久", ignoreCase = true)
             .replace("bonus to", "加成：", ignoreCase = true)
@@ -102,7 +108,10 @@ object HvDictionary {
             val zh = item(itemName, language)
             if (zh != itemName) "$prefix$zh" else m.value
         }
-        return out.trim()
+        return out.lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n")
     }
 
     /** Restore canonical spaced English item name from space-stripped bitmap text (e.g. `"HealthDraught"` -> `"Health Draught"`). */

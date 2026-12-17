@@ -12,7 +12,9 @@
     <string name="onboarding_welcome_title">欢迎使用 HentaiverseApp</string>
     <string name="onboarding_welcome_subtitle">深度定制的 HentaiVerse 客户端，开始前请先配置语言与网络代理。</string>
     <string name="onboarding_step_language">1. 选择语言</string>
-    <string name="onboarding_step_proxy">2. 代理服务器（可选）</string>
+    <string name="onboarding_step_endpoint">2. HV 通讯地址（可选）</string>
+    <string name="onboarding_endpoint_hint">默认官方主站，部分地区使用 alt.hentaiverse.org 或自定义反代地址会更快</string>
+    <string name="onboarding_step_proxy">3. 代理服务器（可选）</string>
     <string name="onboarding_proxy_hint">登录 E-Hentai 与过 Cloudflare 验证通常需要代理，且会同时应用于登录 WebView</string>
     <string name="onboarding_show_auth">添加用户名 / 密码认证（可选）</string>
     <string name="onboarding_hide_auth">收起认证信息</string>
@@ -323,6 +325,7 @@
     <string name="common_ok">确认</string>
     <string name="common_cancel">取消</string>
     <string name="common_save">保存</string>
+    <string name="common_saved">已保存</string>
     <string name="common_loading">加载中…</string>
     <string name="common_error">发生错误</string>
     <string name="common_retry">重试</string>
@@ -444,6 +447,11 @@
     <string name="about_github_open">打开项目</string>
     <string name="about_github_copy">复制链接</string>
     <string name="about_github_copied">已复制 GitHub 项目地址</string>
+    <string name="about_website_title">官方网站</string>
+    <string name="about_website_open">访问官网</string>
+    <string name="about_telegram_title">Telegram 频道</string>
+    <string name="about_telegram_open">加入频道</string>
+    <string name="about_link_copied">已复制链接</string>
     <string name="about_check_update_title">检查更新</string>
     <string name="about_check_update_hint">当前版本：v%1$s（从 GitHub Releases 检查含 Beta 的最新版本）</string>
     <string name="about_check_update_button">检查更新</string>

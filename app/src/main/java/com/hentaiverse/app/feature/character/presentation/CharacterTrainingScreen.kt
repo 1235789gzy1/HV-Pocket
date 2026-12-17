@@ -23,6 +23,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
+import com.hentaiverse.app.core.ui.layout.adaptiveItems
 import com.hentaiverse.app.core.hv.i18n.TrainingDictZh
 import com.hentaiverse.app.core.ui.components.HvSubTabRow
 import com.hentaiverse.app.feature.character.data.ActiveTrainingInfo
@@ -37,6 +39,7 @@ fun CharacterTrainingScreen(navController: NavController) {
     val viewModel: CharacterTrainingViewModel = hiltViewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val language = ConfigurationCompat.getLocales(LocalConfiguration.current)[0]?.language ?: "en"
+    val isLandscape = LocalIsLandscape.current
     val isZh = language.startsWith("zh", ignoreCase = true)
 
     var pendingTrain by remember { mutableStateOf<TrainingEntry?>(null) }
@@ -261,7 +264,7 @@ fun CharacterTrainingScreen(navController: NavController) {
                 }
 
                 // Training List (translated)
-                items(state.page.items, key = { it.name }) { item ->
+                adaptiveItems(state.page.items, isLandscape = isLandscape, key = { it.name }) { item ->
                     val displayName = TrainingDictZh.displayName(item.name, language)
                     val displayEffect = TrainingDictZh.displayEffect(item.effect, language)
                     val displayDuration = TrainingDictZh.displayDuration(item.duration, language)

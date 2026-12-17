@@ -98,6 +98,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.ui.layout.AdaptiveTwoColumnContainer
+import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
+import com.hentaiverse.app.core.ui.layout.adaptiveItems
+import com.hentaiverse.app.core.ui.rotation.rotateDialogWithDevice
+import com.hentaiverse.app.core.ui.rotation.rotateWithDevice
 import com.hentaiverse.app.core.data.preferences.LocalUiLayoutConfig
 import com.hentaiverse.app.core.data.preferences.UiLayoutConfig
 import com.hentaiverse.app.core.hv.HvDictionary
@@ -160,6 +165,7 @@ fun CharacterStatsScreen(
     }
 
     val uiLayout = LocalUiLayoutConfig.current
+    val isLandscape = LocalIsLandscape.current
     val visibleHomeModules = remember(uiLayout.homeModuleOrder, uiLayout.hiddenHomeModules) {
         uiLayout.normalizedHomeModules().filterNot { it in uiLayout.hiddenHomeModules }
     }
@@ -183,6 +189,7 @@ fun CharacterStatsScreen(
     encounterFeedback?.let { messageRes ->
         AlertDialog(
             onDismissRequest = { viewModel.dismissFeedback() },
+            modifier = Modifier.rotateDialogWithDevice(),
             title = { Text(stringResource(R.string.encounter_dialog_title)) },
             text = { Text(stringResource(messageRes)) },
             confirmButton = {
@@ -322,7 +329,10 @@ fun CharacterStatsScreen(
                         if (uiState.isLoadingCharacter) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         } else {
-                            Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.common_refresh))
+                            Icon(
+                                Icons.Default.Refresh,
+                                contentDescription = stringResource(R.string.common_refresh),
+                            )
                         }
                     }
                 },
@@ -398,7 +408,119 @@ fun CharacterStatsScreen(
                     }
                 }
 
-                // ══ 可自定义排序与开关的首页模块（顶部状态栏固定不动） ══════════
+                // ══ 可自定义排序与开关的首页模块（顶部状态栏固定不动；横屏自动双列瀑布布局） ══════════
+                val cardModuleKeys = visibleHomeModules.filter { key ->
+                    key != UiLayoutConfig.HOME_COMBAT_STATS && when (key) {
+                        UiLayoutConfig.HOME_PERSONA -> page.personas.isNotEmpty()
+                        UiLayoutConfig.HOME_ATTRIBUTES -> page.attributes.isNotEmpty()
+                        UiLayoutConfig.HOME_PROFICIENCIES -> page.equipmentProficiencies.isNotEmpty() || page.magicProficiencies.isNotEmpty()
+                        else -> true
+                    }
+                }
+                if (isLandscape && cardModuleKeys.isNotEmpty()) {
+                    item(key = "home_landscape_modules") {
+                        AdaptiveTwoColumnContainer(
+                            items = cardModuleKeys,
+                            isLandscape = true,
+                            horizontalSpacing = 10.dp,
+                            verticalSpacing = 10.dp,
+                        ) { moduleKey ->
+                            when (moduleKey) {
+                                UiLayoutConfig.HOME_NEWS_ENCOUNTER -> NewsAndEncounterSection(
+                                    navController = navController,
+                                    viewModel = viewModel,
+                                    dawnHomeSessionId = dawnHomeSessionId,
+                                )
+                                UiLayoutConfig.HOME_CURRENCIES -> CurrencyBalancesCard(
+                                    currencies = uiState.currencies,
+                                    isLoading = uiState.isLoadingCurrencies,
+                                    onRefresh = onRefreshCurrencies,
+                                    onOpenExchange = {
+                                        navController.navigate(Screen.BazaarCurrencyExchange.route) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                )
+                                UiLayoutConfig.HOME_LOTTERIES -> HomeLotterySection(
+                                    viewModel = viewModel,
+                                    onOpenWeaponLottery = {
+                                        navController.navigate(Screen.BazaarWeaponLottery.route) {
+                                            popUpTo(Screen.CharacterStats.route) {
+                                                inclusive = false
+                                                saveState = false
+                                            }
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onOpenArmorLottery = {
+                                        navController.navigate(Screen.BazaarArmorLottery.route) {
+                                            popUpTo(Screen.CharacterStats.route) {
+                                                inclusive = false
+                                                saveState = false
+                                            }
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                )
+                                UiLayoutConfig.HOME_PERSONA -> PersonaCard(
+                                    personas = page.personas,
+                                    slotsText = page.personaSlotsText,
+                                    canCreateClone = page.canCreatePersonaClone,
+                                    canCreateBlank = page.canCreatePersonaBlank,
+                                    isSubmitting = uiState.isSubmittingAction || isPlaceholder,
+                                    onSelectPersona = onSelectPersona,
+                                    onRenamePersona = { newName -> viewModel.renamePersona(newName) },
+                                    onCreatePersona = { mode -> viewModel.createPersona(mode) },
+                                )
+                                UiLayoutConfig.HOME_ATTRIBUTES -> PrimaryAttributesCard(
+                                    attrs = page.attributes,
+                                    pendingDeltas = pendingDeltas,
+                                    usableExp = page.usableExp,
+                                    usableExpText = page.usableExpText,
+                                    isekaiBonusText = page.isekaiBonusText,
+                                    hasPendingChanges = hasPendingChanges,
+                                    isSubmitting = uiState.isSubmittingAction,
+                                    isPlaceholder = isPlaceholder,
+                                    onDecrement = onDecrementAttr,
+                                    onIncrement = onIncrementAttr,
+                                    onSetTarget = onSetAttrTarget,
+                                    onApply = onApplyAttrs,
+                                    onReset = onResetAttrs,
+                                )
+                                UiLayoutConfig.HOME_PROFICIENCIES -> ProficiencyCard(
+                                    equipProficiencies = page.equipmentProficiencies,
+                                    magicProficiencies = page.magicProficiencies,
+                                )
+                            }
+                        }
+                    }
+                    if (UiLayoutConfig.HOME_COMBAT_STATS in visibleHomeModules && page.combatStatGroups.isNotEmpty()) {
+                        item(key = "combat_stats_header", contentType = "section_header") {
+                            Text(
+                                text = stringResource(R.string.character_combat_stats),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                            )
+                        }
+                        val indexedGroups = page.combatStatGroups.mapIndexed { idx, g -> idx to g }
+                        adaptiveItems(
+                            items = indexedGroups,
+                            isLandscape = true,
+                            key = { (index, group) -> "combat_group_${index}_${group.title}" },
+                        ) { (index, group) ->
+                            val groupKey = if (page.combatStatGroups.count { it.title == group.title } > 1) {
+                                "combat_group_${index}_${group.title}"
+                            } else group.title
+                            CombatStatGroupCard(
+                                group = group,
+                                isExpanded = groupKey in expandedGroups,
+                                onToggle = { onToggleGroup(groupKey) },
+                            )
+                        }
+                    }
+                } else {
                 visibleHomeModules.forEach { moduleKey ->
                     when (moduleKey) {
                         UiLayoutConfig.HOME_NEWS_ENCOUNTER -> {
@@ -530,6 +652,7 @@ fun CharacterStatsScreen(
                             }
                         }
                     }
+                }
                 }
 
                 item(key = "bottom_spacer") {
@@ -745,6 +868,7 @@ private fun PersonaCard(
         val isValid = trimmed.isNotEmpty() && !hasNonAscii && trimmed.length <= 24
         AlertDialog(
             onDismissRequest = { showRenameDialog = false },
+            modifier = Modifier.rotateDialogWithDevice(),
             title = { Text("重命名当前人格") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -790,6 +914,7 @@ private fun PersonaCard(
         val isClone = mode == "clone"
         AlertDialog(
             onDismissRequest = { pendingCreateMode = null },
+            modifier = Modifier.rotateDialogWithDevice(),
             title = { Text(if (isClone) "克隆当前人格" else "新建空白人格") },
             text = {
                 Text(
@@ -1311,6 +1436,7 @@ private fun AttributeEditDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.rotateDialogWithDevice(),
         title = { Text(stringResource(R.string.character_edit_attr_title, nameLabel)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1990,6 +2116,7 @@ private fun StaminaRecoveryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.rotateDialogWithDevice(),
         title = { Text(stringResource(R.string.home_stamina_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2157,6 +2284,7 @@ private fun QuickDifficultyDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.rotateDialogWithDevice(),
         title = { Text(stringResource(R.string.home_difficulty_title)) },
         text = {
             Column(
@@ -2267,6 +2395,7 @@ private fun LevelProgressDialog(
     val nf = remember { NumberFormat.getNumberInstance(Locale.US) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.rotateDialogWithDevice(),
         title = { Text("${stringResource(R.string.home_level_title)} · $levelOnlyText") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2344,6 +2473,7 @@ private fun WorldSwitchDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.rotateDialogWithDevice(),
         title = {
             Text(
                 stringResource(

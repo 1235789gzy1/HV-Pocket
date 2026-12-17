@@ -1,6 +1,11 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
- <path android:pathData="M9.5,2 H14.5 V5 H9.5 Z" android:fillColor="#D97706" android:strokeColor="#1F2937" android:strokeWidth="1.2" android:strokeLineCap="round" android:strokeLineJoin="round"/>
- <path android:pathData="M9,5 H15 V8.5 L19,13.5 C20.5,15.5 19.5,22 12,22 C4.5,22 3.5,15.5 5,13.5 L9,8.5 Z" android:fillColor="#E5E7EB" android:strokeColor="#1F2937" android:strokeWidth="1.5" android:strokeLineCap="round" android:strokeLineJoin="round"/>
- <path android:pathData="M6.2,14.2 H17.8 C18.8,16 18,20.8 12,20.8 C6,20.8 5.2,16 6.2,14.2 Z" android:fillColor="#EAB308"/>
- <path android:pathData="M7.5,15.5 C7.5,17.5 8.5,18.8 10,19.2" android:strokeColor="#FFFFFF" android:strokeWidth="1.2" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <!-- 瓶口与圆腹瓶（泰拉瑞亚二阶：圆润烧瓶 + 1 道装饰环） -->
+    <path android:pathData="M8.5,2.2 H15.5 V4.6 H8.5 Z" android:fillColor="#94A3B8" android:strokeColor="#1E293B" android:strokeWidth="1.2" android:strokeLineJoin="round"/>
+    <path android:pathData="M9.6,4.6 H14.4 V8.8 C17.4,9.8 19.2,12.4 19.2,15.3 C19.2,18.9 16.2,21.5 12,21.5 C7.8,21.5 4.8,18.9 4.8,15.3 C4.8,12.4 6.6,9.8 9.6,8.8 Z" android:fillColor="#E2E8F0" android:strokeColor="#1E293B" android:strokeWidth="1.4" android:strokeLineJoin="round"/>
+    <!-- 药液 -->
+    <path android:pathData="M9.6,10.2 H14.4 C16.8,11 18,13 18,15.3 C18,18.2 15.5,20.3 12,20.3 C8.5,20.3 6,18.2 6,15.3 C6,13 7.2,11 9.6,10.2 Z" android:fillColor="#EAB308"/>
+    <!-- 1 道腰部白金金环（与琥珀药液高对比） -->
+    <path android:pathData="M5.2,14.8 Q12,16.4 18.8,14.8 L18.7,16.6 Q12,18.2 5.3,16.6 Z" android:fillColor="#FEF08A" android:strokeColor="#78350F" android:strokeWidth="1.0" android:strokeLineJoin="round"/>
+    <!-- 高光 -->
+    <path android:pathData="M8.2,12.3 C7.6,13.1 7.4,13.8 7.4,14.2" android:strokeColor="#FEFCE8" android:strokeWidth="1.2" android:strokeLineCap="round"/>
 </vector>

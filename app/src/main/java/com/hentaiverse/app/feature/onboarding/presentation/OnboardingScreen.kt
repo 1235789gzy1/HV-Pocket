@@ -37,6 +37,7 @@ fun OnboardingScreen(
 ) {
     val prefs by viewModel.prefs.collectAsStateWithLifecycle()
 
+    var hvBaseUrl    by remember(prefs.hvBaseUrl)    { mutableStateOf(prefs.hvBaseUrl) }
     var proxyEnabled by remember(prefs.proxyEnabled) { mutableStateOf(prefs.proxyEnabled) }
     var proxyType    by remember(prefs.proxyType)    { mutableStateOf(prefs.proxyType) }
     var proxyHost    by remember(prefs.proxyHost)    { mutableStateOf(prefs.proxyHost.ifBlank { "127.0.0.1" }) }
@@ -47,7 +48,9 @@ fun OnboardingScreen(
     var showPass     by remember { mutableStateOf(false) }
 
     val port = proxyPortStr.toIntOrNull() ?: 7890
-    val isProxyValid = !proxyEnabled || (proxyHost.isNotBlank() && port in 1..65535)
+    val normalizedEndpoint = com.hentaiverse.app.core.data.preferences.AppPreferences.normalizeHvBaseUrl(hvBaseUrl)
+    val isEndpointValid = Regex("""^https?://[A-Za-z0-9.\-]+(:\d+)?(/[^\s]*)?$""").matches(normalizedEndpoint)
+    val isProxyValid = isEndpointValid && (!proxyEnabled || (proxyHost.isNotBlank() && port in 1..65535))
 
     Scaffold { innerPadding ->
         Column(
@@ -142,7 +145,55 @@ fun OnboardingScreen(
                 }
             }
 
-            // ── Step 2: Proxy Server Setup ────────────────────────────────────
+            // ── Step 2: HV Endpoint URL Setup ─────────────────────────────────
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Outlined.Language, null, tint = MaterialTheme.colorScheme.primary)
+                        Column {
+                            Text(
+                                text = stringResource(R.string.onboarding_step_endpoint),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = stringResource(R.string.onboarding_endpoint_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            "hentaiverse.org" to "https://hentaiverse.org",
+                            "alt.hentaiverse.org" to "https://alt.hentaiverse.org",
+                        ).forEach { (label, url) ->
+                            FilterChip(
+                                selected = normalizedEndpoint.equals(url, ignoreCase = true),
+                                onClick = { hvBaseUrl = url },
+                                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = hvBaseUrl,
+                        onValueChange = { hvBaseUrl = it },
+                        placeholder = { Text("https://hentaiverse.org") },
+                        isError = hvBaseUrl.isNotBlank() && !isEndpointValid,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
+            // ── Step 3: Proxy Server Setup ────────────────────────────────────
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -277,6 +328,7 @@ fun OnboardingScreen(
             Button(
                 onClick = {
                     viewModel.completeOnboarding(
+                        hvBaseUrl = hvBaseUrl,
                         proxyEnabled = proxyEnabled,
                         proxyType = proxyType,
                         proxyHost = proxyHost,
@@ -303,6 +355,7 @@ fun OnboardingScreen(
             TextButton(
                 onClick = {
                     viewModel.completeOnboarding(
+                        hvBaseUrl = hvBaseUrl,
                         proxyEnabled = false,
                         proxyType = proxyType,
                         proxyHost = "",

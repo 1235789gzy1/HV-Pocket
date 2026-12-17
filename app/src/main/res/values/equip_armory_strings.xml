@@ -88,6 +88,12 @@
     <string name="eqa_filter_sort_quality_asc">Quality ↑</string>
     <string name="eqa_filter_sort_prefix">Prefix A-Z</string>
     <string name="eqa_filter_sort_suffix">Suffix A-Z</string>
+    <string name="eqa_filter_sort_default_label">Sort (by material)</string>
+    <string name="eqa_filter_sort_default_option">Default (by material)</string>
+    <string name="eqa_filter_sort_name">Name A-Z</string>
+    <string name="eqa_filter_sort_name_option">Name A-Z (same name: quality high → low)</string>
+    <string name="eqa_filter_sort_rating">Rating ↓</string>
+    <string name="eqa_filter_sort_rating_option">Rating high → low (Base Roll average)</string>
     <string name="eqa_filter_quality">Quality</string>
     <string name="eqa_filter_prefix">Prefix</string>
     <string name="eqa_filter_suffix">Suffix</string>

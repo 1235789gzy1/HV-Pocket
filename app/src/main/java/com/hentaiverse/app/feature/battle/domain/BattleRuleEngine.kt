@@ -8,6 +8,7 @@ import com.hentaiverse.app.feature.battle.data.CarriedBattleItem
 import com.hentaiverse.app.feature.battle.data.EquippedBattleItemsCache
 import com.hentaiverse.app.feature.battle.data.QuickSkill
 import com.hentaiverse.app.feature.battle.data.Spell
+import com.hentaiverse.app.feature.character.data.EquippedWeaponSnapshot
 import com.hentaiverse.app.feature.character.data.WeaponCategory
 
 /**
@@ -36,6 +37,47 @@ object BattleRuleEngine {
         "demonic" to "dark", "恶魔" to "dark", "暗" to "dark",
     )
 
+    /** 具体武器/盾牌种类别名表（中文/英文 → 英文词边界正则），用于精确区分如「斧」与「战斧」、「小圆盾」与「力场盾」。 */
+    private val WEAPON_SUBTYPE_PATTERNS: Map<String, List<String>> = mapOf(
+        "axe" to listOf("axe", "斧", "单手斧"),
+        "club" to listOf("club", "棍", "棍棒"),
+        "rapier" to listOf("rapier", "西洋剑"),
+        "shortsword" to listOf("shortsword", "短剑"),
+        "wakizashi" to listOf("wakizashi", "胁差", "肋差"),
+        "dagger" to listOf("dagger", "dirk", "匕首"),
+        "longsword" to listOf("longsword", "长剑"),
+        "katana" to listOf("katana", "太刀"),
+        "estoc" to listOf("estoc", "刺剑", "破甲剑"),
+        "mace" to listOf("mace", "战锤", "重锤"),
+        "scythe" to listOf("scythe", "镰刀", "巨镰"),
+        "battleaxe" to listOf("battleaxe", "战斧"),
+        "halberd" to listOf("halberd", "长戟"),
+        "buckler" to listOf("buckler", "小圆盾", "圆盾"),
+        "kite shield" to listOf("kite shield", "kite", "鸢盾"),
+        "force shield" to listOf("force shield", "力场盾"),
+    )
+
+    private fun matchesWeaponCategoryOrType(snapshot: EquippedWeaponSnapshot, query: String): Boolean {
+        val q = query.trim()
+        if (q.isEmpty()) return false
+        // 1. 先匹配大类别（法杖 / 单手武器 / 双手武器 / 盾牌 / 空手/无）
+        WeaponCategory.fromQuery(q)?.let { expected ->
+            return snapshot.category == expected
+        }
+        if (snapshot.rawName.isBlank()) return false
+        // 2. 精确匹配具体武器/盾牌种类（使用英文词边界，避免 "axe" 误命中 "battleaxe"）
+        val lowerQ = q.lowercase()
+        val canonicalEn = WEAPON_SUBTYPE_PATTERNS.entries.firstOrNull { (key, aliases) ->
+            lowerQ == key || lowerQ in aliases
+        }?.key
+        if (canonicalEn != null) {
+            return Regex("""\b${Regex.escape(canonicalEn)}\b""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(snapshot.rawName)
+        }
+        // 3. 自定义字符回退子串匹配
+        return snapshot.rawName.contains(q, ignoreCase = true)
+    }
+
     /** 常见施法名与状态名的同义词归并（如 Imperil <-> Imperiled / 陷危）。 */
     private val EFFECT_ALIASES: Map<String, Set<String>> = mapOf(
         "imperil" to setOf("imperil", "imperiled", "陷危"),
@@ -46,10 +88,14 @@ object BattleRuleEngine {
         "blind" to setOf("blind", "blinded", "致盲"),
         "snare" to setOf("magically snared", "snared", "法术束缚"),
         "spark" to setOf("spark of life", "生命火花"),
-        "regen" to setOf("regen", "regeneration", "再生"),
+        "regen" to setOf("regen", "再生", "细胞活化"),
+        "regeneration" to setOf("regeneration", "生命恢复", "生命饮剂"),
+        "replenishment" to setOf("replenishment", "魔力恢复", "魔力饮剂", "法力饮剂"),
+        "refreshment" to setOf("refreshment", "灵力恢复", "灵力饮剂"),
         "haste" to setOf("haste", "hastened", "加速"),
         "shadow veil" to setOf("shadow veil", "影纱"),
         "heartseeker" to setOf("heartseeker", "觅心"),
+        "arcane focus" to setOf("arcane focus", "奥术集中"),
         "channeling" to setOf("channeling", "引导"),
         "protection" to setOf("protection", "保护"),
         "spirit shield" to setOf("spirit shield", "灵力护盾"),
@@ -105,10 +151,8 @@ object BattleRuleEngine {
 
     internal fun evaluateCondition(condition: RuleCondition, context: BattleRuleContext): Boolean {
         val raw = when (condition) {
-            is RuleCondition.WeaponCategoryIs -> {
-                val expected = WeaponCategory.fromQuery(condition.category)
-                expected != null && context.equippedWeapon.category == expected
-            }
+            is RuleCondition.WeaponCategoryIs ->
+                matchesWeaponCategoryOrType(context.equippedWeapon, condition.category)
             is RuleCondition.WeaponPrefixIs -> {
                 val q = condition.prefix.trim()
                 q.isNotEmpty() && (
@@ -125,10 +169,8 @@ object BattleRuleEngine {
                         context.equippedWeapon.rawName.contains(q, ignoreCase = true)
                     )
             }
-            is RuleCondition.OffHandCategoryIs -> {
-                val expected = WeaponCategory.fromQuery(condition.category)
-                expected != null && context.equippedOffHand.category == expected
-            }
+            is RuleCondition.OffHandCategoryIs ->
+                matchesWeaponCategoryOrType(context.equippedOffHand, condition.category)
             is RuleCondition.OffHandPrefixIs -> {
                 val q = condition.prefix.trim()
                 q.isNotEmpty() && (
@@ -169,22 +211,37 @@ object BattleRuleEngine {
                 condition.op.evaluate(actual, condition.percent)
             }
             is RuleCondition.PlayerSparkTriggered -> context.sparkTriggered
-            is RuleCondition.EnemyCountCompare -> condition.op.evaluate(context.allEnemies.size, condition.count)
-            is RuleCondition.SkillReady -> resolveSkillReady(condition.skillQuery, context) != null
+            is RuleCondition.EnemyCountCompare -> condition.op.evaluate(
+                context.allEnemies.count { it.hpPercent > 0 },
+                condition.count,
+            )
+            is RuleCondition.SkillReady ->
+                resolveSkillReady(condition.skillQuery, context) != null ||
+                    resolveSpellBook(condition.skillQuery, context) != null
             is RuleCondition.AllEnemiesHaveEffect -> {
                 val alive = context.allEnemies.filter { it.hpPercent > 0 }
                 alive.isNotEmpty() && alive.all { hasMatchingEffect(it.effects, condition.effectName) }
             }
             is RuleCondition.PlayerEffectDurationCompare -> {
+                // 三种情况要区分开：
+                // 1) 身上完全没有该 buff → 视为剩余 0 回合（「剩余 ≤ N」成立，否则永远补不上第一个 buff）
+                // 2) 有该 buff 但没有回合数（autocast / 永久）→ 无法比较，恒为假
+                // 3) 正常回合数 → 按比较符判断
                 val eff = findMatchingEffect(context.playerEffects, condition.effectName)
-                val dur = eff?.durationTurns
-                dur != null && condition.op.evaluate(dur, condition.turns)
+                when {
+                    eff == null -> condition.op.evaluate(0, condition.turns)
+                    eff.durationTurns == null -> false
+                    else -> condition.op.evaluate(eff.durationTurns, condition.turns)
+                }
             }
             is RuleCondition.TargetEffectDurationCompare -> {
                 val enemy = context.selectedEnemy ?: return false
                 val eff = findMatchingEffect(enemy.effects, condition.effectName)
-                val dur = eff?.durationTurns
-                dur != null && condition.op.evaluate(dur, condition.turns)
+                when {
+                    eff == null -> condition.op.evaluate(0, condition.turns)
+                    eff.durationTurns == null -> false
+                    else -> condition.op.evaluate(eff.durationTurns, condition.turns)
+                }
             }
         }
         return if (condition.negated) !raw else raw
@@ -322,12 +379,11 @@ object BattleRuleEngine {
 
     private fun resolveSkillReady(skillQuery: String, context: BattleRuleContext): QuickSkill? {
         val candidateNames = expandSkillQuery(skillQuery, context)
-        return context.quickSkills.firstOrNull { q ->
-            q.skillId > 0 &&
-                q.isAvailable &&
-                (q.cooldownTurns == null || q.cooldownTurns <= 0) &&
-                candidateNames.any { cand -> matchesSkillName(q.name, cand) }
+        val ready = context.quickSkills.filter { q ->
+            q.skillId > 0 && q.isAvailable && (q.cooldownTurns == null || q.cooldownTurns <= 0)
         }
+        return ready.firstOrNull { q -> candidateNames.any { cand -> matchesSkillNameExact(q.name, cand) } }
+            ?: ready.firstOrNull { q -> candidateNames.any { cand -> matchesSkillName(q.name, cand) } }
     }
 
     private fun resolveSpellBook(skillQuery: String, context: BattleRuleContext): Spell? {
@@ -336,12 +392,11 @@ object BattleRuleEngine {
             .filter { it.skillId > 0 && (!it.isAvailable || (it.cooldownTurns != null && it.cooldownTurns > 0)) }
             .map { it.skillId }
             .toSet()
-        return context.spells.firstOrNull { spell ->
-            spell.skillId > 0 &&
-                spell.isAvailable &&
-                spell.skillId !in unavailableQuickIds &&
-                candidateNames.any { cand -> matchesSkillName(spell.name, cand) }
+        val ready = context.spells.filter { spell ->
+            spell.skillId > 0 && spell.isAvailable && spell.skillId !in unavailableQuickIds
         }
+        return ready.firstOrNull { s -> candidateNames.any { cand -> matchesSkillNameExact(s.name, cand) } }
+            ?: ready.firstOrNull { s -> candidateNames.any { cand -> matchesSkillName(s.name, cand) } }
     }
 
     /**
@@ -389,24 +444,41 @@ object BattleRuleEngine {
         val q = query.trim().lowercase()
         if (q.isEmpty()) return null
         val aliasGroup = EFFECT_ALIASES.values.firstOrNull { q in it }
+        // 1. 优先精确匹配 / 同义词组匹配（避免 "Regen" 误命中 "Regeneration"）
+        effects.firstOrNull { eff ->
+            val en = eff.name.trim().lowercase()
+            val zh = BattleLogTranslator.displayEffectName(eff.name, "zh").trim().lowercase()
+            en == q || zh == q || (aliasGroup != null && (en in aliasGroup || zh in aliasGroup))
+        }?.let { return it }
+        // 2. 仅对未收录的自定义查询回退子串匹配
+        if (aliasGroup != null) return null
         return effects.firstOrNull { eff ->
             val en = eff.name.trim().lowercase()
             val zh = BattleLogTranslator.displayEffectName(eff.name, "zh").trim().lowercase()
-            if (en == q || zh == q || en.contains(q) || zh.contains(q)) return@firstOrNull true
-            if (aliasGroup != null && (en in aliasGroup || zh in aliasGroup)) return@firstOrNull true
-            false
+            en.contains(q) || zh.contains(q)
         }
     }
 
     private fun hasMatchingEffect(effects: List<BattleEffect>, query: String): Boolean =
         findMatchingEffect(effects, query) != null
 
+    private fun matchesSkillNameExact(actualEn: String, query: String): Boolean {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return false
+        val en = actualEn.trim().lowercase()
+        val zh = BattleLogTranslator.displayEffectName(actualEn, "zh").trim().lowercase()
+        return en == q || zh == q
+    }
+
     private fun matchesSkillName(actualEn: String, query: String): Boolean {
         val q = query.trim().lowercase()
         if (q.isEmpty()) return false
         val en = actualEn.trim().lowercase()
         val zh = BattleLogTranslator.displayEffectName(actualEn, "zh").trim().lowercase()
-        return en == q || zh == q || en.contains(q) || zh.contains(q)
+        if (en == q || zh == q) return true
+        // 避免 "Cure" 误命中 "Full-Cure"
+        if (q == "cure" || q == "治愈术") return false
+        return en.contains(q) || zh.contains(q)
     }
 
     private fun matchesItemName(actualEn: String, query: String): Boolean {
@@ -488,7 +560,7 @@ object BattleRuleEngine {
         ),
         BattleRule(
             id = "preset_elemental_mage_rotation",
-            name = "四系元素法师：先陷危再按前缀 T3→T2→T1",
+            name = "法师默认触发器",
             enabled = true,
             logic = ConditionLogic.ALL,
             conditions = listOf(
@@ -496,24 +568,50 @@ object BattleRuleEngine {
             ),
             childRules = listOf(
                 BattleRule(
+                    id = "preset_mage_channeling_buffs",
+                    name = "引导期补增益",
+                    enabled = true,
+                    logic = ConditionLogic.ALL,
+                    conditions = listOf(
+                        RuleCondition.PlayerHasEffect("引导"),
+                    ),
+                    childRules = listOf(
+                        BattleRule(
+                            id = "preset_mage_regen",
+                            name = "补再生",
+                            enabled = true,
+                            logic = ConditionLogic.ALL,
+                            conditions = listOf(
+                                RuleCondition.PlayerEffectDurationCompare("细胞活化", CompareOp.LTE, 80),
+                            ),
+                            action = RuleAction.CastSkill("Regen"),
+                        ),
+                        BattleRule(
+                            id = "preset_mage_arcane_focus",
+                            name = "补奥术集中",
+                            enabled = true,
+                            logic = ConditionLogic.ALL,
+                            conditions = listOf(
+                                RuleCondition.PlayerEffectDurationCompare("奥术集中", CompareOp.LTE, 100),
+                            ),
+                            action = RuleAction.CastSkill("Arcane Focus"),
+                        ),
+                    ),
+                    action = null,
+                ),
+                BattleRule(
                     id = "preset_mage_imperil",
                     name = "目标无陷危时补陷危",
                     enabled = true,
                     logic = ConditionLogic.ALL,
                     conditions = listOf(
-                        RuleCondition.TargetHasEffect("Imperiled", negated = true),
+                        RuleCondition.AllEnemiesHaveEffect("陷危", negated = true),
+                        RuleCondition.PlayerHasEffect("引导", negated = true),
                     ),
-                    action = RuleAction.CastSkill("Imperil"),
-                ),
-                BattleRule(
-                    id = "preset_mage_wind",
-                    name = "疾风法杖（风系）",
-                    enabled = true,
-                    logic = ConditionLogic.ALL,
-                    conditions = listOf(
-                        RuleCondition.WeaponPrefixIs("Tempestuous"),
+                    action = RuleAction.CastSkill(
+                        skillQuery = "Imperil",
+                        targetFilter = RuleTargetFilter.ByEffect("陷危", negated = true),
                     ),
-                    action = RuleAction.CastSequence(listOf("Storms of Njord", "Downburst", "Gale")),
                 ),
                 BattleRule(
                     id = "preset_mage_fire",
@@ -544,6 +642,16 @@ object BattleRuleEngine {
                         RuleCondition.WeaponPrefixIs("Shocking"),
                     ),
                     action = RuleAction.CastSequence(listOf("Wrath of Thor", "Chained Lightning", "Shockblast")),
+                ),
+                BattleRule(
+                    id = "preset_mage_wind",
+                    name = "疾风法杖（风系）",
+                    enabled = true,
+                    logic = ConditionLogic.ALL,
+                    conditions = listOf(
+                        RuleCondition.WeaponPrefixIs("Tempestuous"),
+                    ),
+                    action = RuleAction.CastSequence(listOf("Storms of Njord", "Downburst", "Gale")),
                 ),
             ),
             action = null,

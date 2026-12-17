@@ -1,5 +1,6 @@
 package com.hentaiverse.app.feature.character.presentation
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +59,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
+import com.hentaiverse.app.core.ui.layout.adaptiveItems
 import com.hentaiverse.app.core.ui.components.HvSubTabRow
 import com.hentaiverse.app.feature.character.data.HathPerkItem
 import com.hentaiverse.app.feature.character.data.HathPerkScope
@@ -73,7 +76,7 @@ private val PERK_OWNED_FG = Color(0xFF69F0AE)
 /**
  * CHARACTER → Hath 能力 (`https://e-hentai.org/hathperks.php`)
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun CharacterHathPerksScreen(
     navController: NavController,
@@ -81,6 +84,7 @@ fun CharacterHathPerksScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val language = ConfigurationCompat.getLocales(LocalConfiguration.current)[0]?.language ?: "zh"
+    val isLandscape = LocalIsLandscape.current
     val isZh = language.startsWith("zh", ignoreCase = true)
 
     var scopeFilter by rememberSaveable { mutableStateOf(PerkScopeFilter.HENTAIVERSE) }
@@ -105,76 +109,27 @@ fun CharacterHathPerksScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                expandedHeight = 44.dp,
-                title = { Text(stringResource(R.string.nav_character)) },
-                actions = {
-                    IconButton(
-                        onClick = { viewModel.refresh() },
-                        enabled = !state.isLoading && !state.isPurchasing,
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sub_refresh))
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-            )
-        },
-    ) { ip ->
+    Scaffold { ip ->
         Column(Modifier.fillMaxSize().padding(ip)) {
-            CharacterSubTabRow(navController, selectedLogicalIndex = 5)
             if (state.isLoading || state.isPurchasing) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
 
-            state.errorMessage?.let { err ->
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = err,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = { viewModel.refresh() }) {
-                            Text(stringResource(R.string.common_retry))
-                        }
-                    }
-                }
-            }
-
-            state.statusMessage?.let { msg ->
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = HathPerksDictZh.translateServerMessage(msg, language),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = { viewModel.dismissStatus() }) {
-                            Text(stringResource(R.string.common_close))
-                        }
-                    }
-                }
-            }
-
             if (page == null) {
+                TopAppBar(
+                    expandedHeight = 44.dp,
+                    title = { Text(stringResource(R.string.nav_character)) },
+                    actions = {
+                        IconButton(
+                            onClick = { viewModel.refresh() },
+                            enabled = !state.isLoading && !state.isPurchasing,
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sub_refresh))
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                )
+                CharacterSubTabRow(navController, selectedLogicalIndex = 5)
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     if (state.isLoading) {
                         CircularProgressIndicator()
@@ -188,6 +143,12 @@ fun CharacterHathPerksScreen(
             }
 
             if (!page.isLoggedIn) {
+                TopAppBar(
+                    expandedHeight = 44.dp,
+                    title = { Text(stringResource(R.string.nav_character)) },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                )
+                CharacterSubTabRow(navController, selectedLogicalIndex = 5)
                 Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     Text(
                         text = stringResource(R.string.sub_not_logged_in),
@@ -203,9 +164,73 @@ fun CharacterHathPerksScreen(
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                // 0. 顶栏与二级标签随列表自然滚出，仅保留下方筛选栏吸顶
+                item(key = "top_chrome") {
+                    Column(Modifier.fillMaxWidth()) {
+                        TopAppBar(
+                            expandedHeight = 44.dp,
+                            title = { Text(stringResource(R.string.nav_character)) },
+                            actions = {
+                                IconButton(
+                                    onClick = { viewModel.refresh() },
+                                    enabled = !state.isLoading && !state.isPurchasing,
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sub_refresh))
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                        )
+                        CharacterSubTabRow(navController, selectedLogicalIndex = 5)
+                        state.errorMessage?.let { err ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = err,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = { viewModel.refresh() }) {
+                                        Text(stringResource(R.string.common_retry))
+                                    }
+                                }
+                            }
+                        }
+                        state.statusMessage?.let { msg ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = HathPerksDictZh.translateServerMessage(msg, language),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = { viewModel.dismissStatus() }) {
+                                        Text(stringResource(R.string.common_close))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // 1. Hath 余额 & 说明卡片
                 item(key = "header") {
                     Card(
@@ -296,42 +321,53 @@ fun CharacterHathPerksScreen(
                     }
                 }
 
-                // 2. 分类与状态筛选
-                item(key = "filters") {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(
-                                selected = scopeFilter == PerkScopeFilter.HENTAIVERSE,
-                                onClick = { scopeFilter = PerkScopeFilter.HENTAIVERSE },
-                                label = { Text(if (isZh) "HV 游戏能力" else "HentaiVerse") },
-                            )
-                            FilterChip(
-                                selected = scopeFilter == PerkScopeFilter.GALLERY,
-                                onClick = { scopeFilter = PerkScopeFilter.GALLERY },
-                                label = { Text(if (isZh) "E-H 图库能力" else "Galleries") },
-                            )
-                            FilterChip(
-                                selected = scopeFilter == PerkScopeFilter.ALL,
-                                onClick = { scopeFilter = PerkScopeFilter.ALL },
-                                label = { Text(if (isZh) "全部" else "All") },
-                            )
-                        }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(
-                                selected = ownedFilter == PerkOwnedFilter.ALL,
-                                onClick = { ownedFilter = PerkOwnedFilter.ALL },
-                                label = { Text(if (isZh) "全部状态" else "All Status") },
-                            )
-                            FilterChip(
-                                selected = ownedFilter == PerkOwnedFilter.OBTAINED,
-                                onClick = { ownedFilter = PerkOwnedFilter.OBTAINED },
-                                label = { Text(if (isZh) "已获得" else "Obtained") },
-                            )
-                            FilterChip(
-                                selected = ownedFilter == PerkOwnedFilter.UNOBTAINED,
-                                onClick = { ownedFilter = PerkOwnedFilter.UNOBTAINED },
-                                label = { Text(if (isZh) "未获得" else "Available") },
-                            )
+                // 2. 分类与状态筛选（吸顶常驻）
+                stickyHeader(key = "filters") {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 1.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(
+                                    selected = scopeFilter == PerkScopeFilter.HENTAIVERSE,
+                                    onClick = { scopeFilter = PerkScopeFilter.HENTAIVERSE },
+                                    label = { Text(if (isZh) "HV 游戏能力" else "HentaiVerse") },
+                                )
+                                FilterChip(
+                                    selected = scopeFilter == PerkScopeFilter.GALLERY,
+                                    onClick = { scopeFilter = PerkScopeFilter.GALLERY },
+                                    label = { Text(if (isZh) "E-H 图库能力" else "Galleries") },
+                                )
+                                FilterChip(
+                                    selected = scopeFilter == PerkScopeFilter.ALL,
+                                    onClick = { scopeFilter = PerkScopeFilter.ALL },
+                                    label = { Text(if (isZh) "全部" else "All") },
+                                )
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(
+                                    selected = ownedFilter == PerkOwnedFilter.ALL,
+                                    onClick = { ownedFilter = PerkOwnedFilter.ALL },
+                                    label = { Text(if (isZh) "全部状态" else "All Status") },
+                                )
+                                FilterChip(
+                                    selected = ownedFilter == PerkOwnedFilter.OBTAINED,
+                                    onClick = { ownedFilter = PerkOwnedFilter.OBTAINED },
+                                    label = { Text(if (isZh) "已获得" else "Obtained") },
+                                )
+                                FilterChip(
+                                    selected = ownedFilter == PerkOwnedFilter.UNOBTAINED,
+                                    onClick = { ownedFilter = PerkOwnedFilter.UNOBTAINED },
+                                    label = { Text(if (isZh) "未获得" else "Available") },
+                                )
+                            }
                         }
                     }
                 }
@@ -351,7 +387,7 @@ fun CharacterHathPerksScreen(
                         }
                     }
                 } else {
-                    items(filteredPerks, key = { it.id }) { perk ->
+                    adaptiveItems(filteredPerks, isLandscape = isLandscape, key = { it.id }) { perk ->
                         HathPerkRowCard(
                             perk = perk,
                             language = language,

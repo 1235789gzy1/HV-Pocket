@@ -1,6 +1,7 @@
 package com.hentaiverse.app.feature.character.presentation
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,6 +37,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
+import com.hentaiverse.app.core.ui.layout.adaptiveItems
 import com.hentaiverse.app.core.hv.HvDictionary
 import com.hentaiverse.app.core.hv.i18n.AbilityDictZh
 import com.hentaiverse.app.core.ui.components.HvSubTabRow
@@ -63,12 +66,13 @@ private fun slotAccentColor(type: AbilitySlotType): Color = when (type) {
  *  2. 16 个官方技能分类横向切换（含二天一流，点击通过真实 &tree=<slug> 切换）
  *  3. 技能列表：同色槽位标记 + 原版风格分段等级进度条 + 升级(AP消耗/等级要求) + 同色装备/卸下 + 单技能重置
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun CharacterAbilitiesScreen(navController: NavController) {
     val viewModel: CharacterAbilitiesViewModel = hiltViewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val language = LocalConfiguration.current.locales[0]?.language ?: "en"
+    val isLandscape = LocalIsLandscape.current
     val isZh = HvDictionary.isZh(language)
 
     var pendingUpgrade by remember { mutableStateOf<AbilityEntry?>(null) }
@@ -85,85 +89,92 @@ fun CharacterAbilitiesScreen(navController: NavController) {
         page.slots.filter { it.slotType == AbilitySlotType.SPECIAL_BLUE || it.slotType == AbilitySlotType.SPECIAL_PURPLE }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                expandedHeight = 44.dp,
-                title = { Text(stringResource(R.string.nav_character)) },
-                actions = {
-                    IconButton(onClick = { viewModel.refresh() }, enabled = !state.isLoading && !state.isSubmitting) {
-                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sub_refresh))
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-            )
-        },
-    ) { ip ->
+    Scaffold { ip ->
         Column(Modifier.fillMaxSize().padding(ip)) {
-            CharacterSubTabRow(navController, selectedLogicalIndex = 2)
             if (state.isLoading || state.isSubmitting) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
 
             if (!page.isLoggedIn) {
+                TopAppBar(
+                    expandedHeight = 44.dp,
+                    title = { Text(stringResource(R.string.nav_character)) },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                )
+                CharacterSubTabRow(navController, selectedLogicalIndex = 2)
                 Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     Text(stringResource(R.string.sub_not_logged_in), color = MaterialTheme.colorScheme.error)
                 }
                 return@Column
             }
 
-            state.errorMessage?.let { err ->
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            stringResource(R.string.sub_network_error, err),
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = { viewModel.refresh() }) {
-                            Text(stringResource(R.string.sub_retry))
-                        }
-                    }
-                }
-            }
-
-            state.statusMessage?.let { msg ->
-                val localizedMsg = AbilityDictZh.translateText(msg, language)
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            localizedMsg,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = { viewModel.clearStatus() }) {
-                            Text(stringResource(R.string.sub_close))
-                        }
-                    }
-                }
-            }
-
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(12.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                // ── 0. 顶栏与二级标签随列表自然滚出，最终顶部仅保留技能分类筛选栏 ──
+                item(key = "top_chrome") {
+                    Column(Modifier.fillMaxWidth()) {
+                        TopAppBar(
+                            expandedHeight = 44.dp,
+                            title = { Text(stringResource(R.string.nav_character)) },
+                            actions = {
+                                IconButton(onClick = { viewModel.refresh() }, enabled = !state.isLoading && !state.isSubmitting) {
+                                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sub_refresh))
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                        )
+                        CharacterSubTabRow(navController, selectedLogicalIndex = 2)
+                        state.errorMessage?.let { err ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        stringResource(R.string.sub_network_error, err),
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = { viewModel.refresh() }) {
+                                        Text(stringResource(R.string.sub_retry))
+                                    }
+                                }
+                            }
+                        }
+                        state.statusMessage?.let { msg ->
+                            val localizedMsg = AbilityDictZh.translateText(msg, language)
+                            Card(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        localizedMsg,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = { viewModel.clearStatus() }) {
+                                        Text(stringResource(R.string.sub_close))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // ── 1. 原版 #ability_top：红/绿/蓝紫技能装备槽位 + 点数 + 重置全部 ──
                 item(key = "ability_top_bar") {
                     Card(
@@ -266,20 +277,27 @@ fun CharacterAbilitiesScreen(navController: NavController) {
                         )
                     }
                 }
-                item(key = "category_bar") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                stickyHeader(key = "category_bar") {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 1.dp,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        categoryTabs.forEach { tab ->
-                            val selected = tab.isSelected
-                            FilterChip(
-                                selected = selected,
-                                onClick = { viewModel.selectCategory(tab) },
-                                label = { Text(AbilityDictZh.displayCategory(tab.nameEn, language)) },
-                            )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            categoryTabs.forEach { tab ->
+                                val selected = tab.isSelected
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { viewModel.selectCategory(tab) },
+                                    label = { Text(AbilityDictZh.displayCategory(tab.nameEn, language)) },
+                                )
+                            }
                         }
                     }
                 }
@@ -295,7 +313,7 @@ fun CharacterAbilitiesScreen(navController: NavController) {
                         }
                     }
                 } else {
-                    items(page.abilities, key = { "ab_${it.id}_${it.name}" }) { ab ->
+                    adaptiveItems(page.abilities, isLandscape = isLandscape, key = { "ab_${it.id}_${it.name}" }) { ab ->
                         val matchingEmptySlots = page.slots.filter {
                             !it.isLocked && it.isEmpty && it.slotType == ab.slotType
                         }

@@ -9,13 +9,16 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
@@ -58,6 +61,7 @@ import androidx.navigation.NavController
 import com.hentaiverse.app.R
 import com.hentaiverse.app.feature.bazaar.data.CurrencyExchangePage
 import com.hentaiverse.app.feature.bazaar.data.ExchangeMarketType
+import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
 import com.hentaiverse.app.feature.bazaar.data.ExchangeOrderBookRow
 import com.hentaiverse.app.feature.bazaar.data.MyExchangeOrder
 import java.text.NumberFormat
@@ -86,21 +90,25 @@ fun CurrencyExchangeScreen(
         viewModel.ensureLoaded()
     }
 
+    val isLandscape = LocalIsLandscape.current
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                expandedHeight = 44.dp,
-                title = { Text(stringResource(R.string.bazaar_tab_exchange)) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-                actions = {
-                    IconButton(
-                        onClick = { viewModel.refresh() },
-                        enabled = !state.isLoading && !state.isSubmitting,
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.common_refresh))
-                    }
-                },
-            )
+            if (!isLandscape) {
+                TopAppBar(
+                    expandedHeight = 44.dp,
+                    title = { Text(stringResource(R.string.bazaar_tab_exchange)) },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                    actions = {
+                        IconButton(
+                            onClick = { viewModel.refresh() },
+                            enabled = !state.isLoading && !state.isSubmitting,
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.common_refresh))
+                        }
+                    },
+                )
+            }
         },
     ) { innerPadding ->
         Column(
@@ -108,7 +116,9 @@ fun CurrencyExchangeScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            BazaarSubTabRow(navController, selectedIndex = 7)
+            if (!isLandscape) {
+                BazaarSubTabRow(navController, selectedIndex = 7)
+            }
 
             if (state.isLoading || state.isSubmitting) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -120,6 +130,7 @@ fun CurrencyExchangeScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 ExchangeMarketType.entries.forEach { market ->
                     FilterChip(
@@ -128,6 +139,14 @@ fun CurrencyExchangeScreen(
                         label = { Text(market.titleZh, fontWeight = FontWeight.SemiBold) },
                         modifier = Modifier.weight(1f),
                     )
+                }
+                if (isLandscape) {
+                    IconButton(
+                        onClick = { viewModel.refresh() },
+                        enabled = !state.isLoading && !state.isSubmitting,
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.common_refresh))
+                    }
                 }
             }
 
@@ -191,102 +210,179 @@ fun CurrencyExchangeScreen(
                 return@Column
             }
 
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                // 1. 账户资金与行情摘要
-                item(key = "balance_stats") {
-                    ExchangeBalanceCard(page = page)
-                }
-
-                // 2. 挂单下单卡片（买单 / 卖单切换 + 点盘口自动填价与最大数量）
-                item(key = "order_form") {
-                    ExchangePlaceOrderCard(
-                        market = state.selectedMarket,
-                        isBuy = orderSideIsBuy,
-                        onSideChange = { orderSideIsBuy = it },
-                        countInput = countInput,
-                        onCountChange = { countInput = it },
-                        priceInput = priceInput,
-                        onPriceChange = { priceInput = it },
-                        availableCredits = page.availableCreditsNumeric,
-                        availableAsset = page.availableAssetNumeric,
-                        canSubmit = !state.isSubmitting && (if (orderSideIsBuy) page.buyForm != null else page.sellForm != null),
-                        onSubmit = { viewModel.placeOrder(orderSideIsBuy, countInput, priceInput) },
-                    )
-                }
-
-                // 3. 我的当前挂单
-                if (page.myOrders.isNotEmpty()) {
-                    item(key = "my_orders") {
-                        MyExchangeOrdersCard(
-                            orders = page.myOrders,
-                            unitLabel = state.selectedMarket.assetUnit,
-                            isSubmitting = state.isSubmitting,
-                            onCancel = { viewModel.cancelOrder(it) },
-                        )
+            val onPickOrderRow: (ExchangeOrderBookRow, Boolean) -> Unit = { row, pickedFromAsk ->
+                val unitPrice = row.numericPrice
+                if (unitPrice != null) {
+                    priceInput = unitPrice.toString()
+                    orderSideIsBuy = pickedFromAsk
+                    val targetCount = if (pickedFromAsk) {
+                        val maxAfford = page.availableCreditsNumeric?.let { avail ->
+                            if (unitPrice > 0L) avail / unitPrice else 0L
+                        }
+                        when {
+                            row.numericCount != null && maxAfford != null -> minOf(row.numericCount, maxAfford)
+                            maxAfford != null -> maxAfford
+                            else -> row.numericCount
+                        }
+                    } else {
+                        val maxSell = page.availableAssetNumeric
+                        when {
+                            row.numericCount != null && maxSell != null -> minOf(row.numericCount, maxSell)
+                            maxSell != null -> maxSell
+                            else -> row.numericCount
+                        }
                     }
+                    countInput = targetCount?.takeIf { it > 0L }?.toString().orEmpty()
                 }
+            }
 
-                // 4. 买卖盘口（点击任意档位自动填入单价与最大可成交数量）
-                item(key = "order_books") {
-                    ExchangeOrderBookCard(
-                        sellBook = page.sellOrderBook,
-                        buyBook = page.buyOrderBook,
-                        unitLabel = state.selectedMarket.assetUnit,
-                        onPickOrder = { row, pickedFromAsk ->
-                            val unitPrice = row.numericPrice ?: return@ExchangeOrderBookCard
-                            priceInput = unitPrice.toString()
-                            orderSideIsBuy = pickedFromAsk
-                            val targetCount = if (pickedFromAsk) {
-                                val maxAfford = page.availableCreditsNumeric?.let { avail ->
-                                    if (unitPrice > 0L) avail / unitPrice else 0L
-                                }
-                                when {
-                                    row.numericCount != null && maxAfford != null -> minOf(row.numericCount, maxAfford)
-                                    maxAfford != null -> maxAfford
-                                    else -> row.numericCount
-                                }
-                            } else {
-                                val maxSell = page.availableAssetNumeric
-                                when {
-                                    row.numericCount != null && maxSell != null -> minOf(row.numericCount, maxSell)
-                                    maxSell != null -> maxSell
-                                    else -> row.numericCount
-                                }
-                            }
-                            countInput = targetCount?.takeIf { it > 0L }?.toString().orEmpty()
-                        },
-                    )
-                }
-
-                // 5. 最近成交记录
-                if (page.recentTrades.isNotEmpty()) {
-                    item(key = "recent_trades") {
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text("最近成交", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                page.recentTrades.take(15).forEach { row ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text(row.time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.3f))
-                                        Text("${row.count} ${state.selectedMarket.assetUnit}", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
-                                        Text(row.price, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+            if (isLandscape) {
+                // 横屏双列货币交易所：左列账户资金 + 挂单下单 + 我的挂单，右列买卖盘口 + 最近成交
+                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        ExchangeBalanceCard(page = page)
+                        ExchangePlaceOrderCard(
+                            market = state.selectedMarket,
+                            isBuy = orderSideIsBuy,
+                            onSideChange = { orderSideIsBuy = it },
+                            countInput = countInput,
+                            onCountChange = { countInput = it },
+                            priceInput = priceInput,
+                            onPriceChange = { priceInput = it },
+                            availableCredits = page.availableCreditsNumeric,
+                            availableAsset = page.availableAssetNumeric,
+                            canSubmit = !state.isSubmitting && (if (orderSideIsBuy) page.buyForm != null else page.sellForm != null),
+                            onSubmit = { viewModel.placeOrder(orderSideIsBuy, countInput, priceInput) },
+                        )
+                        if (page.myOrders.isNotEmpty()) {
+                            MyExchangeOrdersCard(
+                                orders = page.myOrders,
+                                unitLabel = state.selectedMarket.assetUnit,
+                                isSubmitting = state.isSubmitting,
+                                onCancel = { viewModel.cancelOrder(it) },
+                            )
+                        }
+                    }
+                    androidx.compose.material3.VerticalDivider()
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        ExchangeOrderBookCard(
+                            sellBook = page.sellOrderBook,
+                            buyBook = page.buyOrderBook,
+                            unitLabel = state.selectedMarket.assetUnit,
+                            onPickOrder = onPickOrderRow,
+                        )
+                        if (page.recentTrades.isNotEmpty()) {
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text("最近成交", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    page.recentTrades.take(15).forEach { row ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(row.time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.3f))
+                                            Text("${row.count} ${state.selectedMarket.assetUnit}", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                                            Text(row.price, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    // 1. 账户资金与行情摘要
+                    item(key = "balance_stats") {
+                        ExchangeBalanceCard(page = page)
+                    }
 
-                item { Spacer(Modifier.height(16.dp)) }
+                    // 2. 挂单下单卡片（买单 / 卖单切换 + 点盘口自动填价与最大数量）
+                    item(key = "order_form") {
+                        ExchangePlaceOrderCard(
+                            market = state.selectedMarket,
+                            isBuy = orderSideIsBuy,
+                            onSideChange = { orderSideIsBuy = it },
+                            countInput = countInput,
+                            onCountChange = { countInput = it },
+                            priceInput = priceInput,
+                            onPriceChange = { priceInput = it },
+                            availableCredits = page.availableCreditsNumeric,
+                            availableAsset = page.availableAssetNumeric,
+                            canSubmit = !state.isSubmitting && (if (orderSideIsBuy) page.buyForm != null else page.sellForm != null),
+                            onSubmit = { viewModel.placeOrder(orderSideIsBuy, countInput, priceInput) },
+                        )
+                    }
+
+                    // 3. 我的当前挂单
+                    if (page.myOrders.isNotEmpty()) {
+                        item(key = "my_orders") {
+                            MyExchangeOrdersCard(
+                                orders = page.myOrders,
+                                unitLabel = state.selectedMarket.assetUnit,
+                                isSubmitting = state.isSubmitting,
+                                onCancel = { viewModel.cancelOrder(it) },
+                            )
+                        }
+                    }
+
+                    // 4. 买卖盘口（点击任意档位自动填入单价与最大可成交数量）
+                    item(key = "order_books") {
+                        ExchangeOrderBookCard(
+                            sellBook = page.sellOrderBook,
+                            buyBook = page.buyOrderBook,
+                            unitLabel = state.selectedMarket.assetUnit,
+                            onPickOrder = onPickOrderRow,
+                        )
+                    }
+
+                    // 5. 最近成交记录
+                    if (page.recentTrades.isNotEmpty()) {
+                        item(key = "recent_trades") {
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text("最近成交", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    page.recentTrades.take(15).forEach { row ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(row.time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.3f))
+                                            Text("${row.count} ${state.selectedMarket.assetUnit}", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                                            Text(row.price, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item { Spacer(Modifier.height(16.dp)) }
+                }
             }
         }
     }

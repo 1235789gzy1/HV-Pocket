@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -269,6 +270,18 @@ class MonsterLabRepository @Inject constructor(
             } ?: MonsterLabPersistedData()
             val updatedList = current.upgradePresets.filterNot { it.id == presetId }
             prefs[dataKey] = json.encodeToString(current.copy(upgradePresets = updatedList))
+        }
+    }
+
+    suspend fun exportPersistedData(): MonsterLabPersistedData {
+        val raw = context.monsterLabDataStore.data.first()[dataKey]
+        return raw?.let { runCatching { json.decodeFromString<MonsterLabPersistedData>(it) }.getOrNull() }
+            ?: MonsterLabPersistedData()
+    }
+
+    suspend fun restorePersistedData(data: MonsterLabPersistedData) {
+        context.monsterLabDataStore.edit { prefs ->
+            prefs[dataKey] = json.encodeToString(data)
         }
     }
 }

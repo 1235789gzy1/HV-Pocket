@@ -35,6 +35,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
+import com.hentaiverse.app.core.ui.layout.adaptiveItems
 import com.hentaiverse.app.core.hv.HvDictionary
 import com.hentaiverse.app.core.ui.components.EquipFilterEmptyState
 import com.hentaiverse.app.core.ui.components.EquipmentFilterSortBar
@@ -508,11 +510,12 @@ fun BazaarMoogleMailScreen(navController: NavController) {
                             )
                         }
                     } else {
+                        val isLandscape = LocalIsLandscape.current
                         LazyColumn(
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         ) {
-                            items(listPage.messages, key = { "${it.mailId}_${it.sentTime}_${it.subject}" }) { msg ->
+                            adaptiveItems(listPage.messages, isLandscape = isLandscape, key = { "${it.mailId}_${it.sentTime}_${it.subject}" }) { msg ->
                                 val preview = state.mailPreviews[msg.mailId]
                                 ListItem(
                                     modifier = Modifier.clickable(enabled = msg.detailUrl.isNotBlank() || msg.mailId.isNotBlank()) {

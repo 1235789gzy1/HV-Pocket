@@ -8,7 +8,9 @@
     <string name="onboarding_welcome_title">Welcome to HentaiverseApp</string>
     <string name="onboarding_welcome_subtitle">A deeply customized native HentaiVerse client. Choose your language and proxy before signing in.</string>
     <string name="onboarding_step_language">1. Language</string>
-    <string name="onboarding_step_proxy">2. Proxy Server (Optional)</string>
+    <string name="onboarding_step_endpoint">2. HV Endpoint URL (Optional)</string>
+    <string name="onboarding_endpoint_hint">Default is https://hentaiverse.org. You can switch to alt.hentaiverse.org or a custom reverse proxy.</string>
+    <string name="onboarding_step_proxy">3. Proxy Server (Optional)</string>
     <string name="onboarding_proxy_hint">Usually needed for E-Hentai login &amp; Cloudflare check; also applied to login WebView</string>
     <string name="onboarding_show_auth">Add username / password (optional)</string>
     <string name="onboarding_hide_auth">Hide credentials</string>
@@ -269,6 +271,7 @@
     <string name="common_ok">OK</string>
     <string name="common_cancel">Cancel</string>
     <string name="common_save">Save</string>
+    <string name="common_saved">Saved</string>
     <string name="common_loading">Loading…</string>
     <string name="common_error">An error occurred</string>
     <string name="common_retry">Retry</string>
@@ -390,6 +393,11 @@
     <string name="about_github_open">Open</string>
     <string name="about_github_copy">Copy Link</string>
     <string name="about_github_copied">Repository URL copied</string>
+    <string name="about_website_title">Official Website</string>
+    <string name="about_website_open">Visit Website</string>
+    <string name="about_telegram_title">Telegram Channel</string>
+    <string name="about_telegram_open">Join Channel</string>
+    <string name="about_link_copied">Link copied</string>
     <string name="about_check_update_title">Software Update</string>
     <string name="about_check_update_hint">Current version: v%1$s (checks GitHub Releases, including Beta)</string>
     <string name="about_check_update_button">Check for Updates</string>

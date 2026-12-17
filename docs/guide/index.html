@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>HV 教程 · HentaiverseAPP</title>
+  <link rel="icon" href="../assets/app-icon.png" type="image/png">
+  <link rel="stylesheet" href="../assets/site.css">
+  <script defer src="../assets/site.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-bar">
+      <a class="brand" href="../">
+        <span class="brand-icon-slot"><img src="../assets/app-icon.png" alt="HentaiverseAPP" width="36" height="36"></span>
+        <span>HentaiverseAPP</span>
+      </a>
+      <nav class="main-nav" aria-label="主要导航">
+        <a href="../" data-zh="主页" data-en="Home">主页</a>
+        <a href="../screenshots/" data-zh="功能截图" data-en="Screenshots">功能截图</a>
+        <a href="../changelog/" data-zh="更新日志" data-en="Changelog">更新日志</a>
+        <a href="./" aria-current="page" data-zh="HV 教程" data-en="HV Guide">HV 教程</a>
+      </nav>
+      <div class="header-tools">
+        <a class="icon-btn" href="https://t.me/HentaiverseApp" target="_blank" rel="noopener noreferrer">Telegram</a>
+        <button id="lang-toggle" class="icon-btn" type="button">EN</button>
+        <button id="theme-toggle" class="icon-btn" type="button">☀️</button>
+        <a class="icon-btn" href="https://github.com/1235789gzy1/HentaiverseAPP" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="section wrap">
+      <div class="section-head">
+        <h2 data-zh="HentaiVerse 入门与客户端教程" data-en="HentaiVerse &amp; Client Guide">HentaiVerse 入门与客户端教程</h2>
+        <p data-zh="覆盖首次登录、节点优化、战斗基础、条件判断引擎与日常养成，帮你快速上手 HV。"
+           data-en="From first login and network tuning to battle rules, macros, and daily progression.">
+          覆盖首次登录、节点优化、战斗基础、条件判断引擎与日常养成，帮你快速上手 HV。
+        </p>
+      </div>
+
+      <div class="guide-layout">
+        <aside class="guide-toc">
+          <h3 data-zh="目录" data-en="Contents">目录</h3>
+          <a href="#start" data-zh="1. 安装与首次登录" data-en="1. Install &amp; Login">1. 安装与首次登录</a>
+          <a href="#worlds" data-zh="2. 主世界与异世界" data-en="2. Persistent &amp; Isekai">2. 主世界与异世界</a>
+          <a href="#battle" data-zh="3. 战斗操作与实时监测" data-en="3. Battle &amp; Telemetry">3. 战斗操作与实时监测</a>
+          <a href="#rules" data-zh="4. 条件判断与快捷宏" data-en="4. Rules &amp; Macros">4. 条件判断与快捷宏</a>
+          <a href="#gear" data-zh="5. 装备评估与市场" data-en="5. Gear &amp; Market">5. 装备评估与市场</a>
+          <a href="#community" data-zh="6. 交流与反馈" data-en="6. Community">6. 交流与反馈</a>
+        </aside>
+
+        <div class="guide-article">
+          <article class="guide-block" id="start">
+            <h2 data-zh="1. 安装与首次登录" data-en="1. Install &amp; Login">1. 安装与首次登录</h2>
+            <ul>
+              <li data-zh="下载最新的 arm64-v8a Release APK（支持 Android 8.0 及以上设备）。"
+                  data-en="Download the latest arm64-v8a Release APK (Android 8.0+).">
+                下载最新的 arm64-v8a Release APK（支持 Android 8.0 及以上设备）。
+              </li>
+              <li data-zh="首次启动欢迎页可直接设置通讯地址：直连较慢的地区可改为 https://alt.hentaiverse.org 或自己的反代地址。"
+                  data-en="Configure your HV endpoint during onboarding: use https://alt.hentaiverse.org or a custom reverse proxy if needed.">
+                首次启动欢迎页可直接设置通讯地址：直连较慢的地区可改为 <code>https://alt.hentaiverse.org</code> 或自己的反代地址。
+              </li>
+              <li data-zh="输入 E-Hentai / HentaiVerse 账号 Cookie（ipb_member_id / ipb_pass_hash）或通过内置登录页登录即可开始。"
+                  data-en="Sign in with your E-Hentai / HentaiVerse cookies or the built-in login flow.">
+                输入 E-Hentai / HentaiVerse 账号 Cookie（<code>ipb_member_id</code> / <code>ipb_pass_hash</code>）或通过内置登录页登录即可开始。
+              </li>
+            </ul>
+          </article>
+
+          <article class="guide-block" id="worlds">
+            <h2 data-zh="2. 主世界与异世界" data-en="2. Persistent &amp; Isekai">2. 主世界与异世界</h2>
+            <ul>
+              <li data-zh="在主页顶栏可随时切换主世界（Persistent）与异世界（Isekai，自动切换星空主题），并可快速调整战斗难度与倍率。"
+                  data-en="Switch between Persistent and Isekai (starry theme) worlds from the top bar and adjust difficulty multipliers.">
+                在主页顶栏可随时切换主世界（Persistent）与异世界（Isekai，自动切换星空主题），并可快速调整战斗难度与倍率。
+              </li>
+              <li data-zh="开启后台保活与随机遭遇战提醒后，即使在异世界爬塔期间收到主世界遭遇战通知，点击也可直接进入对应世界的战斗。"
+                  data-en="Enable background encounter notifications to jump straight into random encounters in the right world.">
+                开启后台保活与随机遭遇战提醒后，即使在异世界爬塔期间收到主世界遭遇战通知，点击也可直接进入对应世界的战斗。
+              </li>
+            </ul>
+          </article>
+
+          <article class="guide-block" id="battle">
+            <h2 data-zh="3. 战斗操作与实时监测" data-en="3. Battle &amp; Telemetry">3. 战斗操作与实时监测</h2>
+            <ul>
+              <li data-zh="点击怪物直接触发条件判断规则（无命中规则时默认普通攻击）；按住怪物不放即可开启长按连击模式，滑动切换目标。"
+                  data-en="Tap an enemy to run your battle rules (or basic attack); press and hold to continuous-attack and slide across targets.">
+                点击怪物直接触发条件判断规则（无命中规则时默认普通攻击）；按住怪物不放即可开启长按连击模式，滑动切换目标。
+              </li>
+              <li data-zh="战斗状态栏实时展示「速率（次/秒）」与「通讯延迟（ms）」：绿色（&lt;150ms）流畅、黄色（150~350ms）一般、红色（&gt;350ms）偏高，可据此判断是否需要更换通讯节点。"
+                  data-en="The battle header displays live Action Rate and Network RTT (ms) with green/amber/red thresholds to monitor connection health.">
+                战斗状态栏实时展示「速率（次/秒）」与「通讯延迟（ms）」：绿色（&lt;150ms）流畅、黄色（150~350ms）一般、红色（&gt;350ms）偏高，可据此判断是否需要更换通讯节点。
+              </li>
+              <li data-zh="可在设置 → 外观中切换「原生横屏 / 相机式旋转 / 关闭」，并在自定义界面里自由排列战斗模块顺序。"
+                  data-en="Choose Native Landscape, Camera Rotation, or Portrait Lock in Settings → Appearance, and reorder battle modules freely.">
+                可在设置 → 外观中切换「原生横屏 / 相机式旋转 / 关闭」，并在自定义界面里自由排列战斗模块顺序。
+              </li>
+            </ul>
+          </article>
+
+          <article class="guide-block" id="rules">
+            <h2 data-zh="4. 条件判断与快捷宏" data-en="4. Rules &amp; Macros">4. 条件判断与快捷宏</h2>
+            <ul>
+              <li data-zh="条件判断引擎支持按武器大类与具体子类型（法杖、单手剑、西洋剑、战斧、盾牌等）、自身血蓝与 Buff 倒计时、全场敌人状态进行嵌套判断。"
+                  data-en="Nest conditions by weapon categories &amp; subtypes, player HP/MP/SP, buff durations, and enemy debuffs.">
+                条件判断引擎支持按武器大类与具体子类型（法杖、单手剑、西洋剑、战斧、盾牌等）、自身血蓝与 Buff 倒计时、全场敌人状态进行嵌套判断。
+              </li>
+              <li data-zh="内置「法师默认触发器」：引导期自动补再生与奥术集中、自动为未挂陷危的怪物补陷危，并按火/冰/电/风法杖前缀顺序施法。"
+                  data-en="Built-in Mage preset handles Channeling buffs, Imperil maintenance, and elemental staff spell sequences out of the box.">
+                内置「法师默认触发器」：引导期自动补再生与奥术集中、自动为未挂陷危的怪物补陷危，并按火/冰/电/风法杖前缀顺序施法。
+              </li>
+              <li data-zh="快捷宏支持一键顺序使用技能与道具（例如三长效饮剂、补齐卷轴、紧急回复），并可导出/导入 JSON 与其他玩家分享。"
+                  data-en="Custom macros chain skills and items in one tap and can be exported/imported as JSON.">
+                快捷宏支持一键顺序使用技能与道具（例如三长效饮剂、补齐卷轴、紧急回复），并可导出/导入 JSON 与其他玩家分享。
+              </li>
+            </ul>
+          </article>
+
+          <article class="guide-block" id="gear">
+            <h2 data-zh="5. 装备评估与市场" data-en="5. Gear &amp; Market">5. 装备评估与市场</h2>
+            <ul>
+              <li data-zh="装备详情内置词缀翻译与优秀度百分比评分，装备店支持按品质、前后缀与评分排序，并可一键筛选待售/待分解装备。"
+                  data-en="Inspect translated affixes and excellence ratings; filter and sort armory gear by quality, affixes, or score.">
+                装备详情内置词缀翻译与优秀度百分比评分，装备店支持按品质、前后缀与评分排序，并可一键筛选待售/待分解装备。
+              </li>
+              <li data-zh="在自由市场可一键拉取各分类参考价，自动回填至物品库存总估值与战斗结算收益统计。"
+                  data-en="Sync market reference prices to automatically value your entire inventory and calculate battle net profit.">
+                在自由市场可一键拉取各分类参考价，自动回填至物品库存总估值与战斗结算收益统计。
+              </li>
+            </ul>
+          </article>
+
+          <article class="guide-block" id="community">
+            <h2 data-zh="6. 交流与反馈" data-en="6. Community">6. 交流与反馈</h2>
+            <p data-zh="欢迎加入官方 Telegram 频道获取最新正式版推送、配置分享与更新动态，或在 GitHub Issues 提交 Bug 反馈与功能建议。"
+               data-en="Join the Telegram channel for release drops and rule sharing, or open an issue on GitHub.">
+              欢迎加入官方 Telegram 频道获取最新正式版推送、配置分享与更新动态，或在 GitHub Issues 提交 Bug 反馈与功能建议。
+            </p>
+            <div class="actions" style="margin-top:12px">
+              <a class="btn tg" href="https://t.me/HentaiverseApp" target="_blank" rel="noopener noreferrer">✈️ 加入 Telegram 频道</a>
+              <a class="btn" href="https://github.com/1235789gzy1/HentaiverseAPP/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <span data-zh="HentaiverseAPP · 与 Antigravity 共同打造" data-en="HentaiverseAPP · Co-built with Antigravity">HentaiverseAPP · 与 Antigravity 共同打造</span>
+      <div class="footer-links">
+        <a href="../">主页</a>
+        <a href="../screenshots/">功能截图</a>
+        <a href="../changelog/">更新日志</a>
+        <a href="https://t.me/HentaiverseApp" target="_blank" rel="noopener noreferrer">Telegram 频道</a>
+        <a href="https://github.com/1235789gzy1/HentaiverseAPP" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

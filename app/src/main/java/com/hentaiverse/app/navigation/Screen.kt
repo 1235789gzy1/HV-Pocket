@@ -113,6 +113,7 @@ sealed class Screen(val route: String) {
     data object SettingsProxy        : Screen("settings/proxy")
     data object SettingsAppearance   : Screen("settings/appearance")
     data object SettingsUiLayout     : Screen("settings/ui_layout")
+    data object SettingsBackup       : Screen("settings/backup")
     data object SettingsLanguage     : Screen("settings/language")
     data object SettingsAccount      : Screen("settings/account")
     data object SettingsAbout        : Screen("settings/about")

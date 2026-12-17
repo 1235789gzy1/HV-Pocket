@@ -94,11 +94,16 @@ object ArmoryStatusTranslator {
                 break
             }
         }
-        if (rest.startsWith("Scrap ", ignoreCase = true)) {
-            rest = rest.substring("Scrap ".length)
+        val trimmed = rest.trim()
+        val directZh = materialZh[trimmed.lowercase()]
+            ?: HvDictionary.item(trimmed, "zh").takeIf { it != trimmed }
+        if (directZh != null) return grade + directZh
+        if (trimmed.startsWith("Scrap ", ignoreCase = true)) {
+            val base = trimmed.substring("Scrap ".length).trim()
+            val baseZh = materialZh[base.lowercase()]
+                ?: HvDictionary.item(base, "zh").takeIf { it != base }
+            if (baseZh != null) return "${grade}${baseZh}碎料"
         }
-        val zh = materialZh[rest.trim().lowercase()]
-            ?: HvDictionary.item(rest.trim(), "zh").takeIf { it != rest.trim() }
-        return if (zh != null) grade + zh else raw
+        return raw
     }
 }

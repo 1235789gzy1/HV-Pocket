@@ -3,45 +3,54 @@ package com.hentaiverse.app.feature.settings.presentation
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoMode
 import androidx.compose.material.icons.outlined.BatteryChargingFull
-import androidx.compose.material.icons.outlined.Brightness4
-import androidx.compose.material.icons.outlined.BrightnessHigh
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Router
+import androidx.compose.material.icons.outlined.ScreenRotation
+import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -54,10 +63,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -65,13 +76,20 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.hentaiverse.app.BuildConfig
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.data.preferences.AppPreferences
 import com.hentaiverse.app.core.data.preferences.BattleModuleSlot
 import com.hentaiverse.app.core.service.KeepAliveController
+import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
 import com.hentaiverse.app.feature.battle.presentation.BattleSettingsFullScreenHost
 import com.hentaiverse.app.feature.news.presentation.DawnRewardCard
 import com.hentaiverse.app.feature.news.presentation.EncounterCheckControls
 import com.hentaiverse.app.navigation.Screen
+
+private val PING_OK_COLOR = Color(0xFF4CAF50)
+private val PING_WARN_COLOR = Color(0xFFFFB300)
+private val PING_ERR_COLOR = Color(0xFFEF5350)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -81,14 +99,17 @@ fun SettingsHomeScreen(
 ) {
     val prefs by viewModel.prefs.collectAsStateWithLifecycle()
     val newsState by viewModel.newsState.collectAsStateWithLifecycle()
+    val pingState by viewModel.pingState.collectAsStateWithLifecycle()
     val battleRules by viewModel.battleRules.collectAsStateWithLifecycle()
     val battleMacros by viewModel.battleMacros.collectAsStateWithLifecycle()
     val equippedWeapon by viewModel.equippedWeapon.collectAsStateWithLifecycle()
     val carriedBattleItems by viewModel.carriedBattleItems.collectAsStateWithLifecycle()
     val skillCatalog by viewModel.skillCatalog.collectAsStateWithLifecycle()
     var showBattleSettingsPage by remember { mutableStateOf(false) }
+
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val isLandscape = LocalIsLandscape.current
     var batteryWhitelisted by remember {
         mutableStateOf(KeepAliveController.isIgnoringBatteryOptimizations(context))
     }
@@ -100,6 +121,277 @@ fun SettingsHomeScreen(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // ── 卡片 1：账号与后台提醒 ─────────────────────────────────────────────────
+    val accountSection: @Composable () -> Unit = {
+        SettingsSectionCard(
+            title = stringResource(R.string.settings_group_account),
+            icon = Icons.Outlined.AccountCircle,
+        ) {
+            SettingsNavRow(
+                icon = Icons.Outlined.AccountCircle,
+                title = stringResource(R.string.settings_account),
+                subtitle = stringResource(R.string.settings_account_subtitle),
+                onClick = { navController.navigate(Screen.SettingsAccount.route) },
+            )
+            SettingsCardDivider()
+            SettingsSwitchRow(
+                icon = Icons.Outlined.Notifications,
+                title = stringResource(R.string.settings_encounter_monitor),
+                subtitle = stringResource(R.string.settings_encounter_monitor_subtitle),
+                checked = newsState.autoCheckEnabled,
+                onCheckedChange = { viewModel.setEncounterAutoCheckEnabled(it) },
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                EncounterCheckControls(newsState) { viewModel.checkEncounterNow() }
+                newsState.latestDawnReward?.let { DawnRewardCard(it) }
+            }
+            SettingsCardDivider()
+            SettingsSwitchRow(
+                icon = Icons.Outlined.NotificationsActive,
+                title = stringResource(R.string.settings_keep_alive_title),
+                subtitle = stringResource(R.string.settings_keep_alive_subtitle),
+                checked = prefs.keepAliveEnabled,
+                onCheckedChange = { viewModel.setKeepAliveEnabled(it) },
+            )
+            if (prefs.keepAliveEnabled) {
+                Text(
+                    text = stringResource(R.string.settings_keep_alive_oem_tip),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 48.dp, end = 14.dp, bottom = 6.dp),
+                )
+            }
+            SettingsCardDivider()
+            SettingsNavRow(
+                icon = Icons.Outlined.BatteryChargingFull,
+                title = stringResource(R.string.settings_battery_whitelist_title),
+                subtitle = stringResource(
+                    if (batteryWhitelisted) R.string.settings_battery_whitelist_on
+                    else R.string.settings_battery_whitelist_off,
+                ),
+                trailingBadge = stringResource(
+                    if (batteryWhitelisted) R.string.settings_battery_badge_on
+                    else R.string.settings_battery_badge_off,
+                ),
+                trailingBadgeColor = if (batteryWhitelisted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                onClick = {
+                    runCatching {
+                        context.startActivity(KeepAliveController.createBatteryOptimizationIntent(context))
+                    }.onFailure {
+                        runCatching {
+                            context.startActivity(KeepAliveController.createBatterySettingsFallbackIntent())
+                        }
+                    }
+                },
+            )
+        }
+    }
+
+    // ── 卡片 2：游戏与战斗 ─────────────────────────────────────────────────────
+    val gameplaySection: @Composable () -> Unit = {
+        SettingsSectionCard(
+            title = stringResource(R.string.settings_group_gameplay),
+            icon = Icons.Outlined.SportsEsports,
+        ) {
+            SettingsNavRow(
+                icon = Icons.Outlined.Tune,
+                title = stringResource(R.string.battle_settings_title),
+                subtitle = stringResource(R.string.settings_battle_rules_subtitle, battleRules.count { it.enabled }),
+                onClick = { showBattleSettingsPage = true },
+            )
+            SettingsCardDivider()
+            SettingsChipRow(
+                icon = Icons.Outlined.AutoAwesome,
+                title = stringResource(R.string.settings_buff_display),
+                options = listOf(
+                    "icon" to stringResource(R.string.settings_buff_icon),
+                    "text" to stringResource(R.string.settings_buff_text),
+                    "both" to stringResource(R.string.settings_buff_both),
+                ),
+                selected = prefs.battleBuffDisplay,
+                onSelect = { viewModel.setBattleBuffDisplay(it) },
+            )
+            SettingsCardDivider()
+            SettingsChipRow(
+                icon = Icons.Outlined.AutoAwesome,
+                title = stringResource(R.string.settings_affix_display),
+                options = listOf(
+                    "name" to stringResource(R.string.settings_affix_name),
+                    "effect" to stringResource(R.string.settings_affix_effect),
+                    "both" to stringResource(R.string.settings_affix_both),
+                ),
+                selected = prefs.equipAffixDisplay,
+                onSelect = { viewModel.setEquipAffixDisplay(it) },
+            )
+        }
+    }
+
+    // ── 卡片 3：外观与交互 ─────────────────────────────────────────────────────
+    val appearanceSection: @Composable () -> Unit = {
+        SettingsSectionCard(
+            title = stringResource(R.string.settings_group_appearance),
+            icon = Icons.Outlined.ColorLens,
+        ) {
+            SettingsChipRow(
+                icon = Icons.Outlined.Language,
+                title = stringResource(R.string.settings_language),
+                options = listOf(
+                    "zh" to "简体中文",
+                    "en" to "English",
+                ),
+                selected = prefs.language,
+                onSelect = { viewModel.setLanguage(it) },
+            )
+            SettingsCardDivider()
+            SettingsChipRow(
+                icon = Icons.Outlined.ColorLens,
+                title = stringResource(R.string.settings_theme_mode),
+                options = listOf(
+                    "system" to stringResource(R.string.theme_system),
+                    "light" to stringResource(R.string.theme_light),
+                    "dark" to stringResource(R.string.theme_dark),
+                ),
+                selected = prefs.themeMode,
+                onSelect = { viewModel.setThemeMode(it) },
+            )
+            SettingsCardDivider()
+            SettingsChipRow(
+                icon = Icons.Outlined.ScreenRotation,
+                title = "横屏旋转模式",
+                subtitle = when (prefs.landscapeRotationMode) {
+                    "camera" -> "锁定竖屏框架，图标/文字原地自转，中间双列"
+                    "off" -> "关闭横屏双列，保持传统单列排版"
+                    else -> "原生横屏（推荐）：系统状态栏与返回手势正向，双侧栏 + 中间双列"
+                },
+                options = listOf(
+                    "native" to "原生横屏",
+                    "camera" to "相机式旋转",
+                    "off" to "关闭",
+                ),
+                selected = prefs.landscapeRotationMode,
+                onSelect = { viewModel.setLandscapeRotationMode(it) },
+            )
+            SettingsCardDivider()
+            SettingsSwitchRow(
+                icon = Icons.Outlined.Fullscreen,
+                title = stringResource(R.string.settings_fullscreen),
+                subtitle = stringResource(R.string.settings_fullscreen_subtitle),
+                checked = prefs.fullscreenMode,
+                onCheckedChange = { viewModel.setFullscreenMode(it) },
+            )
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                SettingsCardDivider()
+                SettingsSwitchRow(
+                    icon = Icons.Outlined.AutoMode,
+                    title = stringResource(R.string.settings_dynamic_color),
+                    subtitle = stringResource(R.string.settings_dynamic_color_subtitle),
+                    checked = prefs.dynamicColor,
+                    onCheckedChange = { viewModel.setDynamicColor(it) },
+                )
+            }
+            SettingsCardDivider()
+            SettingsNavRow(
+                icon = Icons.Outlined.Tune,
+                title = "自定义界面",
+                subtitle = "排序二三级菜单顺序、自定义首页模块显示与排序",
+                onClick = { navController.navigate(Screen.SettingsUiLayout.route) },
+            )
+        }
+    }
+
+    // ── 卡片 4：网络与通讯（含手动不限次延迟检测） ────────────────────────────
+    val networkSection: @Composable () -> Unit = {
+        SettingsSectionCard(
+            title = stringResource(R.string.settings_group_network),
+            icon = Icons.Outlined.Router,
+        ) {
+            HvEndpointWithPingSection(
+                currentUrl = prefs.hvBaseUrl,
+                pingState = pingState,
+                onSave = { viewModel.setHvBaseUrl(it) },
+                onPing = { url -> viewModel.pingEndpoint(url) },
+            )
+            SettingsCardDivider()
+            SettingsSwitchRow(
+                icon = Icons.Outlined.Router,
+                title = stringResource(R.string.settings_proxy),
+                subtitle = if (prefs.proxyEnabled && prefs.proxyHost.isNotBlank()) {
+                    val scopeLabel = when (prefs.proxyScope) {
+                        "hv" -> "仅 HV"
+                        "eh" -> "仅 EH"
+                        else -> "HV + EH"
+                    }
+                    "${prefs.proxyType.uppercase()} · ${prefs.proxyHost}:${prefs.proxyPort} ($scopeLabel)"
+                } else {
+                    stringResource(R.string.proxy_disabled)
+                },
+                checked = prefs.proxyEnabled,
+                onCheckedChange = { enabled ->
+                    viewModel.saveProxy(enabled, prefs.proxyType, prefs.proxyHost, prefs.proxyPort, prefs.proxyUser, prefs.proxyPass)
+                },
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 48.dp, end = 14.dp, bottom = 10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = { navController.navigate(Screen.SettingsProxy.route) },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = if (prefs.proxyEnabled && prefs.proxyHost.isNotBlank()) {
+                            stringResource(R.string.proxy_tap_to_edit)
+                        } else {
+                            stringResource(R.string.proxy_configure)
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+        }
+    }
+
+    // ── 卡片 5：数据备份与同步（本地 JSON + WebDAV） ──────────────────────────
+    val backupSection: @Composable () -> Unit = {
+        SettingsSectionCard(
+            title = "数据备份与同步",
+            icon = Icons.Outlined.CloudSync,
+        ) {
+            SettingsNavRow(
+                icon = Icons.Outlined.CloudSync,
+                title = "导入 / 导出与 WebDAV 同步",
+                subtitle = if (prefs.webdavUrl.isNotBlank()) {
+                    "已配置 WebDAV · 支持本地 JSON 与云端备份恢复"
+                } else {
+                    "导出/导入设置、界面布局、战斗规则与快捷宏，支持 WebDAV"
+                },
+                onClick = { navController.navigate(Screen.SettingsBackup.route) },
+            )
+        }
+    }
+
+    // ── 卡片 6：关于 ───────────────────────────────────────────────────────────
+    val aboutSection: @Composable () -> Unit = {
+        SettingsSectionCard(
+            title = stringResource(R.string.settings_group_about),
+            icon = Icons.Outlined.Info,
+        ) {
+            SettingsNavRow(
+                icon = Icons.Outlined.Info,
+                title = stringResource(R.string.settings_about),
+                subtitle = "HentaiverseApp v${BuildConfig.VERSION_NAME}",
+                onClick = { navController.navigate(Screen.SettingsAbout.route) },
+            )
+        }
     }
 
     Scaffold(
@@ -114,604 +406,419 @@ fun SettingsHomeScreen(
             )
         },
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState()),
-        ) {
-
-            // ══ 账号 ══════════════════════════════════════════════════════════
-            SettingsGroupHeader(stringResource(R.string.settings_group_account))
-            SettingsNavigationItem(
-                icon = Icons.Outlined.AccountCircle,
-                title = stringResource(R.string.settings_account),
-                subtitle = stringResource(R.string.settings_account_subtitle),
-                onClick = { navController.navigate(Screen.SettingsAccount.route) },
-            )
-
-            // 遭遇战 / 每日奖励 自动检测开关
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_encounter_monitor)) },
-                supportingContent = {
-                    Text(
-                        stringResource(R.string.settings_encounter_monitor_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                },
-                leadingContent = {
-                    Icon(Icons.Outlined.Notifications, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                },
-                trailingContent = {
-                    Switch(
-                        checked = newsState.autoCheckEnabled,
-                        onCheckedChange = { viewModel.setEncounterAutoCheckEnabled(it) },
-                    )
-                },
-            )
-
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+        if (isLandscape) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                EncounterCheckControls(newsState) { viewModel.checkEncounterNow() }
-                newsState.latestDawnReward?.let { DawnRewardCard(it) }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    accountSection()
+                    gameplaySection()
+                    backupSection()
+                    Spacer(Modifier.height(12.dp))
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    networkSection()
+                    appearanceSection()
+                    aboutSection()
+                    Spacer(Modifier.height(12.dp))
+                }
             }
-
-            // 后台保活前景服务开关（训练完成/半小时遭遇战持续监测）
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_keep_alive_title)) },
-                supportingContent = {
-                    Text(
-                        stringResource(R.string.settings_keep_alive_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                },
-                leadingContent = {
-                    Icon(Icons.Outlined.NotificationsActive, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                },
-                trailingContent = {
-                    Switch(
-                        checked = prefs.keepAliveEnabled,
-                        onCheckedChange = { viewModel.setKeepAliveEnabled(it) },
-                    )
-                },
-            )
-
-            // 忽略电池优化（防国产系统杀后台）
-            ListItem(
-                modifier = Modifier.clickable {
-                    runCatching {
-                        context.startActivity(KeepAliveController.createBatteryOptimizationIntent(context))
-                    }.onFailure {
-                        runCatching {
-                            context.startActivity(KeepAliveController.createBatterySettingsFallbackIntent())
-                        }
-                    }
-                },
-                headlineContent = { Text(stringResource(R.string.settings_battery_whitelist_title)) },
-                supportingContent = {
-                    Text(
-                        stringResource(
-                            if (batteryWhitelisted) R.string.settings_battery_whitelist_on
-                            else R.string.settings_battery_whitelist_off,
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (batteryWhitelisted) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                },
-                leadingContent = {
-                    Icon(Icons.Outlined.BatteryChargingFull, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                },
-                trailingContent = {
-                    Text(
-                        text = stringResource(
-                            if (batteryWhitelisted) R.string.settings_battery_badge_on
-                            else R.string.settings_battery_badge_off,
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (batteryWhitelisted) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.error
-                        },
-                    )
-                },
-            )
-
-            if (prefs.keepAliveEnabled) {
-                Text(
-                    text = stringResource(R.string.settings_keep_alive_oem_tip),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                accountSection()
+                gameplaySection()
+                networkSection()
+                appearanceSection()
+                backupSection()
+                aboutSection()
+                Spacer(Modifier.height(16.dp))
             }
-
-            // ══ 游戏与战斗 ════════════════════════════════════════════════════
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-            SettingsGroupHeader(stringResource(R.string.settings_group_gameplay))
-
-            // Enemy buff display selector (icon / text / both)
-            SettingsInlineSection(title = stringResource(R.string.settings_buff_display), icon = Icons.Outlined.AutoAwesome) {
-                BuffDisplaySelector(
-                    current = prefs.battleBuffDisplay,
-                    onSelect = { viewModel.setBattleBuffDisplay(it) },
-                )
-            }
-
-            SettingsInlineSection(title = stringResource(R.string.settings_affix_display), icon = Icons.Outlined.AutoAwesome) {
-                EquipAffixDisplaySelector(
-                    current = prefs.equipAffixDisplay,
-                    onSelect = { viewModel.setEquipAffixDisplay(it) },
-                )
-            }
-
-            // 战斗界面布局、模块开关与战斗规则（独立全屏页，与战斗内右上角设置完全同步）
-            SettingsNavigationItem(
-                icon = Icons.Outlined.Tune,
-                title = stringResource(R.string.battle_settings_title),
-                subtitle = stringResource(R.string.settings_battle_rules_subtitle, battleRules.count { it.enabled }),
-                onClick = { showBattleSettingsPage = true },
-            )
-
-            // ══ 外观 ══════════════════════════════════════════════════════════
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-            SettingsGroupHeader(stringResource(R.string.settings_group_appearance))
-
-            // Language inline selector
-            SettingsInlineSection(title = stringResource(R.string.settings_language), icon = Icons.Outlined.Language) {
-                LanguageSelector(
-                    current = prefs.language,
-                    onSelect = { viewModel.setLanguage(it) },
-                )
-            }
-
-            // Theme mode inline selector
-            SettingsInlineSection(title = stringResource(R.string.settings_theme_mode), icon = Icons.Outlined.ColorLens) {
-                ThemeModeSelector(
-                    current = prefs.themeMode,
-                    onSelect = { viewModel.setThemeMode(it) },
-                )
-            }
-
-            // Fullscreen immersive toggle (hide Android status & navigation bars)
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_fullscreen)) },
-                supportingContent = {
-                    Text(
-                        stringResource(R.string.settings_fullscreen_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                },
-                leadingContent = {
-                    Icon(Icons.Outlined.Fullscreen, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                },
-                trailingContent = {
-                    Switch(
-                        checked = prefs.fullscreenMode,
-                        onCheckedChange = { viewModel.setFullscreenMode(it) },
-                    )
-                },
-            )
-
-            // Dynamic color toggle (Material You, Android 12+)
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.settings_dynamic_color)) },
-                    supportingContent = { Text(stringResource(R.string.settings_dynamic_color_subtitle), style = MaterialTheme.typography.bodySmall) },
-                    leadingContent = {
-                        Icon(Icons.Outlined.AutoMode, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    },
-                    trailingContent = {
-                        Switch(
-                            checked = prefs.dynamicColor,
-                            onCheckedChange = { viewModel.setDynamicColor(it) },
-                        )
-                    },
-                )
-            }
-
-            // 自定义界面：排序二三级菜单、首页模块排序与开关
-            SettingsNavigationItem(
-                icon = Icons.Outlined.Tune,
-                title = "自定义界面",
-                subtitle = "排序二三级菜单顺序、自定义首页模块显示与排序",
-                onClick = { navController.navigate(Screen.SettingsUiLayout.route) },
-            )
-
-            // ══ 网络 ══════════════════════════════════════════════════════════
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-            SettingsGroupHeader(stringResource(R.string.settings_group_network))
-
-            // HV 通讯地址（官方主站 / alt.hentaiverse.org / 自定义反代）
-            SettingsInlineSection(title = "HV 通讯地址", icon = Icons.Outlined.Language) {
-                HvEndpointSelector(
-                    currentUrl = prefs.hvBaseUrl,
-                    onSave = { viewModel.setHvBaseUrl(it) },
-                )
-            }
-
-            // Proxy inline section
-            SettingsInlineSection(title = stringResource(R.string.settings_proxy), icon = Icons.Outlined.Router) {
-                ProxyInlineSettings(
-                    prefs = prefs,
-                    onToggle = { enabled ->
-                        viewModel.saveProxy(enabled, prefs.proxyType, prefs.proxyHost, prefs.proxyPort, prefs.proxyUser, prefs.proxyPass)
-                    },
-                    onNavigateToFull = { navController.navigate(Screen.SettingsProxy.route) },
-                )
-            }
-
-            // ══ 关于 ══════════════════════════════════════════════════════════
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-            SettingsGroupHeader(stringResource(R.string.settings_group_about))
-            SettingsNavigationItem(
-                icon = Icons.Outlined.Info,
-                title = stringResource(R.string.settings_about),
-                subtitle = "HentaiverseApp ${com.hentaiverse.app.BuildConfig.VERSION_NAME}",
-                onClick = { navController.navigate(Screen.SettingsAbout.route) },
-            )
-
-            Spacer(Modifier.height(24.dp))
         }
     }
 
     BattleSettingsFullScreenHost(
         visible = showBattleSettingsPage,
         prefs = prefs,
-            rules = battleRules,
-            macros = battleMacros,
-            isInBattle = false,
-            equippedWeapon = equippedWeapon,
-            carriedItems = carriedBattleItems,
-            skillCatalog = skillCatalog,
-            onSetBuffDisplay = { viewModel.setBattleBuffDisplay(it) },
-            onSetShowHitEffects = { viewModel.setBattleShowHitEffects(it) },
-            onSetShowLogDrawer = { viewModel.setBattleShowLogDrawer(it) },
-            onSetShowSlot = { slot, enabled ->
-                when (slot) {
-                    BattleModuleSlot.STATUS_BAR -> viewModel.setBattleShowStatusBar(enabled)
-                    BattleModuleSlot.ENEMY_LIST -> viewModel.setBattleShowEnemyList(enabled)
-                    BattleModuleSlot.CUSTOM_BAR -> viewModel.setBattleShowCustomBar(enabled)
-                    BattleModuleSlot.QUICK_BAR -> viewModel.setBattleShowQuickBar(enabled)
-                    BattleModuleSlot.ACTION_BAR -> viewModel.setBattleShowActionBar(enabled)
-                }
-            },
-            onSetLayoutOrder = { viewModel.setBattleLayoutOrder(it) },
-            onToggleRule = { id, enabled -> viewModel.toggleBattleRule(id, enabled) },
-            onMoveRule = { id, delta -> viewModel.moveBattleRule(id, delta) },
-            onDeleteRule = { id -> viewModel.deleteBattleRule(id) },
-            onSaveRule = { rule -> viewModel.saveBattleRule(rule) },
-            onImportRules = { raw, cb -> viewModel.importBattleRules(raw, cb) },
-            onResetRules = { viewModel.resetBattleRules() },
-            onToggleMacro = { id, enabled -> viewModel.toggleBattleMacro(id, enabled) },
-            onMoveMacro = { id, delta -> viewModel.moveBattleMacro(id, delta) },
-            onDeleteMacro = { id -> viewModel.deleteBattleMacro(id) },
-            onSaveMacro = { macro -> viewModel.saveBattleMacro(macro) },
-            onImportMacros = { raw, cb -> viewModel.importBattleMacros(raw, cb) },
+        rules = battleRules,
+        macros = battleMacros,
+        isInBattle = false,
+        equippedWeapon = equippedWeapon,
+        carriedItems = carriedBattleItems,
+        skillCatalog = skillCatalog,
+        onSetBuffDisplay = { viewModel.setBattleBuffDisplay(it) },
+        onSetShowHitEffects = { viewModel.setBattleShowHitEffects(it) },
+        onSetShowLogDrawer = { viewModel.setBattleShowLogDrawer(it) },
+        onSetShowSlot = { slot, enabled ->
+            when (slot) {
+                BattleModuleSlot.STATUS_BAR -> viewModel.setBattleShowStatusBar(enabled)
+                BattleModuleSlot.ENEMY_LIST -> viewModel.setBattleShowEnemyList(enabled)
+                BattleModuleSlot.CUSTOM_BAR -> viewModel.setBattleShowCustomBar(enabled)
+                BattleModuleSlot.QUICK_BAR -> viewModel.setBattleShowQuickBar(enabled)
+                BattleModuleSlot.ACTION_BAR -> viewModel.setBattleShowActionBar(enabled)
+            }
+        },
+        onSetLayoutOrder = { viewModel.setBattleLayoutOrder(it) },
+        onToggleRule = { id, enabled -> viewModel.toggleBattleRule(id, enabled) },
+        onMoveRule = { id, delta -> viewModel.moveBattleRule(id, delta) },
+        onDeleteRule = { id -> viewModel.deleteBattleRule(id) },
+        onSaveRule = { rule -> viewModel.saveBattleRule(rule) },
+        onImportRules = { raw, cb -> viewModel.importBattleRules(raw, cb) },
+        onResetRules = { viewModel.resetBattleRules() },
+        onToggleMacro = { id, enabled -> viewModel.toggleBattleMacro(id, enabled) },
+        onMoveMacro = { id, delta -> viewModel.moveBattleMacro(id, delta) },
+        onDeleteMacro = { id -> viewModel.deleteBattleMacro(id) },
+        onSaveMacro = { macro -> viewModel.saveBattleMacro(macro) },
+        onImportMacros = { raw, cb -> viewModel.importBattleMacros(raw, cb) },
         onResetMacros = { viewModel.resetBattleMacros() },
         onClose = { showBattleSettingsPage = false },
     )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Language Selector
+// Unified Settings Card & Row Components
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun LanguageSelector(current: String, onSelect: (String) -> Unit) {
-    val options = listOf(
-        "zh" to stringResource(R.string.language_simplified_chinese),
-        "en" to stringResource(R.string.language_english),
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { (code, label) ->
-            val selected = current == code
-            Card(
+private fun SettingsSectionCard(
+    title: String,
+    icon: ImageVector,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .clickable { onSelect(code) },
-                colors = CardDefaults.cardColors(
-                    containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
-                                     else MaterialTheme.colorScheme.surfaceVariant,
-                ),
-                elevation = CardDefaults.cardElevation(if (selected) 2.dp else 0.dp),
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SettingsCardDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 14.dp),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+    )
+}
+
+@Composable
+private fun SettingsNavRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    trailingBadge: String? = null,
+    trailingBadgeColor: Color = MaterialTheme.colorScheme.primary,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp),
+        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (trailingBadge != null) {
+            Text(
+                text = trailingBadge,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = trailingBadgeColor,
+            )
+        } else {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp),
+        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingsChipRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    options: List<Pair<String, String>>,
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(start = 34.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            options.forEach { (code, label) ->
+                FilterChip(
+                    selected = selected == code,
+                    onClick = { onSelect(code) },
+                    label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                )
+            }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// HV 通讯地址 + 手动延迟检测（不限次数）
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun HvEndpointWithPingSection(
+    currentUrl: String,
+    pingState: EndpointPingUiState,
+    onSave: (String) -> Unit,
+    onPing: (String) -> Unit,
+) {
+    val normalizedCurrent = AppPreferences.normalizeHvBaseUrl(currentUrl)
+    var draftUrl by remember(normalizedCurrent) { mutableStateOf(normalizedCurrent) }
+    val normalizedDraft = AppPreferences.normalizeHvBaseUrl(draftUrl)
+    val isValid = Regex("""^https?://[A-Za-z0-9.\-]+(:\d+)?(/[^\s]*)?$""").matches(normalizedDraft)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Language,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "HV 通讯地址",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = "支持官方主站、alt.hentaiverse.org 或自定义反代地址",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = draftUrl,
+                onValueChange = { draftUrl = it },
+                placeholder = { Text("https://hentaiverse.org") },
+                isError = draftUrl.isNotBlank() && !isValid,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+            )
+            // 手动触发延迟检测（不限制点击次数）
+            FilledTonalButton(
+                onClick = { onPing(normalizedDraft) },
+                enabled = draftUrl.isNotBlank() && isValid,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+            ) {
+                if (pingState.isPinging) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Outlined.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("测速", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            Button(
+                onClick = {
+                    onSave(normalizedDraft)
+                    draftUrl = normalizedDraft
+                },
+                enabled = draftUrl.isNotBlank() && isValid && !normalizedDraft.equals(normalizedCurrent, ignoreCase = true),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Text(stringResource(R.string.common_save), style = MaterialTheme.typography.labelMedium)
+            }
+        }
+
+        pingState.lastResult?.let { res ->
+            val (badgeColor, summaryText) = when {
+                !res.success -> PING_ERR_COLOR to "连接失败：${res.error ?: "HTTP ${res.statusCode}"}"
+                (res.latencyMs ?: 9999L) < 150L -> PING_OK_COLOR to "延迟 ${res.latencyMs} ms · HTTP ${res.statusCode}（流畅）"
+                (res.latencyMs ?: 9999L) <= 350L -> PING_WARN_COLOR to "延迟 ${res.latencyMs} ms · HTTP ${res.statusCode}（一般）"
+                else -> PING_ERR_COLOR to "延迟 ${res.latencyMs} ms · HTTP ${res.statusCode}（偏高）"
+            }
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = badgeColor.copy(alpha = 0.14f),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (selected) Icon(
-                        Icons.Outlined.CheckCircle, null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    ) else Icon(
-                        Icons.Outlined.Circle, null,
-                        tint = MaterialTheme.colorScheme.outlineVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-        }
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Theme Mode Selector
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun ThemeModeSelector(current: String, onSelect: (String) -> Unit) {
-    val options = listOf(
-        Triple("system", Icons.Outlined.AutoMode,     stringResource(R.string.theme_system)),
-        Triple("light",  Icons.Outlined.BrightnessHigh, stringResource(R.string.theme_light)),
-        Triple("dark",   Icons.Outlined.Brightness4,  stringResource(R.string.theme_dark)),
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { (mode, icon, label) ->
-            val selected = current == mode
-            Card(
-                modifier = Modifier.weight(1f).clickable { onSelect(mode) },
-                colors = CardDefaults.cardColors(
-                    containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
-                                     else MaterialTheme.colorScheme.surfaceVariant,
-                ),
-                elevation = CardDefaults.cardElevation(if (selected) 2.dp else 0.dp),
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        icon, null,
-                        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp),
+                        text = summaryText,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = badgeColor,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        label,
+                        text = "#${pingState.testCount}",
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-        }
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Proxy Inline Settings (quick toggle + summary)
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun BuffDisplaySelector(current: String, onSelect: (String) -> Unit) {
-    val options = listOf(
-        "icon" to stringResource(R.string.settings_buff_icon),
-        "text" to stringResource(R.string.settings_buff_text),
-        "both" to stringResource(R.string.settings_buff_both),
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { (mode, label) ->
-            val selected = current == mode
-            Card(
-                modifier = Modifier.weight(1f).clickable { onSelect(mode) },
-                colors = CardDefaults.cardColors(
-                    containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
-                                     else MaterialTheme.colorScheme.surfaceVariant,
-                ),
-                elevation = CardDefaults.cardElevation(if (selected) 2.dp else 0.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(10.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EquipAffixDisplaySelector(current: String, onSelect: (String) -> Unit) {
-    val options = listOf(
-        "name" to stringResource(R.string.settings_affix_name),
-        "effect" to stringResource(R.string.settings_affix_effect),
-        "both" to stringResource(R.string.settings_affix_both),
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { (mode, label) ->
-            val selected = current == mode
-            Card(
-                modifier = Modifier.weight(1f).clickable { onSelect(mode) },
-                colors = CardDefaults.cardColors(
-                    containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
-                                     else MaterialTheme.colorScheme.surfaceVariant,
-                ),
-                elevation = CardDefaults.cardElevation(if (selected) 2.dp else 0.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(10.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Proxy Inline Settings (quick toggle + summary)
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun ProxyInlineSettings(
-    prefs: com.hentaiverse.app.core.data.preferences.AppPreferences,
-    onToggle: (Boolean) -> Unit,
-    onNavigateToFull: () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Enable/disable toggle row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    if (prefs.proxyEnabled) stringResource(R.string.proxy_enabled) else stringResource(R.string.proxy_disabled),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                )
-                if (prefs.proxyEnabled && prefs.proxyHost.isNotBlank()) {
-                    Text(
-                        "${prefs.proxyType.uppercase()}  ${prefs.proxyHost}:${prefs.proxyPort}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.tertiary,
-                    )
-                }
-            }
-            Switch(
-                checked = prefs.proxyEnabled,
-                onCheckedChange = onToggle,
-            )
-        }
-
-        // Current proxy summary card
-        if (prefs.proxyEnabled && prefs.proxyHost.isNotBlank()) {
-            Card(
-                modifier = Modifier.fillMaxWidth().clickable(onClick = onNavigateToFull),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
-                elevation = CardDefaults.cardElevation(0.dp),
-            ) {
-                Column(modifier = Modifier.padding(10.dp)) {
-                    Text(stringResource(R.string.proxy_server), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onTertiaryContainer)
-                    Text("${prefs.proxyHost}:${prefs.proxyPort}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onTertiaryContainer)
-                    Text(stringResource(R.string.proxy_tap_to_edit), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.7f))
-                }
-            }
-        } else {
-            androidx.compose.material3.OutlinedButton(
-                onClick = onNavigateToFull,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.proxy_configure))
-            }
-        }
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Shared composables
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun SettingsGroupHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.primary,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-    )
-}
-
-@Composable
-private fun SettingsNavigationItem(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-) {
-    ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = { Text(subtitle, style = MaterialTheme.typography.bodySmall) },
-        leadingContent = { Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-        modifier = Modifier.clickable(onClick = onClick),
-    )
-}
-
-/** Expandable settings section with inline controls (no separate navigation). */
-@Composable
-private fun SettingsInlineSection(
-    title: String,
-    icon: ImageVector,
-    content: @Composable () -> Unit,
-) {
-    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.padding(bottom = 10.dp),
-        ) {
-            Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-        }
-        content()
-    }
-}
-
-@Composable
-private fun HvEndpointSelector(
-    currentUrl: String,
-    onSave: (String) -> Unit,
-) {
-    val normalizedCurrent = com.hentaiverse.app.core.data.preferences.AppPreferences.normalizeHvBaseUrl(currentUrl)
-    var draftUrl by remember(normalizedCurrent) { mutableStateOf(normalizedCurrent) }
-    val normalizedDraft = com.hentaiverse.app.core.data.preferences.AppPreferences.normalizeHvBaseUrl(draftUrl)
-    val isValid = Regex("""^https?://[A-Za-z0-9.\-]+(:\d+)?(/[^\s]*)?$""").matches(normalizedDraft)
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        OutlinedTextField(
-            value = draftUrl,
-            onValueChange = { draftUrl = it },
-            placeholder = { Text("https://hentaiverse.org") },
-            isError = draftUrl.isNotBlank() && !isValid,
-            singleLine = true,
-            modifier = Modifier.weight(1f),
-        )
-        Button(
-            onClick = {
-                onSave(normalizedDraft)
-                draftUrl = normalizedDraft
-            },
-            enabled = draftUrl.isNotBlank() && isValid && !normalizedDraft.equals(normalizedCurrent, ignoreCase = true),
-        ) {
-            Text(stringResource(R.string.common_save))
         }
     }
 }

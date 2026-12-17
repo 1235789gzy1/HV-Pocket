@@ -18,9 +18,21 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+enum class ShrineJackpotTier {
+    PEERLESS,
+    LEGENDARY,
+}
+
+data class ShrineJackpotEvent(
+    val tier: ShrineJackpotTier,
+    val equipmentName: String?,
+    val id: Long = System.nanoTime(),
+)
+
 data class ShrineRewardLog(
     val rawMessage: String,
     val equipmentName: String?,
+    val quality: String? = null,
 )
 
 data class BazaarShrineUiState(
@@ -31,6 +43,7 @@ data class BazaarShrineUiState(
     val batchItemName: String = "",
     val page: BazaarShrinePage = BazaarShrinePage(),
     val rewardLogs: List<ShrineRewardLog> = emptyList(),
+    val latestJackpot: ShrineJackpotEvent? = null,
     val errorMessage: String? = null,
     val historyState: ShrineHistoryState = ShrineHistoryState(),
     val forceNewSessionNext: Boolean = false,
@@ -131,15 +144,29 @@ class BazaarShrineViewModel @Inject constructor(
                         ShrineRewardLog(
                             rawMessage = msg,
                             equipmentName = parsed.rewardEquipmentName,
+                            quality = parsedReward.equipmentQuality,
                         )
                     } else {
                         null
+                    }
+
+                    val jackpotEvent = when (parsedReward.equipmentQuality) {
+                        "Peerless" -> ShrineJackpotEvent(
+                            tier = ShrineJackpotTier.PEERLESS,
+                            equipmentName = parsedReward.equipmentName ?: parsed.rewardEquipmentName,
+                        )
+                        "Legendary" -> ShrineJackpotEvent(
+                            tier = ShrineJackpotTier.LEGENDARY,
+                            equipmentName = parsedReward.equipmentName ?: parsed.rewardEquipmentName,
+                        )
+                        else -> null
                     }
 
                     _uiState.update { cur ->
                         cur.copy(
                             page = parsed,
                             rewardLogs = if (newLog != null) (listOf(newLog) + cur.rewardLogs).take(30) else cur.rewardLogs,
+                            latestJackpot = jackpotEvent ?: cur.latestJackpot,
                         )
                     }
 

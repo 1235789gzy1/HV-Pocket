@@ -12,6 +12,7 @@ import com.hentaiverse.app.feature.battle.data.Spell
 import com.hentaiverse.app.feature.character.data.EquippedWeaponSnapshot
 import com.hentaiverse.app.feature.character.data.WeaponCategory
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -311,5 +312,52 @@ class BattleRuleEngineTest {
         val decision = BattleRuleEngine.evaluate(BattleRuleEngine.defaultPresets(), ctx)
         assertTrue(decision is BattleRuleDecision.CastQuickSkill)
         assertEquals("Downburst", (decision as BattleRuleDecision.CastQuickSkill).skill.name)
+    }
+    @Test
+    fun effectDurationCondition_treatsMissingBuffAsZeroTurns() {
+        // 玩家身上完全没有 "Regen"，条件「剩余 <= 80」应当成立（否则永远补不上第一个 buff）
+        val rule = BattleRule(
+            id = "channeling_branch",
+            name = "引导期补增益",
+            enabled = true,
+            logic = ConditionLogic.ALL,
+            conditions = listOf(RuleCondition.PlayerHasEffect("引导")),
+            childRules = listOf(
+                BattleRule(
+                    id = "regen",
+                    name = "补再生",
+                    enabled = true,
+                    logic = ConditionLogic.ALL,
+                    conditions = listOf(
+                        RuleCondition.PlayerEffectDurationCompare("细胞活化", CompareOp.LTE, 80),
+                    ),
+                    action = RuleAction.CastSkill("Regen"),
+                ),
+            ),
+        )
+        val context = BattleRuleContext(
+            equippedWeapon = windStaff,
+            playerVitals = BattleVitals(hpPercent = 90),
+            playerEffects = listOf(BattleEffect(name = "Channeling", durationTurns = 40)),
+            selectedEnemy = BattleEnemy(name = "Goblin", hp = "1000", targetIndex = 1, effects = emptyList()),
+            allEnemies = listOf(BattleEnemy(name = "Goblin", hp = "1000", targetIndex = 1, effects = emptyList())),
+            quickSkills = listOf(
+                QuickSkill(skillId = 312, name = "Regen", iconUrl = "", isFriendly = true, isAvailable = true),
+            ),
+        )
+
+        val decisions = BattleRuleEngine.evaluateAll(listOf(rule), context)
+        assertEquals(1, decisions.size)
+        assertTrue(decisions.first() is BattleRuleDecision.CastQuickSkill)
+        assertEquals("Regen", (decisions.first() as BattleRuleDecision.CastQuickSkill).skill.name)
+
+        // 反向比较（剩余 >= 5）在 buff 缺失时必须为假
+        assertFalse(
+            BattleRuleEngine.matchesConditions(
+                listOf(RuleCondition.PlayerEffectDurationCompare("细胞活化", CompareOp.GTE, 5)),
+                ConditionLogic.ALL,
+                context,
+            ),
+        )
     }
 }

@@ -90,6 +90,7 @@ import com.hentaiverse.app.feature.battle.data.RuleSkillCatalogEntry
 import com.hentaiverse.app.feature.battle.domain.BattleMacro
 import com.hentaiverse.app.feature.battle.domain.BattleMacroEngine
 import com.hentaiverse.app.feature.battle.domain.BattleMacroStep
+import com.hentaiverse.app.feature.battle.domain.MacroConfirmMode
 import com.hentaiverse.app.feature.battle.domain.MacroTriggerMode
 import java.util.UUID
 
@@ -123,7 +124,7 @@ fun BattleMacrosPage(
     // 删除宏前二次确认
     var pendingDeleteMacro by remember { mutableStateOf<BattleMacro?>(null) }
 
-    LaunchedEffect(macros) {
+    LaunchedEffect(macros, draggingMacroId) {
         if (draggingMacroId == null) {
             localMacros = macros
         }
@@ -325,6 +326,24 @@ fun BattleMacrosPage(
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                     )
                                 }
+                                if (macro.confirmMode != MacroConfirmMode.NONE) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+                                    ) {
+                                        Text(
+                                            text = when (macro.confirmMode) {
+                                                MacroConfirmMode.DOUBLE_TAP -> "双击确认"
+                                                MacroConfirmMode.LONG_PRESS_3S -> "长按3秒"
+                                                MacroConfirmMode.NONE -> ""
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
                                 Switch(
                                     checked = macro.enabled,
                                     onCheckedChange = { onToggle(macro.id, it) },
@@ -498,6 +517,12 @@ fun BattleMacroEditPage(
     var triggerMode by remember(existingMacro?.id) {
         mutableStateOf(existingMacro?.triggerMode ?: MacroTriggerMode.SEQUENTIAL)
     }
+    var confirmMode by remember(existingMacro?.id) {
+        mutableStateOf(existingMacro?.confirmMode ?: MacroConfirmMode.NONE)
+    }
+    var hapticFeedback by remember(existingMacro?.id) {
+        mutableStateOf(existingMacro?.hapticFeedback ?: true)
+    }
     val steps = remember(existingMacro?.id) {
         mutableStateListOf<BattleMacroStep>().apply {
             existingMacro?.steps?.let { addAll(it) }
@@ -528,6 +553,8 @@ fun BattleMacroEditPage(
                 name = macroName.trim().ifBlank { "自定义宏" },
                 enabled = existingMacro?.enabled ?: true,
                 triggerMode = triggerMode,
+                confirmMode = confirmMode,
+                hapticFeedback = hapticFeedback,
                 steps = steps.toList(),
             )
         )
@@ -600,6 +627,71 @@ fun BattleMacroEditPage(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+
+            // 防误触二次确认与振动反馈
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("防误触二次确认", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        FilterChip(
+                            selected = confirmMode == MacroConfirmMode.NONE,
+                            onClick = { confirmMode = MacroConfirmMode.NONE },
+                            label = { Text("关闭（单击直接触发）", style = MaterialTheme.typography.labelSmall) },
+                        )
+                        FilterChip(
+                            selected = confirmMode == MacroConfirmMode.DOUBLE_TAP,
+                            onClick = { confirmMode = MacroConfirmMode.DOUBLE_TAP },
+                            label = { Text("点击 2 次触发", style = MaterialTheme.typography.labelSmall) },
+                        )
+                        FilterChip(
+                            selected = confirmMode == MacroConfirmMode.LONG_PRESS_3S,
+                            onClick = { confirmMode = MacroConfirmMode.LONG_PRESS_3S },
+                            label = { Text("长按 3 秒触发", style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                    Text(
+                        text = when (confirmMode) {
+                            MacroConfirmMode.NONE -> "单击按钮即刻触发，适合高频治疗或常规增益。"
+                            MacroConfirmMode.DOUBLE_TAP -> "第 1 次点击进入「待确认」状态（3 秒内再次点击触发，超时自动取消），防止误触贵重消耗品。"
+                            MacroConfirmMode.LONG_PRESS_3S -> "需持续按住满 3 秒（按钮显示蓄力进度）才触发，中途松手自动取消，适合终极秘药/珍贵卷轴。"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("振动反馈", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(
+                                text = when (confirmMode) {
+                                    MacroConfirmMode.NONE -> "触发时给予轻短振确认。"
+                                    MacroConfirmMode.DOUBLE_TAP -> "第 1 次误触拦截时双短振提醒，第 2 次确认触发时强振反馈。"
+                                    MacroConfirmMode.LONG_PRESS_3S -> "按住蓄力每秒阶梯递增振动，满 3 秒触发强振，中途松手轻振提示取消。"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = hapticFeedback,
+                            onCheckedChange = { hapticFeedback = it },
+                        )
+                    }
                 }
             }
 
@@ -709,9 +801,12 @@ fun BattleMacroEditPage(
                                     }
                                     IconButton(
                                         onClick = {
-                                            steps.removeAt(idx)
-                                            stepIds.removeAt(idx)
-                                            if (editingStepId == stepId) editingStepId = null
+                                            val curIdx = stepIds.indexOf(stepId)
+                                            if (curIdx in steps.indices) {
+                                                steps.removeAt(curIdx)
+                                                stepIds.removeAt(curIdx)
+                                                if (editingStepId == stepId) editingStepId = null
+                                            }
                                         },
                                         modifier = Modifier.size(32.dp),
                                     ) {

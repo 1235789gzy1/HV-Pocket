@@ -48,13 +48,18 @@ fun HvItemIcon(name: String, modifier: Modifier = Modifier) {
     if (resource != null) {
         Image(painterResource(resource), contentDescription = name, modifier = modifier)
     } else {
-        androidx.compose.foundation.layout.Box(modifier, contentAlignment = androidx.compose.ui.Alignment.Center) {
-            androidx.compose.material3.Icon(
-                androidx.compose.material.icons.Icons.Outlined.Inventory2,
-                contentDescription = null,
-                modifier = Modifier,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        val vectorSpec = androidx.compose.runtime.remember(name) { resolveItemArtSpec(name) }
+        if (vectorSpec != null) {
+            HvItemVectorCanvas(spec = vectorSpec, modifier = modifier)
+        } else {
+            androidx.compose.foundation.layout.Box(modifier, contentAlignment = androidx.compose.ui.Alignment.Center) {
+                androidx.compose.material3.Icon(
+                    androidx.compose.material.icons.Icons.Outlined.Inventory2,
+                    contentDescription = null,
+                    modifier = Modifier,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

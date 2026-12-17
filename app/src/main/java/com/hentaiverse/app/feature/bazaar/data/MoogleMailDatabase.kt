@@ -27,6 +27,7 @@ import javax.inject.Singleton
  * Room 持久化实体：保存收件箱 / 已读 / 发件箱的每一封莫古力邮件（含正文与附件），
  * 防止 HentaiVerse 服务器自动清理过期邮件后丢失历史记录。
  */
+@kotlinx.serialization.Serializable
 @Entity(
     tableName = "moogle_mails",
     primaryKeys = ["world", "mailId"],
@@ -62,6 +63,7 @@ data class MoogleMailEntity(
  * 记录发件时附带的装备链接（equipId / equipKey / equipUrl）。
  * 因为莫古力发件箱/已领取邮件正文只保留装备名称，发件瞬间先落库，后续同步发件箱详情时自动关联回填。
  */
+@kotlinx.serialization.Serializable
 @Entity(tableName = "sent_equip_links")
 data class SentEquipLinkEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -95,6 +97,9 @@ interface SentEquipLinkDao {
 
     @Query("UPDATE sent_equip_links SET matchedMailId = :mailId WHERE id = :id")
     suspend fun markMatched(id: Long, mailId: String)
+
+    @Query("SELECT * FROM sent_equip_links ORDER BY sentAtMillis DESC")
+    suspend fun getAll(): List<SentEquipLinkEntity>
 }
 
 @Dao
@@ -122,6 +127,9 @@ interface MoogleMailDao {
 
     @Query("UPDATE moogle_mails SET isOnServer = 0 WHERE world = :world AND folder = :folder AND isOnServer = 1")
     suspend fun markAllInFolderAsArchived(world: String, folder: String)
+
+    @Query("SELECT * FROM moogle_mails ORDER BY updatedAtMillis DESC")
+    suspend fun getAll(): List<MoogleMailEntity>
 }
 
 @Database(

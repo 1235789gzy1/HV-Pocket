@@ -22,6 +22,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.ui.layout.AdaptiveTwoColumnContainer
 import com.hentaiverse.app.core.hv.HvDictionary
 import com.hentaiverse.app.core.ui.components.EquipFilterEmptyState
 import com.hentaiverse.app.core.ui.components.EquipmentFilterSortBar
@@ -37,6 +38,8 @@ import com.hentaiverse.app.navigation.Screen
 
 @Composable
 internal fun BattleSubTabRow(navController: NavController, selected: Battlefield) {
+    // 横屏双列模式下，二级标签卡由 NavHost 侧边栏统一展示，不再占用顶部高度
+    if (com.hentaiverse.app.core.ui.layout.LocalIsLandscape.current) return
     val orderedKeys = com.hentaiverse.app.core.data.preferences.LocalUiLayoutConfig.current.normalizedBattleTabs()
     val orderedFields = orderedKeys.map { key ->
         when (key) {
@@ -198,7 +201,11 @@ fun BattleRingOfBloodScreen(
                                 )
                             }
                         }
-                        robPage?.challenges.orEmpty().forEach { ch ->
+                        AdaptiveTwoColumnContainer(
+                            items = robPage?.challenges.orEmpty(),
+                            horizontalSpacing = 10.dp,
+                            verticalSpacing = 10.dp,
+                        ) { ch ->
                             ArenaChallengeCard(
                                 ch = ch,
                                 isEntering = uiState.isEntering,
@@ -498,7 +505,11 @@ fun BattleItemWorldScreen(
                         EquipFilterEmptyState(onReset = { iwFilterState = iwFilterState.reset() })
                     }
                     else -> {
-                        filteredIw.items.forEach { item ->
+                        AdaptiveTwoColumnContainer(
+                            items = filteredIw.items,
+                            horizontalSpacing = 10.dp,
+                            verticalSpacing = 8.dp,
+                        ) { item ->
                             Card(
                                 modifier = Modifier.fillMaxWidth().clickable(enabled = !uiState.isEntering && item.entryAction != null) {
                                     pendingItem = item

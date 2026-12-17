@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -7,22 +9,58 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val signingProps = Properties().apply {
+    val file = rootProject.file("secrets.properties")
+    if (file.isFile) {
+        file.inputStream().use { load(it) }
+    }
+}
+
+val releaseStoreFilePath: String? = System.getenv("KEYSTORE_PATH")
+    ?.takeIf { it.isNotBlank() }
+    ?: signingProps.getProperty("storeFile")?.takeIf { it.isNotBlank() }
+val releaseStorePassword: String? = System.getenv("KEYSTORE_PASSWORD")
+    ?.takeIf { it.isNotBlank() }
+    ?: signingProps.getProperty("storePassword")?.takeIf { it.isNotBlank() }
+val releaseKeyAlias: String? = System.getenv("KEY_ALIAS")
+    ?.takeIf { it.isNotBlank() }
+    ?: signingProps.getProperty("keyAlias")?.takeIf { it.isNotBlank() }
+val releaseKeyPassword: String? = System.getenv("KEY_PASSWORD")
+    ?.takeIf { it.isNotBlank() }
+    ?: signingProps.getProperty("keyPassword")?.takeIf { it.isNotBlank() }
+val hasReleaseSigning: Boolean = !releaseStoreFilePath.isNullOrBlank() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank() &&
+    rootProject.file(releaseStoreFilePath).isFile
+
 android {
     namespace = "com.hentaiverse.app"
     compileSdk = 35
 
     defaultConfig {
         applicationId = "com.hentaiverse.app"
-        minSdk = 35
+        minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.3.0-beta4"
+        versionCode = 7
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // Only build for arm64-v8a (Android 15+, 64-bit)
+        // Only build for arm64-v8a (Android 8.0+, 64-bit)
         ndk {
             abiFilters += "arm64-v8a"
+        }
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file(releaseStoreFilePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
         }
     }
 
@@ -30,6 +68,9 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

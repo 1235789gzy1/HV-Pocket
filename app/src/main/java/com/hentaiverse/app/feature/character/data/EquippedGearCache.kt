@@ -33,7 +33,7 @@ enum class WeaponCategory(val zhLabel: String, val enLabel: String) {
                 q in setOf("staff", "法杖", "杖") -> STAFF
                 q in setOf("one_handed", "one-handed", "1h", "单手", "单手武器") -> ONE_HANDED
                 q in setOf("two_handed", "two-handed", "2h", "双手", "双手武器") -> TWO_HANDED
-                q in setOf("shield", "buckler", "kite", "force shield", "盾", "盾牌", "圆盾", "鸢盾", "力场盾") -> SHIELD
+                q in setOf("shield", "盾", "盾牌") -> SHIELD
                 q in setOf("empty", "none", "空", "空手", "无", "空手/无") -> EMPTY
                 else -> null
             }

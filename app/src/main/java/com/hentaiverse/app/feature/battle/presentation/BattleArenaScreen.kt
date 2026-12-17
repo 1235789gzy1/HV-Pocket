@@ -45,6 +45,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.ui.layout.AdaptiveTwoColumnContainer
 import com.hentaiverse.app.feature.battle.data.ArenaChallenge
 import com.hentaiverse.app.navigation.Screen
 
@@ -162,7 +163,11 @@ fun BattleArenaScreen(
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        uiState.challenges.forEach { ch ->
+                        AdaptiveTwoColumnContainer(
+                            items = uiState.challenges,
+                            horizontalSpacing = 10.dp,
+                            verticalSpacing = 10.dp,
+                        ) { ch ->
                             ArenaChallengeCard(
                                 ch = ch,
                                 isEntering = uiState.isEntering,

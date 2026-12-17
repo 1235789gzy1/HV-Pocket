@@ -1,12 +1,18 @@
 package com.hentaiverse.app.feature.settings.presentation
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.outlined.NetworkCheck
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,6 +27,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.data.preferences.AppPreferences
 
 /**
  * Proxy Settings — full configuration page.
@@ -43,19 +50,25 @@ fun ProxySettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val prefs by viewModel.prefs.collectAsStateWithLifecycle()
+    val pingState by viewModel.pingState.collectAsStateWithLifecycle()
 
     // Local state for form fields
     var enabled  by remember(prefs.proxyEnabled) { mutableStateOf(prefs.proxyEnabled) }
     var type     by remember(prefs.proxyType)    { mutableStateOf(prefs.proxyType) }
+    var scope    by remember(prefs.proxyScope)   { mutableStateOf(prefs.proxyScope) }
     var host     by remember(prefs.proxyHost)    { mutableStateOf(prefs.proxyHost) }
     var portStr  by remember(prefs.proxyPort)    { mutableStateOf(prefs.proxyPort.toString()) }
     var user     by remember(prefs.proxyUser)    { mutableStateOf(prefs.proxyUser) }
     var pass     by remember(prefs.proxyPass)    { mutableStateOf(prefs.proxyPass) }
+    var ehBaseUrl by remember(prefs.ehBaseUrl)   { mutableStateOf(prefs.ehBaseUrl) }
     var showPass by remember { mutableStateOf(false) }
+    var advancedExpanded by remember { mutableStateOf(true) }
     var saved    by remember { mutableStateOf(false) }
 
     val port = portStr.toIntOrNull() ?: 7890
     val isValid = host.isNotBlank() && port in 1..65535
+    val normalizedEh = AppPreferences.normalizeEhBaseUrl(ehBaseUrl)
+    val ehUrlValid = Regex("""^https?://[A-Za-z0-9.\-]+(:\d+)?(/[^\s]*)?$""").matches(normalizedEh)
 
     Scaffold(
         topBar = {
@@ -175,16 +188,164 @@ fun ProxySettingsScreen(
                 }
             }
 
+            // ── 高级设置（代理作用范围：HV / EH / 两者 + 自定义 EH 通讯地址） ──────────
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { advancedExpanded = !advancedExpanded }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Outlined.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            Text("高级设置", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Icon(
+                            imageVector = if (advancedExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    AnimatedVisibility(visible = advancedExpanded) {
+                        Column(
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            HorizontalDivider(thickness = 0.5.dp)
+
+                            // 代理范围选择（HV / EH / 两者）
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("代理生效范围", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                Text(
+                                    text = when (scope) {
+                                        "hv" -> "仅代理 HV 游戏请求（战斗/市场/角色），E-Hentai 新闻/Hath/货币交易直连"
+                                        "eh" -> "仅代理 E-Hentai 请求（新闻/遭遇战/Hath/货币交易），HV 游戏直连（适合 alt 直连加速）"
+                                        else -> "HV 游戏与 E-Hentai 全部流量均走代理"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    listOf(
+                                        "both" to "两者 (HV+EH)",
+                                        "hv" to "仅 HV",
+                                        "eh" to "仅 EH",
+                                    ).forEach { (code, label) ->
+                                        FilterChip(
+                                            selected = scope == code,
+                                            onClick = { scope = code; saved = false },
+                                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(thickness = 0.5.dp)
+
+                            // 自定义 EH 通讯地址（用于新闻、Hath 能力、货币交易等 e-hentai.org 接口）
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("EH 通讯地址", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                    if (!normalizedEh.equals(AppPreferences.DEFAULT_EH_BASE_URL, ignoreCase = true)) {
+                                        TextButton(
+                                            onClick = { ehBaseUrl = AppPreferences.DEFAULT_EH_BASE_URL; saved = false },
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                            modifier = Modifier.height(26.dp),
+                                        ) {
+                                            Text("恢复默认", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = "用于遭遇战/每日新闻、Hath 能力与货币交易请求，支持填写自定义反代地址。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    OutlinedTextField(
+                                        value = ehBaseUrl,
+                                        onValueChange = { ehBaseUrl = it; saved = false },
+                                        placeholder = { Text(AppPreferences.DEFAULT_EH_BASE_URL) },
+                                        isError = ehBaseUrl.isNotBlank() && !ehUrlValid,
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                                        textStyle = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    FilledTonalButton(
+                                        onClick = { viewModel.pingEndpoint(normalizedEh) },
+                                        enabled = ehBaseUrl.isNotBlank() && ehUrlValid,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                    ) {
+                                        if (pingState.isPinging) {
+                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        } else {
+                                            Icon(Icons.Outlined.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("测速", style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
+                                }
+                                pingState.lastResult?.takeIf { it.url.equals(normalizedEh, ignoreCase = true) }?.let { res ->
+                                    Text(
+                                        text = if (res.success) {
+                                            "EH 测速 #${pingState.testCount}：${res.latencyMs} ms · HTTP ${res.statusCode}"
+                                        } else {
+                                            "EH 测速 #${pingState.testCount} 失败：${res.error ?: "HTTP ${res.statusCode}"}"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (res.success) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // ── Save button ───────────────────────────────────────────────────
             Button(
                 onClick = {
-                    viewModel.saveProxy(enabled, type, host, port, user, pass)
+                    viewModel.saveProxy(
+                        enabled = enabled,
+                        type = type,
+                        host = host,
+                        port = port,
+                        user = user,
+                        pass = pass,
+                        scope = scope,
+                        ehBaseUrl = normalizedEh,
+                    )
+                    ehBaseUrl = normalizedEh
                     saved = true
                 },
                 modifier = Modifier.fillMaxWidth().height(52.dp),
-                enabled = !enabled || isValid,
+                enabled = (!enabled || isValid) && (ehBaseUrl.isBlank() || ehUrlValid),
             ) {
-                Text(if (saved) "✓  ${stringResource(R.string.common_save)}d" else stringResource(R.string.common_save),
+                Text(if (saved) "✓  ${stringResource(R.string.common_saved)}" else stringResource(R.string.common_save),
                      style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
             }
 

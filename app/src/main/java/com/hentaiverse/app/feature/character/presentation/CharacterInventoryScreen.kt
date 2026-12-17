@@ -1,9 +1,11 @@
 package com.hentaiverse.app.feature.character.presentation
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +20,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -28,6 +31,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
+import com.hentaiverse.app.core.ui.layout.adaptiveItems
+import com.hentaiverse.app.core.ui.layout.rememberLandscapeHeaderCollapsible
 import com.hentaiverse.app.core.hv.HvDictionary
 import com.hentaiverse.app.core.ui.components.HvSubTabRow
 import com.hentaiverse.app.feature.character.data.BattleSlotEntry
@@ -38,12 +44,13 @@ import java.util.Locale
 import kotlin.math.roundToLong
 
 /** CHARACTER → 物品 (ss=it) — 实时物品栏 + 战斗快捷栏装备/卸下 + 市场参考估值 */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun CharacterInventoryScreen(navController: NavController) {
     val viewModel: CharacterInventoryViewModel = hiltViewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val language = ConfigurationCompat.getLocales(LocalConfiguration.current)[0]?.language ?: "en"
+    val isLandscape = LocalIsLandscape.current
     val numberFmt = remember { NumberFormat.getNumberInstance(Locale.US) }
 
     var activeSection by remember { mutableIntStateOf(0) } // 0 = Inventory, 1 = Battle Slots
@@ -91,134 +98,215 @@ fun CharacterInventoryScreen(navController: NavController) {
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                expandedHeight = 44.dp,
-                title = { Text(stringResource(R.string.nav_character)) },
-                actions = {
-                    IconButton(onClick = { viewModel.refresh() }, enabled = !state.isLoading && !state.isSubmitting) {
-                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sub_refresh))
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-            )
-        },
-    ) { ip ->
+    Scaffold { ip ->
         Column(Modifier.fillMaxSize().padding(ip)) {
-            CharacterSubTabRow(navController, selectedLogicalIndex = 4)
             if (state.isLoading || state.isSubmitting) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
 
             if (!state.isLoggedIn) {
+                TopAppBar(
+                    expandedHeight = 44.dp,
+                    title = { Text(stringResource(R.string.nav_character)) },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                )
+                CharacterSubTabRow(navController, selectedLogicalIndex = 4)
                 Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     Text(stringResource(R.string.sub_not_logged_in), color = MaterialTheme.colorScheme.error)
                 }
                 return@Column
             }
 
-            state.errorMessage?.let { err ->
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            stringResource(R.string.sub_network_error, err),
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f),
+            // 统一滚动头部：标题栏、二级标签、库存总估值、库存/快捷栏切换均随列表自然滚出，最终顶部仅吸顶保留分类筛选
+            val inventoryTopChrome: LazyListScope.() -> Unit = {
+                item(key = "inv_top_chrome") {
+                    Column(Modifier.fillMaxWidth()) {
+                        TopAppBar(
+                            expandedHeight = 44.dp,
+                            title = { Text(stringResource(R.string.nav_character)) },
+                            actions = {
+                                IconButton(onClick = { viewModel.refresh() }, enabled = !state.isLoading && !state.isSubmitting) {
+                                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sub_refresh))
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                         )
-                        TextButton(onClick = { viewModel.refresh() }) {
-                            Text(stringResource(R.string.sub_retry))
+                        CharacterSubTabRow(navController, selectedLogicalIndex = 4)
+
+                        state.errorMessage?.let { err ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        stringResource(R.string.sub_network_error, err),
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = { viewModel.refresh() }) {
+                                        Text(stringResource(R.string.sub_retry))
+                                    }
+                                }
+                            }
+                        }
+
+                        state.statusMessage?.let { msg ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        msg,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    IconButton(onClick = { viewModel.clearStatusMessage() }, modifier = Modifier.size(28.dp)) {
+                                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+
+                        val occupiedCount = remember(state.battleSlots) { state.battleSlots.count { it.isOccupied } }
+                        val totalValueText = "${numberFmt.format(state.totalInventoryValue.roundToLong())} C"
+
+                        if (isLandscape) {
+                            // 横屏下对齐道具店样式：总估值 + 物品/快捷栏切换芯片 + 紧凑搜索框合并为一行
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Column {
+                                    Text(
+                                        text = totalValueText,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.secondary,
+                                        maxLines = 1,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.sub_inv_total_value_sub, state.items.size, state.pricedItemCount),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                                if (state.battleSlots.isNotEmpty()) {
+                                    FilterChip(
+                                        selected = activeSection == 0,
+                                        onClick = { activeSection = 0 },
+                                        label = { Text(stringResource(R.string.sub_inv_tab_items)) },
+                                    )
+                                    FilterChip(
+                                        selected = activeSection == 1,
+                                        onClick = { activeSection = 1 },
+                                        label = { Text("${stringResource(R.string.sub_inv_tab_slots)} ($occupiedCount/${state.battleSlots.size})") },
+                                    )
+                                }
+                                if (activeSection == 0) {
+                                    OutlinedTextField(
+                                        value = state.searchQuery,
+                                        onValueChange = { viewModel.setSearchQuery(it) },
+                                        modifier = Modifier.weight(1f),
+                                        placeholder = { Text(stringResource(R.string.sub_search_items_hint), style = MaterialTheme.typography.bodySmall) },
+                                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                        trailingIcon = if (state.searchQuery.isNotEmpty()) {
+                                            {
+                                                IconButton(onClick = { viewModel.setSearchQuery("") }) {
+                                                    Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                }
+                                            }
+                                        } else null,
+                                        textStyle = MaterialTheme.typography.bodySmall,
+                                        singleLine = true,
+                                    )
+                                }
+                            }
+                        } else {
+                            // 竖屏下对齐道具店样式：估值 + 物品/快捷栏切换芯片一行，下方紧接搜索框
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${stringResource(R.string.sub_inv_total_value)}: $totalValueText",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.secondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.sub_inv_total_value_sub, state.items.size, state.pricedItemCount),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                                if (state.battleSlots.isNotEmpty()) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        FilterChip(
+                                            selected = activeSection == 0,
+                                            onClick = { activeSection = 0 },
+                                            label = { Text(stringResource(R.string.sub_inv_tab_items)) },
+                                        )
+                                        FilterChip(
+                                            selected = activeSection == 1,
+                                            onClick = { activeSection = 1 },
+                                            label = { Text("${stringResource(R.string.sub_inv_tab_slots)} ($occupiedCount/${state.battleSlots.size})") },
+                                        )
+                                    }
+                                }
+                            }
+                            if (activeSection == 0) {
+                                OutlinedTextField(
+                                    value = state.searchQuery,
+                                    onValueChange = { viewModel.setSearchQuery(it) },
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                                    placeholder = { Text(stringResource(R.string.sub_search_items_hint)) },
+                                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                    trailingIcon = if (state.searchQuery.isNotEmpty()) {
+                                        {
+                                            IconButton(onClick = { viewModel.setSearchQuery("") }) {
+                                                Icon(Icons.Default.Clear, contentDescription = null)
+                                            }
+                                        }
+                                    } else null,
+                                    singleLine = true,
+                                )
+                            }
                         }
                     }
                 }
-            }
-
-            state.statusMessage?.let { msg ->
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            msg,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(onClick = { viewModel.clearStatusMessage() }, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                }
-            }
-
-            // Total Inventory Value Header Card
-            Card(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column {
-                        Text(
-                            stringResource(R.string.sub_inv_total_value),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                        Text(
-                            stringResource(R.string.sub_inv_total_value_sub, state.items.size, state.pricedItemCount),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                        )
-                    }
-                    Text(
-                        "${numberFmt.format(state.totalInventoryValue.roundToLong())} C",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                }
-            }
-
-            // Section Toggle: Inventory / Battle Slots
-            if (state.battleSlots.isNotEmpty()) {
-                val occupiedCount = remember(state.battleSlots) { state.battleSlots.count { it.isOccupied } }
-                HvSubTabRow(
-                    tabs = listOf(
-                        stringResource(R.string.sub_inv_tab_items),
-                        "${stringResource(R.string.sub_inv_tab_slots)} ($occupiedCount/${state.battleSlots.size})",
-                    ),
-                    selectedIndex = activeSection,
-                    onTabSelected = { activeSection = it },
-                )
             }
 
             if (activeSection == 1) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(bottom = 12.dp),
                 ) {
+                    inventoryTopChrome()
                     item(key = "slot_hint") {
                         Text(
                             text = stringResource(R.string.sub_inv_slot_tap_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                         )
                     }
                     groupedSlots.forEach { (cat, slots) ->
@@ -232,7 +320,7 @@ fun CharacterInventoryScreen(navController: NavController) {
                                 modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 4.dp),
                             )
                         }
-                        items(slots, key = { "slot_${it.slotId}_${it.slotLabel}" }) { slot ->
+                        adaptiveItems(slots, isLandscape = isLandscape, key = { "slot_${it.slotId}_${it.slotLabel}" }) { slot ->
                             val displayName = if (!slot.isOccupied) {
                                 stringResource(R.string.sub_inv_slot_empty)
                             } else {
@@ -346,56 +434,51 @@ fun CharacterInventoryScreen(navController: NavController) {
                     }
                 }
             } else {
-                // Search Bar
-                OutlinedTextField(
-                    value = state.searchQuery,
-                    onValueChange = { viewModel.setSearchQuery(it) },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                    placeholder = { Text(stringResource(R.string.sub_search_items_hint)) },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    trailingIcon = if (state.searchQuery.isNotEmpty()) {
-                        {
-                            IconButton(onClick = { viewModel.setSearchQuery("") }) {
-                                Icon(Icons.Default.Clear, contentDescription = null)
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 12.dp),
+                ) {
+                    inventoryTopChrome()
+
+                    // Category Chips（吸顶常驻显示）
+                    stickyHeader(key = "inv_sticky_categories") {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 1.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                FilterChip(
+                                    selected = state.selectedCategory == null,
+                                    onClick = { viewModel.setSelectedCategory(null) },
+                                    label = { Text(stringResource(R.string.sub_all)) },
+                                )
+                                presentCategories.forEach { cat ->
+                                    FilterChip(
+                                        selected = state.selectedCategory == cat,
+                                        onClick = {
+                                            viewModel.setSelectedCategory(if (state.selectedCategory == cat) null else cat)
+                                        },
+                                        label = { Text(stringResource(categoryLabelRes(cat))) },
+                                    )
+                                }
                             }
                         }
-                    } else null,
-                    singleLine = true,
-                )
-
-                // Category Chips
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    FilterChip(
-                        selected = state.selectedCategory == null,
-                        onClick = { viewModel.setSelectedCategory(null) },
-                        label = { Text(stringResource(R.string.sub_all)) },
-                    )
-                    presentCategories.forEach { cat ->
-                        FilterChip(
-                            selected = state.selectedCategory == cat,
-                            onClick = {
-                                viewModel.setSelectedCategory(if (state.selectedCategory == cat) null else cat)
-                            },
-                            label = { Text(stringResource(categoryLabelRes(cat))) },
-                        )
                     }
-                }
 
-                if (filteredItems.isEmpty() && !state.isLoading) {
-                    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                        Text(stringResource(R.string.sub_empty_list), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    ) {
+                    if (filteredItems.isEmpty() && !state.isLoading) {
+                        item(key = "inv_empty") {
+                            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                                Text(stringResource(R.string.sub_empty_list), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    } else {
                         groupedItems.forEach { (category, catItems) ->
                             item(key = "header_${category.name}") {
                                 Text(
@@ -406,7 +489,7 @@ fun CharacterInventoryScreen(navController: NavController) {
                                     modifier = Modifier.padding(start = 12.dp, top = 10.dp, bottom = 4.dp),
                                 )
                             }
-                            items(catItems, key = { "${it.entry.itemId}_${it.entry.name}" }) { item ->
+                            adaptiveItems(catItems, isLandscape = isLandscape, key = { "${it.entry.itemId}_${it.entry.name}" }) { item ->
                                 val translated = HvDictionary.item(item.entry.name, language)
                                 val desc = HvDictionary.itemDescription(item.entry.name, language)
                                 val equippedSlots = equippedSlotsByItemId[item.entry.itemId].orEmpty()

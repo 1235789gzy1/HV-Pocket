@@ -19,13 +19,38 @@ import com.hentaiverse.app.feature.character.data.EquippedGearCache
 import com.hentaiverse.app.feature.character.data.EquippedWeaponSnapshot
 import com.hentaiverse.app.feature.news.data.NewsMonitorState
 import com.hentaiverse.app.feature.news.domain.NewsMonitorManager
+import com.hentaiverse.app.feature.settings.data.AppBackupManager
+import com.hentaiverse.app.feature.settings.data.BackupRestoreSummary
+import com.hentaiverse.app.feature.settings.data.EndpointPingResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+data class EndpointPingUiState(
+    val isPinging: Boolean = false,
+    val lastResult: EndpointPingResult? = null,
+    val testCount: Int = 0,
+)
+
+data class BackupUidMismatch(
+    val sourceLabel: String,
+    val backupMemberId: String,
+    val currentMemberId: String,
+    val rawJson: String,
+)
+
+data class BackupUiState(
+    val isBusy: Boolean = false,
+    val statusMessage: String? = null,
+    val isError: Boolean = false,
+    val pendingMismatch: BackupUidMismatch? = null,
+)
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -37,6 +62,7 @@ class SettingsViewModel @Inject constructor(
     private val battleMacroRepository: BattleMacroRepository,
     private val equippedGearCache: EquippedGearCache,
     private val equippedBattleItemsCache: EquippedBattleItemsCache,
+    private val backupManager: AppBackupManager,
 ) : ViewModel() {
 
     val prefs: StateFlow<AppPreferences> = repo.prefs.stateIn(
@@ -85,7 +111,10 @@ class SettingsViewModel @Inject constructor(
     fun setThemeMode(mode: String) = viewModelScope.launch { repo.setThemeMode(mode) }
     fun setDynamicColor(enabled: Boolean) = viewModelScope.launch { repo.setDynamicColor(enabled) }
     fun setFullscreenMode(enabled: Boolean) = viewModelScope.launch { repo.setFullscreenMode(enabled) }
+    fun setInPlaceRotation(enabled: Boolean) = viewModelScope.launch { repo.setInPlaceRotation(enabled) }
+    fun setLandscapeRotationMode(mode: String) = viewModelScope.launch { repo.setLandscapeRotationMode(mode) }
     fun setHvBaseUrl(url: String) = viewModelScope.launch { repo.setHvBaseUrl(url) }
+    fun setEhBaseUrl(url: String) = viewModelScope.launch { repo.setEhBaseUrl(url) }
     fun setBattleBuffDisplay(mode: String) = viewModelScope.launch { repo.setBattleBuffDisplay(mode) }
     fun setBattleShowHitEffects(enabled: Boolean) = viewModelScope.launch { repo.setBattleShowHitEffects(enabled) }
     fun setBattleShowStatusBar(enabled: Boolean) = viewModelScope.launch { repo.setBattleShowStatusBar(enabled) }
@@ -114,17 +143,159 @@ class SettingsViewModel @Inject constructor(
     fun saveProxy(
         enabled: Boolean, type: String, host: String, port: Int,
         user: String = "", pass: String = "",
+        scope: String? = null,
+        ehBaseUrl: String? = null,
     ) = viewModelScope.launch {
-        repo.saveProxy(enabled, type, host, port, user, pass)
+        repo.saveProxy(enabled, type, host, port, user, pass, scope = scope, ehBaseUrl = ehBaseUrl)
         webViewProxyManager.applyProxy(
             prefs.value.copy(
                 proxyEnabled = enabled,
                 proxyType = type,
+                proxyScope = scope ?: prefs.value.proxyScope,
                 proxyHost = host,
                 proxyPort = port,
                 proxyUser = user,
                 proxyPass = pass,
+                ehBaseUrl = ehBaseUrl ?: prefs.value.ehBaseUrl,
             )
         )
+    }
+
+    // ── 手动通讯延迟检测（不限制点击次数） ──────────────────────────────────────
+    private val _pingState = MutableStateFlow(EndpointPingUiState())
+    val pingState: StateFlow<EndpointPingUiState> = _pingState.asStateFlow()
+
+    fun pingEndpoint(url: String) = viewModelScope.launch {
+        val nextCount = _pingState.value.testCount + 1
+        _pingState.value = _pingState.value.copy(isPinging = true, testCount = nextCount)
+        val result = backupManager.pingEndpoint(url)
+        _pingState.value = _pingState.value.copy(isPinging = false, lastResult = result)
+    }
+
+    // ── 数据备份与恢复（本地 JSON + WebDAV） ────────────────────────────────────
+    private val _backupState = MutableStateFlow(BackupUiState())
+    val backupState: StateFlow<BackupUiState> = _backupState.asStateFlow()
+
+    fun currentMemberId(): String? = backupManager.currentMemberId()
+
+    fun clearBackupMessage() {
+        _backupState.value = _backupState.value.copy(statusMessage = null, isError = false)
+    }
+
+    fun dismissUidMismatch() {
+        _backupState.value = _backupState.value.copy(pendingMismatch = null)
+    }
+
+    fun confirmUidMismatchImport() {
+        val pending = _backupState.value.pendingMismatch ?: return
+        _backupState.value = _backupState.value.copy(pendingMismatch = null)
+        performImport(pending.rawJson, pending.sourceLabel)
+    }
+
+    fun exportBackupJson(onReady: (Result<String>) -> Unit) = viewModelScope.launch {
+        _backupState.value = BackupUiState(isBusy = true)
+        val res = runCatching { backupManager.exportBackupJson() }
+        _backupState.value = BackupUiState(isBusy = false)
+        onReady(res)
+    }
+
+    fun importBackupJson(rawJson: String, sourceLabel: String = "本地恢复") {
+        val backupUid = backupManager.peekBackupMemberId(rawJson)
+        val currentUid = backupManager.currentMemberId()
+        if (backupUid != null && currentUid != null && backupUid != currentUid) {
+            _backupState.value = BackupUiState(
+                isBusy = false,
+                pendingMismatch = BackupUidMismatch(
+                    sourceLabel = sourceLabel,
+                    backupMemberId = backupUid,
+                    currentMemberId = currentUid,
+                    rawJson = rawJson,
+                ),
+            )
+            return
+        }
+        performImport(rawJson, sourceLabel)
+    }
+
+    private fun performImport(rawJson: String, sourceLabel: String) = viewModelScope.launch {
+        _backupState.value = BackupUiState(isBusy = true)
+        val res = backupManager.importBackupJson(rawJson)
+        _backupState.value = res.fold(
+            onSuccess = { summary ->
+                BackupUiState(
+                    isBusy = false,
+                    statusMessage = "$sourceLabel 成功：${formatRestoreSummary(summary)}",
+                    isError = false,
+                )
+            },
+            onFailure = { e ->
+                BackupUiState(
+                    isBusy = false,
+                    statusMessage = "$sourceLabel 失败：${e.localizedMessage ?: e.javaClass.simpleName}",
+                    isError = true,
+                )
+            },
+        )
+    }
+
+    fun saveWebDavConfig(url: String, user: String, pass: String, fileName: String) = viewModelScope.launch {
+        repo.saveWebDavConfig(url, user, pass, fileName)
+        _backupState.value = BackupUiState(isBusy = false, statusMessage = "WebDAV 配置已保存", isError = false)
+    }
+
+    fun testWebDav(url: String, user: String, pass: String, fileName: String) = viewModelScope.launch {
+        repo.saveWebDavConfig(url, user, pass, fileName)
+        _backupState.value = BackupUiState(isBusy = true)
+        val res = backupManager.testWebDav(url, user, pass)
+        _backupState.value = res.fold(
+            onSuccess = { msg -> BackupUiState(isBusy = false, statusMessage = msg, isError = false) },
+            onFailure = { e -> BackupUiState(isBusy = false, statusMessage = e.localizedMessage ?: "连接失败", isError = true) },
+        )
+    }
+
+    fun uploadToWebDav(url: String, user: String, pass: String, fileName: String) = viewModelScope.launch {
+        repo.saveWebDavConfig(url, user, pass, fileName)
+        _backupState.value = BackupUiState(isBusy = true)
+        val res = backupManager.uploadToWebDav(url, user, pass, fileName)
+        _backupState.value = res.fold(
+            onSuccess = { msg -> BackupUiState(isBusy = false, statusMessage = msg, isError = false) },
+            onFailure = { e -> BackupUiState(isBusy = false, statusMessage = e.localizedMessage ?: "上传失败", isError = true) },
+        )
+    }
+
+    fun downloadFromWebDav(url: String, user: String, pass: String, fileName: String) = viewModelScope.launch {
+        repo.saveWebDavConfig(url, user, pass, fileName)
+        _backupState.value = BackupUiState(isBusy = true)
+        val rawRes = backupManager.downloadWebDavRawJson(url, user, pass, fileName)
+        rawRes.fold(
+            onSuccess = { rawJson ->
+                importBackupJson(rawJson, sourceLabel = "WebDAV 恢复")
+            },
+            onFailure = { e ->
+                _backupState.value = BackupUiState(
+                    isBusy = false,
+                    statusMessage = "WebDAV 下载失败：${e.localizedMessage ?: e.javaClass.simpleName}",
+                    isError = true,
+                )
+            },
+        )
+    }
+
+    fun notifyLocalBackupMessage(message: String, isError: Boolean = false) {
+        _backupState.value = BackupUiState(isBusy = false, statusMessage = message, isError = isError)
+    }
+
+    private fun formatRestoreSummary(s: BackupRestoreSummary): String = buildString {
+        s.memberId?.let { append("[UID $it] ") }
+        append("已恢复 ")
+        val parts = mutableListOf<String>()
+        if (s.restoredPrefs) parts += "基础设置"
+        if (s.restoredLayout) parts += "界面布局"
+        if (s.rulesCount > 0) parts += "${s.rulesCount} 条规则"
+        if (s.macrosCount > 0) parts += "${s.macrosCount} 个快捷宏"
+        if (s.mailCount > 0) parts += "${s.mailCount} 封邮寄记录"
+        if (s.monsterLogCount > 0) parts += "${s.monsterLogCount} 条怪物送礼"
+        if (s.shrineSessionCount > 0) parts += "${s.shrineSessionCount} 条献祭历史"
+        append(if (parts.isEmpty()) "配置" else parts.joinToString("、"))
     }
 }

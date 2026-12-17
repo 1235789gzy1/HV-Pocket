@@ -47,6 +47,17 @@ enum class MacroTriggerMode {
     BATCH_ALL,
 }
 
+/** 快捷宏防误触（二次确认）方式。 */
+@Serializable
+enum class MacroConfirmMode {
+    /** 关闭：单击直接触发。 */
+    NONE,
+    /** 点击 2 次触发（3 秒内再次点击确认，防误触）。 */
+    DOUBLE_TAP,
+    /** 长按 3 秒触发（按住蓄力满 3 秒后触发，中途松手取消）。 */
+    LONG_PRESS_3S,
+}
+
 /** 一条快捷宏栏位按钮配置。 */
 @Serializable
 data class BattleMacro(
@@ -54,6 +65,8 @@ data class BattleMacro(
     val name: String,
     val enabled: Boolean = true,
     val triggerMode: MacroTriggerMode = MacroTriggerMode.SEQUENTIAL,
+    val confirmMode: MacroConfirmMode = MacroConfirmMode.NONE,
+    val hapticFeedback: Boolean = true,
     val steps: List<BattleMacroStep> = emptyList(),
 )
 
@@ -354,6 +367,7 @@ object BattleMacroEngine {
     private val LEGACY_SKILL_ALIASES_TO_EN: Map<String, String> = mapOf(
         "治愈术" to "Cure",
         "再生术" to "Regen",
+        "细胞活化" to "Regen",
         "完全治疗术" to "Full-Cure",
         "保护" to "Protection",
         "守护" to "Protection",
@@ -410,11 +424,14 @@ object BattleMacroEngine {
 
     private fun hasPlayerBuff(page: BattlePage, query: String): Boolean {
         val q = query.trim().lowercase()
+        if (q.isEmpty()) return false
+        val exactOnly = q == "regen" || q == "再生" || q == "细胞活化"
         return page.playerEffects.any { eff ->
             val en = eff.name.trim().lowercase()
-            if (en == q || en.contains(q)) return@any true
             val zh = BattleLogTranslator.displayEffectName(eff.name, "zh").trim().lowercase()
-            zh == q || zh.contains(q)
+            if (en == q || zh == q) return@any true
+            if (exactOnly) return@any false
+            en.contains(q) || zh.contains(q)
         }
     }
 
@@ -433,11 +450,12 @@ object BattleMacroEngine {
         val canonicalQ = canonicalizeSkillQuery(query).trim().lowercase()
         if (canonicalQ.isEmpty()) return false
         val en = actualEn.trim().lowercase()
-        // 优先匹配服务端原始英文名，仅在自定义中文输入时才回退中文词典
-        if (en == canonicalQ || en.contains(canonicalQ)) return true
         val rawQ = query.trim().lowercase()
         val zh = BattleLogTranslator.displayEffectName(actualEn, "zh").trim().lowercase()
-        return zh == rawQ || zh.contains(rawQ)
+        // 优先精确匹配服务端原始英文名或中文译名，避免 "Cure" 误命中 "Full-Cure"
+        if (en == canonicalQ || zh == rawQ) return true
+        if (canonicalQ == "cure" || rawQ == "治愈术") return false
+        return en.contains(canonicalQ) || zh.contains(rawQ)
     }
 
     fun defaultMacros(): List<BattleMacro> = listOf(

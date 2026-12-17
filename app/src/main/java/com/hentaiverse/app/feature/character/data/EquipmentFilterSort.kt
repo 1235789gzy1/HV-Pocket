@@ -16,6 +16,8 @@ enum class EquipSortOption {
     PREFIX_ASC,
     SUFFIX_ASC,
     NAME_ASC,
+    /** 按装备评分（Base Roll 均值的百分制）从高到低。 */
+    RATING_DESC,
     ;
 
     /** 是否有可比较的排序键（用于 UI 显示当前排序）。 */
@@ -91,6 +93,8 @@ data class ParsedEquipEntry<T>(
     val suffixCategory: AffixColorCategory,
     /** 小写后的完整名称，用于关键词筛选。 */
     val nameLower: String = "",
+    /** 装备评分（0..100），用于「按评分」排序。 */
+    val ratingScore: Double = 0.0,
 )
 
 /**
@@ -109,6 +113,8 @@ object EquipmentFilterSortEngine {
         nameSelector: (T) -> String,
         qualitySelector: (T) -> EquipmentQuality,
         affixDisplayMode: EquipAffixDisplayMode = EquipAffixDisplayMode.NAME_AND_EFFECT,
+        /** 评分取值器（0..100），用于「按评分」排序。 */
+        ratingSelector: (T) -> Double = { 0.0 },
     ): List<ParsedEquipEntry<T>> {
         return items.mapIndexed { index, item ->
             val rawName = nameSelector(item)
@@ -126,6 +132,7 @@ object EquipmentFilterSortEngine {
                 suffixKey = suffixKey,
                 suffixCategory = parts.suffixCategory,
                 nameLower = rawName.lowercase(Locale.ROOT),
+                ratingScore = runCatching { ratingSelector(item) }.getOrDefault(0.0),
             )
         }
     }
@@ -244,6 +251,11 @@ object EquipmentFilterSortEngine {
             )
             EquipSortOption.NAME_ASC -> filtered.sortedWith(
                 compareBy<ParsedEquipEntry<T>> { it.nameLower }
+                    .thenByDescending { it.quality.grade }
+                    .thenBy { it.originalIndex },
+            )
+            EquipSortOption.RATING_DESC -> filtered.sortedWith(
+                compareByDescending<ParsedEquipEntry<T>> { it.ratingScore }
                     .thenByDescending { it.quality.grade }
                     .thenBy { it.originalIndex },
             )

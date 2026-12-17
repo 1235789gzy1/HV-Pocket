@@ -274,6 +274,7 @@ private data class RuleDropRequest(val source: RuleDragSource, val targetKey: St
 private object RuleDragTracker {
     val bounds: MutableMap<String, androidx.compose.ui.geometry.Rect> = mutableMapOf()
     var source by mutableStateOf<RuleDragSource?>(null)
+    var offsetX by mutableStateOf(0f)
     var offsetY by mutableStateOf(0f)
     var targetKey by mutableStateOf<String?>(null)
     var dropRequest by mutableStateOf<RuleDropRequest?>(null)
@@ -287,6 +288,7 @@ private object RuleDragTracker {
 
     fun start(src: RuleDragSource) {
         source = src
+        offsetX = 0f
         offsetY = 0f
         targetKey = null
         // 记下起点的中心：拖动过程中块自身会位移，若实时读 bounds 会导致指针位置漂移
@@ -296,13 +298,18 @@ private object RuleDragTracker {
         }
     }
 
-    fun drag(deltaY: Float) {
+    /** 2D 拖动命中测试（支持横向 FlowRow 条件胶囊互换，也支持纵向跨层级互换）。返回是否切换了新目标（用于触发触觉反馈）。 */
+    fun drag(deltaX: Float, deltaY: Float): Boolean {
+        offsetX += deltaX
         offsetY += deltaY
-        val selfKey = source?.let { ruleDragKey(it) } ?: return
-        val cy = startCenterY + offsetY
-        targetKey = bounds.entries.firstOrNull { (key, rect) ->
-            key != selfKey && rect.contains(Offset(startCenterX, cy))
+        val selfKey = source?.let { ruleDragKey(it) } ?: return false
+        val pt = Offset(startCenterX + offsetX, startCenterY + offsetY)
+        val nextTarget = bounds.entries.firstOrNull { (key, rect) ->
+            key != selfKey && rect.contains(pt)
         }?.key
+        val changed = nextTarget != targetKey && nextTarget != null
+        targetKey = nextTarget
+        return changed
     }
 
     fun end() {
@@ -321,6 +328,7 @@ private object RuleDragTracker {
 
     fun reset() {
         source = null
+        offsetX = 0f
         offsetY = 0f
         targetKey = null
     }
@@ -350,10 +358,12 @@ private fun swapRuleNodes(root: BattleRule, idA: String, idB: String): BattleRul
     val nodeB = findNodeById(root, idB) ?: return root
     return if (isDescendant(nodeA, idB) || isDescendant(nodeB, idA)) {
         val afterA = updateNodeById(root, idA) {
-            it.copy(logic = nodeB.logic, conditions = nodeB.conditions, action = nodeB.action)
+            it.copy(logic = nodeB.logic, conditions = nodeB.conditions)
+                .withActions(nodeB.effectiveActions)
         }
         updateNodeById(afterA, idB) {
-            it.copy(logic = nodeA.logic, conditions = nodeA.conditions, action = nodeA.action)
+            it.copy(logic = nodeA.logic, conditions = nodeA.conditions)
+                .withActions(nodeA.effectiveActions)
         }
     } else {
         replaceNodeById(root, idA, nodeB, idB, nodeA)
@@ -515,6 +525,23 @@ fun BattleRuleEditPage(
 
     var swapSelection by remember { mutableStateOf<RuleSwapSelection?>(null) }
 
+    // 退出或重新进入编辑页时清空全局拖动坐标缓存，防止旧节点残影误命中
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        RuleDragTracker.bounds.clear()
+        RuleDragTracker.reset()
+        onDispose {
+            RuleDragTracker.bounds.clear()
+            RuleDragTracker.reset()
+        }
+    }
+
+    // 拖动过程命中新目标时触发一次轻触觉反馈，明确告知玩家「松手即可交换」
+    LaunchedEffect(RuleDragTracker.targetKey) {
+        if (RuleDragTracker.source != null && RuleDragTracker.targetKey != null) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
     // 拖动结束：按落点类型把块交换/移动到目标位置
     LaunchedEffect(RuleDragTracker.dropRequest) {
         val request = RuleDragTracker.dropRequest ?: return@LaunchedEffect
@@ -523,12 +550,6 @@ fun BattleRuleEditPage(
         // 拖动开始时为了高亮走过的 onLongPress* 会把块标记为选中，落点处理完立刻清掉
         swapSelection = null
     }
-
-    // ── 节点拖动：长按顶盖开始拖动，拖到另一个积木上松手即交换/调整层级 ──
-    var draggingNodeId by remember { mutableStateOf<String?>(null) }
-    var draggingOffsetY by remember { mutableStateOf(0f) }
-    var draggingTargetId by remember { mutableStateOf<String?>(null) }
-    val nodeBounds = remember { mutableMapOf<String, androidx.compose.ui.geometry.Rect>() }
 
     Scaffold(
         topBar = {
@@ -851,18 +872,32 @@ private fun RuleCBlockNode(
     val isNodePicked = swapSelection == RuleSwapSelection.Node(node.id)
     val isNodeSwapTarget = swapSelection != null && !isNodePicked
 
-    // 长按拖动：块跟随手指、拖到另一块上高亮，松手即交换/调整层级
+    // 长按拖动：块浮起放大带阴影跟随手指、悬停目标高亮描边 + 轻震动反馈，松手即交换/调整层级
     val dragActive = RuleDragTracker.isDragging(RuleDragSource.Node(node.id))
     val dragTarget = RuleDragTracker.targetKey == "node:${node.id}"
+    val anyDragging = RuleDragTracker.source != null
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .zIndex(if (dragActive) 2f else 0f)
+            .zIndex(if (dragActive) 10f else if (dragTarget) 2f else 0f)
             .graphicsLayer {
-                if (dragActive) {
-                    translationY = RuleDragTracker.offsetY
-                    alpha = 0.92f
+                when {
+                    dragActive -> {
+                        translationX = RuleDragTracker.offsetX
+                        translationY = RuleDragTracker.offsetY
+                        scaleX = 1.03f
+                        scaleY = 1.03f
+                        shadowElevation = 24f
+                        alpha = 0.95f
+                    }
+                    dragTarget -> {
+                        scaleX = 1.015f
+                        scaleY = 1.015f
+                    }
+                    anyDragging -> {
+                        alpha = 0.78f
+                    }
                 }
             }
             .onGloballyPositioned { RuleDragTracker.bounds["node:${node.id}"] = it.boundsInRoot() },
@@ -875,11 +910,17 @@ private fun RuleCBlockNode(
                 bottomEnd = 10.dp,
                 bottomStart = 0.dp,
             ),
-            color = if (dragTarget) blockColor.copy(alpha = 1f) else blockColor,
+            color = if (dragTarget) Color(0xFF00897B) else blockColor,
             border = BorderStroke(
-                width = if (isNodePicked) 2.5.dp else if (isNodeSwapTarget) 1.5.dp else 1.dp,
+                width = when {
+                    dragTarget -> 3.dp
+                    dragActive || isNodePicked -> 2.5.dp
+                    isNodeSwapTarget -> 1.5.dp
+                    else -> 1.dp
+                },
                 color = when {
-                    isNodePicked -> Color(0xFFFFF176)
+                    dragTarget -> Color(0xFF64FFDA)
+                    dragActive || isNodePicked -> Color(0xFFFFF176)
                     isNodeSwapTarget -> Color.White.copy(alpha = 0.9f)
                     else -> borderColor
                 },
@@ -894,7 +935,7 @@ private fun RuleCBlockNode(
                         },
                         onDrag = { change, amount ->
                             change.consume()
-                            RuleDragTracker.drag(amount.y)
+                            RuleDragTracker.drag(amount.x, amount.y)
                         },
                         onDragEnd = { RuleDragTracker.end() },
                         onDragCancel = { RuleDragTracker.reset() },
@@ -925,6 +966,20 @@ private fun RuleCBlockNode(
                             fontWeight = FontWeight.ExtraBold,
                             style = MaterialTheme.typography.titleSmall,
                         )
+                        if (dragTarget) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color(0xFF64FFDA),
+                            ) {
+                                Text(
+                                    text = "松手交换",
+                                    color = Color(0xFF00382E),
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
                         if (node.conditions.size >= 2) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
@@ -991,11 +1046,21 @@ private fun RuleCBlockNode(
                         val condIsTarget = RuleDragTracker.targetKey == condKey
                         Box(
                             modifier = Modifier
-                                .zIndex(if (condDragging) 2f else 0f)
+                                .zIndex(if (condDragging) 10f else if (condIsTarget) 2f else 0f)
                                 .graphicsLayer {
-                                    if (condDragging) {
-                                        translationY = RuleDragTracker.offsetY
-                                        alpha = 0.9f
+                                    when {
+                                        condDragging -> {
+                                            translationX = RuleDragTracker.offsetX
+                                            translationY = RuleDragTracker.offsetY
+                                            scaleX = 1.08f
+                                            scaleY = 1.08f
+                                            shadowElevation = 20f
+                                            alpha = 0.95f
+                                        }
+                                        condIsTarget -> {
+                                            scaleX = 1.06f
+                                            scaleY = 1.06f
+                                        }
                                     }
                                 }
                                 .onGloballyPositioned { RuleDragTracker.bounds[condKey] = it.boundsInRoot() }
@@ -1007,7 +1072,7 @@ private fun RuleCBlockNode(
                                         },
                                         onDrag = { change, amount ->
                                             change.consume()
-                                            RuleDragTracker.drag(amount.y)
+                                            RuleDragTracker.drag(amount.x, amount.y)
                                         },
                                         onDragEnd = { RuleDragTracker.end() },
                                         onDragCancel = { RuleDragTracker.reset() },
@@ -1108,11 +1173,21 @@ private fun RuleCBlockNode(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .zIndex(if (actionDragging) 2f else 0f)
+                            .zIndex(if (actionDragging) 10f else if (actionIsTarget) 2f else 0f)
                             .graphicsLayer {
-                                if (actionDragging) {
-                                    translationY = RuleDragTracker.offsetY
-                                    alpha = 0.9f
+                                when {
+                                    actionDragging -> {
+                                        translationX = RuleDragTracker.offsetX
+                                        translationY = RuleDragTracker.offsetY
+                                        scaleX = 1.04f
+                                        scaleY = 1.04f
+                                        shadowElevation = 20f
+                                        alpha = 0.95f
+                                    }
+                                    actionIsTarget -> {
+                                        scaleX = 1.02f
+                                        scaleY = 1.02f
+                                    }
                                 }
                             }
                             .onGloballyPositioned { RuleDragTracker.bounds[actionKey] = it.boundsInRoot() }
@@ -1124,7 +1199,7 @@ private fun RuleCBlockNode(
                                     },
                                     onDrag = { change, amount ->
                                         change.consume()
-                                        RuleDragTracker.drag(amount.y)
+                                        RuleDragTracker.drag(amount.x, amount.y)
                                     },
                                     onDragEnd = { RuleDragTracker.end() },
                                     onDragCancel = { RuleDragTracker.reset() },
@@ -1697,22 +1772,42 @@ private fun ConditionToolboxSheet(
     onAddCondition: (RuleCondition) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val condTypes = listOf(
-        "主手类型", "主手前缀", "主手后缀",
-        "副手类型", "副手前缀", "副手后缀",
-        "怪物状态", "自身状态", "所有怪物状态",
-        "自身效果剩余", "怪物效果剩余",
-        "自身资源比较", "怪物血量比较", "存活怪数>=",
-    )
-    var condTypeIdx by remember { mutableIntStateOf(0) }
+    // 合并后的五大条件分类（底层仍产出完全兼容的 RuleCondition 序列化对象）：
+    // 0=装备条件(主/副手 × 种类/前缀/后缀), 1=状态效果(怪物/自身/所有怪 × 拥有/剩余回合),
+    // 2=自身资源, 3=怪物血量, 4=存活怪数
+    val condCategories = listOf("装备条件", "状态效果", "自身资源", "怪物血量", "存活怪数")
+    var categoryIdx by remember { mutableIntStateOf(0) }
+    var equipHand by remember { mutableIntStateOf(0) } // 0=主手, 1=副手
+    var equipAttr by remember { mutableIntStateOf(0) } // 0=种类, 1=前缀, 2=后缀
+    var effectTarget by remember { mutableIntStateOf(0) } // 0=选中怪物, 1=自身, 2=所有存活怪物
+    var effectMode by remember { mutableIntStateOf(0) } // 0=拥有状态, 1=剩余回合
     var condNegated by remember { mutableStateOf(false) }
     var condValue by remember { mutableStateOf("法杖") }
     var durationOp by remember { mutableStateOf(CompareOp.LTE) }
     var durationTurns by remember { mutableStateOf("3") }
-    // 资源/血量比较支持任选资源与比较符，不再硬编码「HP 小于 30%」
     var vitalKind by remember { mutableStateOf(VitalKind.HP) }
     var vitalOp by remember { mutableStateOf(CompareOp.LT) }
     var targetHpOp by remember { mutableStateOf(CompareOp.LT) }
+    var enemyCountOp by remember { mutableStateOf(CompareOp.GTE) }
+
+    fun defaultValueForCurrent(): String = when (categoryIdx) {
+        0 -> when {
+            equipHand == 0 && equipAttr == 0 -> "法杖"
+            equipHand == 0 && equipAttr == 1 -> "疾风"
+            equipHand == 0 && equipAttr == 2 -> "毁灭"
+            equipHand == 1 && equipAttr == 0 -> "盾牌"
+            equipHand == 1 && equipAttr == 1 -> "盾化"
+            else -> "屠戮"
+        }
+        1 -> when {
+            effectTarget == 1 && effectMode == 0 -> "生命火花"
+            effectTarget == 1 && effectMode == 1 -> "细胞活化"
+            else -> "陷危"
+        }
+        2 -> "30"
+        3 -> "50"
+        else -> "2"
+    }
 
     val prefixPresets = remember {
         val core = listOf("疾风", "灼热", "极寒", "闪电", "神圣", "恶魔", "虚空", "魔光", "神秘", "充能", "盾化", "残暴")
@@ -1733,57 +1828,123 @@ private fun ConditionToolboxSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("积木箱 · 条件积木", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
 
+            // 顶层 5 大分类
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                condTypes.forEachIndexed { idx, label ->
+                condCategories.forEachIndexed { idx, label ->
                     FilterChip(
-                        selected = condTypeIdx == idx,
+                        selected = categoryIdx == idx,
                         onClick = {
-                            condTypeIdx = idx
-                            condValue = when (idx) {
-                                0 -> "法杖"
-                                1 -> "疾风"
-                                2 -> "毁灭"
-                                3 -> "盾牌"
-                                4 -> "盾化"
-                                5 -> "屠戮"
-                                6 -> "陷危"
-                                7 -> "生命火花"
-                                8 -> "陷危"
-                                9 -> "再生"
-                                10 -> "陷危"
-                                11 -> "30"
-                                12 -> "50"
-                                else -> "2"
-                            }
-                            if (idx == 8) condNegated = true
+                            categoryIdx = idx
+                            condValue = defaultValueForCurrent()
+                            if (idx == 1 && effectTarget == 2) condNegated = true
                         },
                         label = { Text(label, style = MaterialTheme.typography.labelSmall) },
                     )
                 }
             }
 
+            // 子维度切换：装备条件（主/副手 + 种类/前缀/后缀）
+            if (categoryIdx == 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("部位", style = MaterialTheme.typography.labelSmall)
+                    listOf("主手", "副手").forEachIndexed { i, lbl ->
+                        FilterChip(
+                            selected = equipHand == i,
+                            onClick = {
+                                equipHand = i
+                                condValue = defaultValueForCurrent()
+                            },
+                            label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Text("属性", style = MaterialTheme.typography.labelSmall)
+                    listOf("种类", "前缀", "后缀").forEachIndexed { i, lbl ->
+                        FilterChip(
+                            selected = equipAttr == i,
+                            onClick = {
+                                equipAttr = i
+                                condValue = defaultValueForCurrent()
+                            },
+                            label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                }
+            }
+
+            // 子维度切换：状态效果（怪物/自身/所有怪 + 拥有/剩余回合）
+            if (categoryIdx == 1) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf("选中怪物", "自身", "所有存活怪").forEachIndexed { i, lbl ->
+                        FilterChip(
+                            selected = effectTarget == i,
+                            onClick = {
+                                effectTarget = i
+                                if (i == 2) {
+                                    effectMode = 0
+                                    condNegated = true
+                                }
+                                condValue = defaultValueForCurrent()
+                            },
+                            label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                    if (effectTarget != 2) {
+                        listOf("拥有状态", "剩余回合").forEachIndexed { i, lbl ->
+                            FilterChip(
+                                selected = effectMode == i,
+                                onClick = {
+                                    effectMode = i
+                                    condValue = defaultValueForCurrent()
+                                },
+                                label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+                }
+            }
+
             // 带官方图标的状态选单或品类快捷选单
-            when (condTypeIdx) {
-                6, 8, 10 -> EffectPresetStrip(options = DEBUFF_PRESETS, selectedLabel = condValue, onPick = { condValue = it })
-                7, 9 -> EffectPresetStrip(options = BUFF_PRESETS, selectedLabel = condValue, onPick = { condValue = it })
+            when {
+                categoryIdx == 1 && effectTarget != 1 ->
+                    EffectPresetStrip(options = DEBUFF_PRESETS, selectedLabel = condValue, onPick = { condValue = it })
+                categoryIdx == 1 && effectTarget == 1 ->
+                    EffectPresetStrip(options = BUFF_PRESETS, selectedLabel = condValue, onPick = { condValue = it })
                 else -> {
-                    val quickOptions = when (condTypeIdx) {
-                        0 -> listOf("法杖", "单手武器", "双手武器")
-                        1, 4 -> prefixPresets
-                        2, 5 -> suffixPresets
-                        3 -> listOf("盾牌", "单手武器", "空手/无")
-                        11, 12 -> listOf("20", "30", "40", "50", "70")
+                    val quickOptions = when (categoryIdx) {
+                        0 -> when {
+                            equipHand == 0 && equipAttr == 0 -> listOf(
+                                "法杖", "单手武器", "双手武器",
+                                "斧", "棍", "西洋剑", "短剑", "胁差", "匕首",
+                                "长剑", "太刀", "刺剑", "战锤", "镰刀", "战斧", "长戟",
+                            )
+                            equipHand == 1 && equipAttr == 0 -> listOf(
+                                "盾牌", "单手武器", "空手/无",
+                                "小圆盾", "鸢盾", "力场盾",
+                                "斧", "棍", "西洋剑", "短剑", "胁差", "匕首",
+                            )
+                            equipAttr == 1 -> prefixPresets
+                            else -> suffixPresets
+                        }
+                        2, 3 -> listOf("20", "30", "40", "50", "70")
                         else -> listOf("1", "2", "3", "4", "5")
                     }
-                    // 与技能/状态选择一致：平铺自动换行，不再横向滚动
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1800,7 +1961,7 @@ private fun ConditionToolboxSheet(
                 }
             }
 
-            if (condTypeIdx == 11) {
+            if (categoryIdx == 2) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1821,19 +1982,27 @@ private fun ConditionToolboxSheet(
                     }
                 }
             }
-            if (condTypeIdx == 11 || condTypeIdx == 12) {
+            if (categoryIdx == 2 || categoryIdx == 3 || categoryIdx == 4) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("比较", style = MaterialTheme.typography.labelSmall)
-                    val currentOp = if (condTypeIdx == 11) vitalOp else targetHpOp
+                    val currentOp = when (categoryIdx) {
+                        2 -> vitalOp
+                        3 -> targetHpOp
+                        else -> enemyCountOp
+                    }
                     listOf(CompareOp.LT, CompareOp.LTE, CompareOp.GT, CompareOp.GTE, CompareOp.EQ).forEach { op ->
                         FilterChip(
                             selected = currentOp == op,
                             onClick = {
-                                if (condTypeIdx == 11) vitalOp = op else targetHpOp = op
+                                when (categoryIdx) {
+                                    2 -> vitalOp = op
+                                    3 -> targetHpOp = op
+                                    else -> enemyCountOp = op
+                                }
                             },
                             label = { Text(op.symbol, style = MaterialTheme.typography.labelSmall) },
                         )
@@ -1841,7 +2010,7 @@ private fun ConditionToolboxSheet(
                 }
             }
 
-            if (condTypeIdx == 9 || condTypeIdx == 10) {
+            if (categoryIdx == 1 && effectTarget != 2 && effectMode == 1) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1887,21 +2056,25 @@ private fun ConditionToolboxSheet(
                 onClick = {
                     val v = condValue.trim()
                     if (v.isEmpty()) return@Button
-                    val cond = when (condTypeIdx) {
-                        0 -> RuleCondition.WeaponCategoryIs(v, condNegated)
-                        1 -> RuleCondition.WeaponPrefixIs(v, condNegated)
-                        2 -> RuleCondition.WeaponSuffixIs(v, condNegated)
-                        3 -> RuleCondition.OffHandCategoryIs(v, condNegated)
-                        4 -> RuleCondition.OffHandPrefixIs(v, condNegated)
-                        5 -> RuleCondition.OffHandSuffixIs(v, condNegated)
-                        6 -> RuleCondition.TargetHasEffect(v, condNegated)
-                        7 -> RuleCondition.PlayerHasEffect(v, condNegated)
-                        8 -> RuleCondition.AllEnemiesHaveEffect(v, condNegated)
-                        9 -> RuleCondition.PlayerEffectDurationCompare(v, durationOp, durationTurns.toIntOrNull() ?: 3, condNegated)
-                        10 -> RuleCondition.TargetEffectDurationCompare(v, durationOp, durationTurns.toIntOrNull() ?: 3, condNegated)
-                        11 -> RuleCondition.PlayerVitalCompare(vitalKind, vitalOp, v.toIntOrNull() ?: 30, condNegated)
-                        12 -> RuleCondition.TargetHpCompare(targetHpOp, v.toIntOrNull() ?: 50, condNegated)
-                        else -> RuleCondition.EnemyCountCompare(CompareOp.GTE, v.toIntOrNull() ?: 2, condNegated)
+                    val cond = when (categoryIdx) {
+                        0 -> when {
+                            equipHand == 0 && equipAttr == 0 -> RuleCondition.WeaponCategoryIs(v, condNegated)
+                            equipHand == 0 && equipAttr == 1 -> RuleCondition.WeaponPrefixIs(v, condNegated)
+                            equipHand == 0 && equipAttr == 2 -> RuleCondition.WeaponSuffixIs(v, condNegated)
+                            equipHand == 1 && equipAttr == 0 -> RuleCondition.OffHandCategoryIs(v, condNegated)
+                            equipHand == 1 && equipAttr == 1 -> RuleCondition.OffHandPrefixIs(v, condNegated)
+                            else -> RuleCondition.OffHandSuffixIs(v, condNegated)
+                        }
+                        1 -> when {
+                            effectTarget == 2 -> RuleCondition.AllEnemiesHaveEffect(v, condNegated)
+                            effectTarget == 1 && effectMode == 0 -> RuleCondition.PlayerHasEffect(v, condNegated)
+                            effectTarget == 1 && effectMode == 1 -> RuleCondition.PlayerEffectDurationCompare(v, durationOp, durationTurns.toIntOrNull() ?: 3, condNegated)
+                            effectMode == 0 -> RuleCondition.TargetHasEffect(v, condNegated)
+                            else -> RuleCondition.TargetEffectDurationCompare(v, durationOp, durationTurns.toIntOrNull() ?: 3, condNegated)
+                        }
+                        2 -> RuleCondition.PlayerVitalCompare(vitalKind, vitalOp, v.toIntOrNull() ?: 30, condNegated)
+                        3 -> RuleCondition.TargetHpCompare(targetHpOp, v.toIntOrNull() ?: 50, condNegated)
+                        else -> RuleCondition.EnemyCountCompare(enemyCountOp, v.toIntOrNull() ?: 2, condNegated)
                     }
                     onAddCondition(cond)
                 },
@@ -2020,26 +2193,52 @@ private fun ActionToolboxSheet(
         ) {
             Text("积木箱 · 动作积木", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                actionTypes.forEachIndexed { idx, label ->
+            // 归组展示：顶层「技能/物品」「基础动作」「提醒与控制」，避免 7 个平铺按钮过于零散
+            val actionGroup = when (actionTypeIdx) {
+                0, 1 -> 0
+                2 -> 1
+                else -> 2
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("技能 / 物品", "基础动作", "提醒与控制").forEachIndexed { gIdx, gLabel ->
                     FilterChip(
-                        selected = actionTypeIdx == idx,
+                        selected = actionGroup == gIdx,
                         onClick = {
-                            actionTypeIdx = idx
+                            actionTypeIdx = when (gIdx) {
+                                0 -> 0
+                                1 -> 2
+                                else -> if (actionTypeIdx in 3..6) actionTypeIdx else 3
+                            }
                             selectedItemSlotKey = null
-                            actionParam = when (idx) {
+                            actionParam = when (actionTypeIdx) {
                                 0 -> ""
-                                1 -> "陷危"
                                 2 -> "attack"
                                 3 -> "血量过低，请及时回复！"
                                 else -> "效果即将到期，已暂停长按连击"
                             }
                         },
-                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                        label = { Text(gLabel, style = MaterialTheme.typography.labelSmall) },
                     )
+                }
+            }
+            if (actionGroup == 2) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf(3 to "弹窗提醒", 4 to "暂停长按", 5 to "提示音", 6 to "振动").forEach { (idx, label) ->
+                        FilterChip(
+                            selected = actionTypeIdx == idx,
+                            onClick = {
+                                actionTypeIdx = idx
+                                actionParam = when (idx) {
+                                    3 -> "血量过低，请及时回复！"
+                                    else -> "效果即将到期，已暂停长按连击"
+                                }
+                            },
+                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
                 }
             }
 
@@ -2347,6 +2546,8 @@ private fun ActionToolboxSheet(
                             if (list.isEmpty()) return@Button
                             if (list.size == 1 && !selectedItemSlotKey.isNullOrBlank()) {
                                 RuleAction.UseItem(list.first(), selectedItemSlotKey)
+                            } else if (list.size == 1 && seqSourceTab == 0) {
+                                RuleAction.CastSkill(list.first(), targetFilter = resolvedFilter)
                             } else {
                                 RuleAction.CastSequence(list, targetFilter = resolvedFilter)
                             }
