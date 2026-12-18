@@ -74,6 +74,7 @@ import com.hentaiverse.app.feature.battle.presentation.BattleArenaScreen
 import com.hentaiverse.app.feature.battle.presentation.BattleScreen
 import com.hentaiverse.app.feature.battle.presentation.BattleGrindFestScreen
 import com.hentaiverse.app.feature.battle.presentation.BattleTowerScreen
+import com.hentaiverse.app.feature.battle.presentation.BattleHistoryScreen
 import com.hentaiverse.app.feature.battle.presentation.BattleItemWorldScreen
 import com.hentaiverse.app.feature.battle.presentation.BattleRingOfBloodScreen
 import com.hentaiverse.app.feature.battle.presentation.DebugRiddleTestScreen
@@ -84,6 +85,7 @@ import com.hentaiverse.app.feature.bazaar.presentation.BazaarItemShopScreen
 import com.hentaiverse.app.feature.bazaar.presentation.BazaarMarketScreen
 import com.hentaiverse.app.feature.bazaar.presentation.BazaarMonsterLabScreen
 import com.hentaiverse.app.feature.bazaar.presentation.BazaarMoogleMailScreen
+import com.hentaiverse.app.feature.bazaar.presentation.NewMailPopupDialog
 import com.hentaiverse.app.feature.bazaar.presentation.BazaarShrineScreen
 import com.hentaiverse.app.feature.bazaar.presentation.BazaarWeaponLotteryScreen
 import com.hentaiverse.app.feature.bazaar.presentation.CurrencyExchangeScreen
@@ -111,6 +113,7 @@ import com.hentaiverse.app.feature.settings.presentation.AboutSettingsScreen
 import com.hentaiverse.app.feature.settings.presentation.HelpGuideSettingsScreen
 import com.hentaiverse.app.feature.settings.presentation.AccountSettingsScreen
 import com.hentaiverse.app.feature.settings.presentation.BackupSettingsScreen
+import com.hentaiverse.app.feature.settings.presentation.DaemonSettingsScreen
 import com.hentaiverse.app.feature.settings.presentation.DebugMenuScreen
 import com.hentaiverse.app.feature.settings.presentation.ProxySettingsScreen
 import com.hentaiverse.app.feature.settings.presentation.SettingsHomeScreen
@@ -167,6 +170,8 @@ fun HentaiverseNavHost(
     onConsumeEquipDeepLink: () -> Unit = {},
     pendingEnterEncounter: Boolean = false,
     onConsumeEnterEncounter: () -> Unit = {},
+    pendingOpenMailToken: Long = 0L,
+    onConsumeOpenMail: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
@@ -185,11 +190,40 @@ fun HentaiverseNavHost(
 
     val notifPreBattleCheck by mainViewModel.preBattleCheck.collectAsStateWithLifecycle()
     val notifEnteringEncounter by mainViewModel.isEnteringEncounter.collectAsStateWithLifecycle()
+    val mailMonitorState by mainViewModel.mailMonitorState.collectAsStateWithLifecycle()
     var showNotifEncounterPreBattle by remember { mutableStateOf(false) }
+    // 邮件直达优先权（高于战斗页面，方便测试战斗过程中收发邮件）
+    var mailPriorityOverride by remember { mutableStateOf(pendingOpenMailToken > 0L) }
 
-    // 战斗中强制进入战斗页面，其余页面一律不可访问
+    val openMailWithPriority: () -> Unit = {
+        mailPriorityOverride = true
+        navController.navigate(Screen.BazaarMoogleMail.route) {
+            launchSingleTop = true
+        }
+    }
+
+    // 收到新的邮件跳转请求时，立刻锁定优先权（即使仍在 Start/Battle 路由），防止被战斗强制跳转抢占
+    LaunchedEffect(pendingOpenMailToken) {
+        if (pendingOpenMailToken > 0L) {
+            mailPriorityOverride = true
+        }
+    }
+
+    // 战斗结束后自动释放邮件覆盖标记
     LaunchedEffect(inBattle) {
-        if (inBattle && navController.currentDestination?.route != Screen.Battle.route) {
+        if (!inBattle) {
+            mailPriorityOverride = false
+        }
+    }
+
+    // 战斗中默认强制进入战斗页面；允许在战斗中访问「应用设置」各页面，以及主动打开的「莫古力邮局」
+    LaunchedEffect(inBattle, mailPriorityOverride, pendingOpenMailToken, currentDestination?.route) {
+        val curRoute = currentDestination?.route
+        val allowedDuringBattle = curRoute == Screen.Battle.route ||
+            curRoute?.startsWith("settings/") == true ||
+            (mailPriorityOverride && curRoute == Screen.BazaarMoogleMail.route)
+        if (inBattle && !allowedDuringBattle && pendingOpenMailToken == 0L) {
+            mainViewModel.recordBattleReturnRoute(curRoute)
             showNotifEncounterPreBattle = false
             navController.navigate(Screen.Battle.route) {
                 popUpTo(navController.graph.id) { inclusive = false }
@@ -197,6 +231,34 @@ fun HentaiverseNavHost(
             }
         }
     }
+
+    // 长按图标快捷方式 / 新邮件通知直达莫古力邮局（优先级高于战斗页面）
+    LaunchedEffect(pendingOpenMailToken, currentDestination?.route) {
+        if (pendingOpenMailToken == 0L) return@LaunchedEffect
+        val curRoute = currentDestination?.route ?: return@LaunchedEffect
+        if (curRoute == Screen.Start.route || curRoute == Screen.Login.route || curRoute == Screen.Onboarding.route) {
+            return@LaunchedEffect
+        }
+        mailPriorityOverride = true
+        onConsumeOpenMail()
+        if (curRoute != Screen.BazaarMoogleMail.route) {
+            navController.navigate(Screen.BazaarMoogleMail.route) {
+                launchSingleTop = true
+            }
+        }
+    }
+
+    // 全局应用内新邮件弹窗（支持预览正文、快速回复、或直接进入邮局；优先级高于战斗）
+    NewMailPopupDialog(
+        state = mailMonitorState,
+        onPreviewMail = { mainViewModel.loadMailPopupPreview(it) },
+        onClosePreview = { mainViewModel.closeMailPopupPreview() },
+        onSendQuickReply = { detail, body, onSuccess ->
+            mainViewModel.sendMailQuickReply(detail, body, onSuccess)
+        },
+        onOpenMailScreen = openMailWithPriority,
+        onDismiss = { mainViewModel.dismissMailPopup() },
+    )
 
     // 点击遭遇战通知：等待路由离开 Start/Login/Onboarding 后弹出战前准备确认框。
     // 若当前在「异世界」战斗中，允许弹出确认框并直接切入主世界遭遇战（打完后再自动回到异世界战斗）。
@@ -497,10 +559,16 @@ fun HentaiverseNavHost(
 
             // ── Welcome / Onboarding ──────────────────────────────────────────
             composable(Screen.Onboarding.route) {
+                val launchedFromDebug =
+                    navController.previousBackStackEntry?.destination?.route == Screen.SettingsDebugMenu.route
                 OnboardingScreen(
                     onFinished = {
-                        navController.navigate(Screen.AuthGraph.route) {
-                            popUpTo(Screen.Onboarding.route) { inclusive = true }
+                        if (launchedFromDebug) {
+                            navController.popBackStack()
+                        } else {
+                            navController.navigate(Screen.AuthGraph.route) {
+                                popUpTo(Screen.Onboarding.route) { inclusive = true }
+                            }
                         }
                     }
                 )
@@ -596,8 +664,47 @@ fun HentaiverseNavHost(
                         BazaarArmoryScreen(navController)
                     }
                     composable(Screen.BazaarMoogleMail.route) {
-                        HierarchicalBackHandler(navController, bazaarHomeRoute)
-                        BazaarMoogleMailScreen(navController)
+                        if (inBattle && mailPriorityOverride) {
+                            BackHandler {
+                                mailPriorityOverride = false
+                                navController.navigate(Screen.Battle.route) {
+                                    popUpTo(navController.graph.id) { inclusive = false }
+                                    launchSingleTop = true
+                                }
+                            }
+                            Column(Modifier.fillMaxSize()) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            mailPriorityOverride = false
+                                            navController.navigate(Screen.Battle.route) {
+                                                popUpTo(navController.graph.id) { inclusive = false }
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.mail_return_to_battle_banner),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .statusBarsPadding()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    )
+                                }
+                                Box(Modifier.weight(1f)) {
+                                    BazaarMoogleMailScreen(navController)
+                                }
+                            }
+                        } else {
+                            HierarchicalBackHandler(navController, bazaarHomeRoute)
+                            BazaarMoogleMailScreen(navController)
+                        }
                     }
                     composable(Screen.BazaarWeaponLottery.route) {
                         HierarchicalBackHandler(navController, bazaarHomeRoute)
@@ -635,6 +742,9 @@ fun HentaiverseNavHost(
                         HierarchicalBackHandler(navController, Screen.BattleArena.route)
                         BattleItemWorldScreen(navController)
                     }
+                    composable(Screen.BattleHistory.route) {
+                        BattleHistoryScreen(navController)
+                    }
                 }
 
                 // ── Tab 4: SETTINGS ──────────────────────────────────────────
@@ -671,6 +781,10 @@ fun HentaiverseNavHost(
                     composable(Screen.SettingsAccount.route) {
                         HierarchicalBackHandler(navController, Screen.SettingsHome.route)
                         AccountSettingsScreen(navController)
+                    }
+                    composable(Screen.SettingsDaemon.route) {
+                        HierarchicalBackHandler(navController, Screen.SettingsHome.route)
+                        DaemonSettingsScreen(navController)
                     }
                     composable(Screen.SettingsAbout.route) {
                         HierarchicalBackHandler(navController, Screen.SettingsHome.route)

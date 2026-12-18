@@ -18,6 +18,12 @@ enum class MarketCategory(val filterCode: String) {
     ARTIFACTS("ar"),
     FIGURES("fi"),
     MONSTER("mo"),
+    ;
+
+    companion object {
+        fun fromFilterCode(code: String): MarketCategory? =
+            entries.firstOrNull { it.filterCode.equals(code, ignoreCase = true) }
+    }
 }
 
 data class MarketFormButton(
@@ -56,6 +62,7 @@ data class MarketBrowsePage(
     val balances: MarketBalances,
     val filterCode: String,
     val items: List<MarketBrowseItem>,
+    val availableCategories: List<MarketCategory> = emptyList(),
     val statusMessage: String? = null,
 )
 
@@ -141,6 +148,7 @@ data class MarketOrdersPage(
     val filterCode: String,
     val headers: List<String>,
     val orders: List<MarketUserOrder>,
+    val availableCategories: List<MarketCategory> = emptyList(),
     val emptyMessage: String? = null,
     val statusMessage: String? = null,
 )

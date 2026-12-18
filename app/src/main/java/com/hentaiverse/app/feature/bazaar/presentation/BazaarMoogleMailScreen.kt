@@ -9,12 +9,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
@@ -26,6 +28,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,9 +50,12 @@ import com.hentaiverse.app.feature.bazaar.data.MailAttachableEquip
 import com.hentaiverse.app.feature.bazaar.data.MailAttachableItem
 import com.hentaiverse.app.feature.bazaar.data.MailAttachment
 import com.hentaiverse.app.feature.bazaar.data.MailAttachmentType
+import com.hentaiverse.app.feature.bazaar.domain.PendingMailStatus
 import com.hentaiverse.app.feature.character.data.EquipFilterState
 import com.hentaiverse.app.feature.character.data.EquipmentQuality
 import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 private enum class ComposeAttachDialogType { ITEM, EQUIP, CREDITS, HATH }
@@ -60,8 +66,10 @@ private enum class ComposeAttachDialogType { ITEM, EQUIP, CREDITS, HATH }
 fun BazaarMoogleMailScreen(navController: NavController) {
     val viewModel: BazaarMoogleMailViewModel = hiltViewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val pendingMails by viewModel.pendingOutgoingMails.collectAsStateWithLifecycle()
     val language = ConfigurationCompat.getLocales(LocalConfiguration.current)[0]?.language ?: "en"
     val numberFmt = remember { NumberFormat.getNumberInstance(Locale.US) }
+    val queuedTimeFmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val copiedMsg = stringResource(R.string.sub_mm_equip_link_copied)
@@ -165,8 +173,12 @@ fun BazaarMoogleMailScreen(navController: NavController) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            if (msg == "OK") stringResource(R.string.sub_action_success)
-                            else translateMailServerMessage(msg, language),
+                            when (msg) {
+                                "OK" -> stringResource(R.string.sub_action_success)
+                                BazaarMoogleMailViewModel.QUEUED_IN_BATTLE_MARKER ->
+                                    stringResource(R.string.sub_mm_queued_in_battle)
+                                else -> translateMailServerMessage(msg, language)
+                            },
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f),
@@ -220,27 +232,86 @@ fun BazaarMoogleMailScreen(navController: NavController) {
                         }
 
                         Card(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    detail.subject.ifBlank { stringResource(R.string.sub_mm_no_subject) },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                if (detail.from.isNotBlank()) {
-                                    Text("${stringResource(R.string.mail_from)}: ${detail.from}", style = MaterialTheme.typography.bodySmall)
-                                }
-                                if (detail.to.isNotBlank()) {
-                                    Text("${stringResource(R.string.sub_mm_to).substringBefore("（").substringBefore(" (")}: ${detail.to}", style = MaterialTheme.typography.bodySmall)
-                                }
-                                if (detail.sentTime.isNotBlank()) {
+                            SelectionContainer {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
-                                        "${stringResource(R.string.mail_sent_time)}: ${detail.sentTime}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        detail.subject.ifBlank { stringResource(R.string.sub_mm_no_subject) },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
                                     )
+                                    if (detail.from.isNotBlank()) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(
+                                                "${stringResource(R.string.mail_from)}: ${detail.from}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            IconButton(
+                                                onClick = {
+                                                    clipboard.setText(AnnotatedString(detail.from))
+                                                    Toast.makeText(
+                                                        context,
+                                                        context.getString(R.string.sub_mm_copied_sender, detail.from),
+                                                        Toast.LENGTH_SHORT,
+                                                    ).show()
+                                                },
+                                                modifier = Modifier.size(28.dp),
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.ContentCopy,
+                                                    contentDescription = stringResource(R.string.sub_mm_copy_sender),
+                                                    modifier = Modifier.size(16.dp),
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (detail.to.isNotBlank()) {
+                                        Text("${stringResource(R.string.sub_mm_to).substringBefore("（").substringBefore(" (")}: ${detail.to}", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    if (detail.sentTime.isNotBlank()) {
+                                        Text(
+                                            "${stringResource(R.string.mail_sent_time)}: ${detail.sentTime}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                                    Text(detail.body, style = MaterialTheme.typography.bodyMedium)
+                                    if (detail.body.isNotBlank()) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                            horizontalArrangement = Arrangement.End,
+                                        ) {
+                                            TextButton(
+                                                onClick = {
+                                                    clipboard.setText(AnnotatedString(detail.body))
+                                                    Toast.makeText(
+                                                        context,
+                                                        context.getString(R.string.sub_mm_copied_body),
+                                                        Toast.LENGTH_SHORT,
+                                                    ).show()
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.ContentCopy,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(14.dp),
+                                                )
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(
+                                                    stringResource(R.string.sub_mm_copy_body),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
-                                HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                                Text(detail.body, style = MaterialTheme.typography.bodyMedium)
                             }
                         }
 
@@ -441,7 +512,11 @@ fun BazaarMoogleMailScreen(navController: NavController) {
                                     }
 
                                     HorizontalDivider()
-                                    // CoD setting row
+                                    // CoD setting row (supports thousand separators & k/m shorthand)
+                                    val parsedCodPreview = remember(state.composeCodInput) {
+                                        MoogleMailComposeHelper.parseAmount(state.composeCodInput)
+                                    }
+                                    val codVisualTransformation = remember { AmountThousandSeparatorTransformation() }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -451,7 +526,19 @@ fun BazaarMoogleMailScreen(navController: NavController) {
                                             value = state.composeCodInput,
                                             onValueChange = { viewModel.setComposeCodInput(it) },
                                             label = { Text(stringResource(R.string.sub_mm_cod_label)) },
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            placeholder = { Text("500k / 1.5m") },
+                                            supportingText = if (parsedCodPreview != null && parsedCodPreview > 0L) {
+                                                {
+                                                    Text(
+                                                        MoogleMailComposeHelper.formatAmountPreview(
+                                                            parsedCodPreview,
+                                                            "Credits",
+                                                        ),
+                                                    )
+                                                }
+                                            } else null,
+                                            visualTransformation = codVisualTransformation,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                                             singleLine = true,
                                             modifier = Modifier.weight(1f),
                                         )
@@ -462,12 +549,76 @@ fun BazaarMoogleMailScreen(navController: NavController) {
                                             Text(stringResource(R.string.sub_mm_cod_set))
                                         }
                                     }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        AssistChip(
+                                            onClick = { viewModel.applyCodUnitSuffix('k') },
+                                            label = { Text("k (×1,000)") },
+                                        )
+                                        AssistChip(
+                                            onClick = { viewModel.applyCodUnitSuffix('m') },
+                                            label = { Text("m (×1,000,000)") },
+                                        )
+                                    }
                                     if (compose.currentCod > 0L) {
                                         Text(
                                             text = stringResource(R.string.sub_mm_cod_current, numberFmt.format(compose.currentCod)),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.tertiary,
                                         )
+                                    }
+
+                                    HorizontalDivider()
+                                    // HVU-style auto-append attachment summary toggle & live preview
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { viewModel.setAutoAppendAttachments(!state.autoAppendAttachments) },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.sub_mm_auto_append_attachments),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Switch(
+                                            checked = state.autoAppendAttachments,
+                                            onCheckedChange = { viewModel.setAutoAppendAttachments(it) },
+                                        )
+                                    }
+                                    if (state.autoAppendAttachments) {
+                                        val previewBlock = remember(compose.currentAttachments, compose.currentCod) {
+                                            MoogleMailComposeHelper.formatAttachmentBlock(
+                                                attachments = compose.currentAttachments,
+                                                codAmount = compose.currentCod,
+                                            )
+                                        }
+                                        if (previewBlock.isNotEmpty()) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Text(
+                                                    text = stringResource(R.string.sub_mm_auto_append_preview),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                ) {
+                                                    Text(
+                                                        text = previewBlock,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontFamily = FontFamily.Monospace,
+                                                        ),
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.padding(8.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -486,6 +637,8 @@ fun BazaarMoogleMailScreen(navController: NavController) {
                 // ── Mail List View (Inbox / Read / Sent with parsed attachments) ──
                 else -> {
                     val listPage = state.listPage
+                    val isSentTab = state.selectedTabIndex == 3
+                    val queuedForThisTab = if (isSentTab) pendingMails else emptyList()
                     if (state.isLoadingPreviews) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
@@ -500,7 +653,7 @@ fun BazaarMoogleMailScreen(navController: NavController) {
                             )
                         }
                     }
-                    if (listPage.messages.isEmpty() && !state.isLoading) {
+                    if (listPage.messages.isEmpty() && queuedForThisTab.isEmpty() && !state.isLoading) {
                         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                             Text(
                                 listPage.emptyMessage?.let { translateMailEmptyMessage(it, language) }
@@ -515,6 +668,105 @@ fun BazaarMoogleMailScreen(navController: NavController) {
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         ) {
+                            if (queuedForThisTab.isNotEmpty()) {
+                                items(queuedForThisTab, key = { "queued_${it.id}" }) { qMail ->
+                                    val (badgeText, badgeBg, badgeFg) = when (qMail.status) {
+                                        PendingMailStatus.QUEUED -> Triple(
+                                            stringResource(R.string.sub_mm_status_queued),
+                                            MaterialTheme.colorScheme.tertiaryContainer,
+                                            MaterialTheme.colorScheme.onTertiaryContainer,
+                                        )
+                                        PendingMailStatus.SENDING -> Triple(
+                                            stringResource(R.string.sub_mm_status_sending),
+                                            MaterialTheme.colorScheme.primaryContainer,
+                                            MaterialTheme.colorScheme.onPrimaryContainer,
+                                        )
+                                        PendingMailStatus.FAILED -> Triple(
+                                            stringResource(R.string.sub_mm_status_send_failed),
+                                            MaterialTheme.colorScheme.errorContainer,
+                                            MaterialTheme.colorScheme.onErrorContainer,
+                                        )
+                                    }
+                                    ListItem(
+                                        headlineContent = {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Text(
+                                                    qMail.subject.ifBlank { stringResource(R.string.sub_mm_no_subject) },
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.weight(1f, fill = false),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Surface(shape = RoundedCornerShape(4.dp), color = badgeBg) {
+                                                    Text(
+                                                        text = badgeText,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = badgeFg,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        supportingContent = {
+                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string.sub_mm_sent_meta,
+                                                        qMail.to,
+                                                        queuedTimeFmt.format(Date(qMail.createdAtMillis)),
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                                if (qMail.body.isNotBlank()) {
+                                                    Text(
+                                                        text = qMail.body,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                                if (!qMail.errorMessage.isNullOrBlank()) {
+                                                    Text(
+                                                        text = qMail.errorMessage,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.error,
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        trailingContent = {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                if (qMail.status == PendingMailStatus.FAILED) {
+                                                    TextButton(
+                                                        onClick = { viewModel.retryPendingMail(qMail.id) },
+                                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                                    ) {
+                                                        Text(stringResource(R.string.sub_mm_retry), style = MaterialTheme.typography.labelSmall)
+                                                    }
+                                                }
+                                                if (qMail.status != PendingMailStatus.SENDING) {
+                                                    TextButton(
+                                                        onClick = { viewModel.cancelPendingMail(qMail.id) },
+                                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                                    ) {
+                                                        Text(
+                                                            stringResource(R.string.sub_cancel),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.error,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    )
+                                    HorizontalDivider()
+                                }
+                            }
                             adaptiveItems(listPage.messages, isLandscape = isLandscape, key = { "${it.mailId}_${it.sentTime}_${it.subject}" }) { msg ->
                                 val preview = state.mailPreviews[msg.mailId]
                                 ListItem(
@@ -551,7 +803,11 @@ fun BazaarMoogleMailScreen(navController: NavController) {
                                     supportingContent = {
                                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Text(
-                                                "${msg.senderOrRecipient} · ${msg.sentTime}",
+                                                text = if (isSentTab) {
+                                                    stringResource(R.string.sub_mm_sent_meta, msg.senderOrRecipient, msg.sentTime)
+                                                } else {
+                                                    "${msg.senderOrRecipient} · ${msg.sentTime}"
+                                                },
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
@@ -586,11 +842,35 @@ fun BazaarMoogleMailScreen(navController: NavController) {
                                     },
                                     trailingContent = if (msg.readState.isNotBlank()) {
                                         {
-                                            Text(
-                                                translateMailReadState(msg.readState, language),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (msg.isUnread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
+                                            if (isSentTab) {
+                                                val isNeverRead = msg.readState.trim().equals("never", ignoreCase = true)
+                                                if (isNeverRead) {
+                                                    Text(
+                                                        text = stringResource(R.string.sub_mm_recipient_unread),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                } else {
+                                                    Column(horizontalAlignment = Alignment.End) {
+                                                        Text(
+                                                            text = stringResource(R.string.sub_mm_recipient_read_label),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                        )
+                                                        Text(
+                                                            text = translateMailReadState(msg.readState, language),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        )
+                                                    }
+                                                }
+                                            } else {
+                                                Text(
+                                                    translateMailReadState(msg.readState, language),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (msg.isUnread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
                                         }
                                     } else null,
                                 )
@@ -651,6 +931,7 @@ fun BazaarMoogleMailScreen(navController: NavController) {
         ComposeAttachDialogType.CREDITS -> {
             AttachCurrencyDialog(
                 title = stringResource(R.string.sub_mm_attach_credits),
+                unitLabel = "Credits",
                 availableText = "${numberFmt.format(state.composePage.availableCredits)} Credits",
                 maxAmount = state.composePage.availableCredits,
                 onDismiss = { activeAttachDialog = null },
@@ -663,6 +944,7 @@ fun BazaarMoogleMailScreen(navController: NavController) {
         ComposeAttachDialogType.HATH -> {
             AttachCurrencyDialog(
                 title = stringResource(R.string.sub_mm_attach_hath),
+                unitLabel = "Hath",
                 availableText = "${numberFmt.format(state.composePage.availableHath)} Hath",
                 maxAmount = state.composePage.availableHath,
                 onDismiss = { activeAttachDialog = null },
@@ -817,6 +1099,8 @@ private fun AttachItemDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (chosen != null) {
                     val sel = chosen!!
+                    val parsedCount = remember(countText) { MoogleMailComposeHelper.parseAmount(countText) }
+                    val visualTransformation = remember { AmountThousandSeparatorTransformation() }
                     com.hentaiverse.app.core.ui.components.HvItemLabel(sel.name, HvDictionary.item(sel.name, language))
                     Text(
                         stringResource(R.string.sub_mm_funds, numberFmt.format(sel.quantity)),
@@ -825,12 +1109,30 @@ private fun AttachItemDialog(
                     )
                     OutlinedTextField(
                         value = countText,
-                        onValueChange = { countText = it.filter(Char::isDigit) },
+                        onValueChange = { countText = MoogleMailComposeHelper.sanitizeAmountInput(it) },
                         label = { Text(stringResource(R.string.sub_mm_amount_label)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        supportingText = {
+                            if (parsedCount != null && parsedCount > 0L) {
+                                Text(MoogleMailComposeHelper.formatAmountPreview(parsedCount, ""))
+                            } else {
+                                Text(stringResource(R.string.sub_mm_amount_hint))
+                            }
+                        },
+                        visualTransformation = visualTransformation,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AssistChip(
+                            onClick = { countText = MoogleMailComposeHelper.applyUnitSuffix(countText, 'k') },
+                            label = { Text("k") },
+                        )
+                        AssistChip(
+                            onClick = { countText = sel.quantity.toString() },
+                            label = { Text(stringResource(R.string.sub_mm_amount_max)) },
+                        )
+                    }
                 } else {
                     OutlinedTextField(
                         value = query,
@@ -867,7 +1169,7 @@ private fun AttachItemDialog(
         },
         confirmButton = {
             if (chosen != null) {
-                val count = countText.toLongOrNull() ?: 0L
+                val count = MoogleMailComposeHelper.parseAmount(countText) ?: 0L
                 Button(
                     onClick = { onAttach(chosen!!.itemId, count.coerceAtMost(chosen!!.quantity)) },
                     enabled = count > 0L,
@@ -973,13 +1275,16 @@ private fun AttachEquipDialog(
 @Composable
 private fun AttachCurrencyDialog(
     title: String,
+    unitLabel: String,
     availableText: String,
     maxAmount: Long,
     onDismiss: () -> Unit,
     onAttach: (Long) -> Unit,
 ) {
     var amountText by remember { mutableStateOf("") }
-    val amount = amountText.toLongOrNull() ?: 0L
+    val amount = remember(amountText) { MoogleMailComposeHelper.parseAmount(amountText) ?: 0L }
+    val exceedsBalance = maxAmount > 0L && amount > maxAmount
+    val visualTransformation = remember { AmountThousandSeparatorTransformation() }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -993,18 +1298,49 @@ private fun AttachCurrencyDialog(
                 )
                 OutlinedTextField(
                     value = amountText,
-                    onValueChange = { amountText = it.filter(Char::isDigit) },
+                    onValueChange = { amountText = MoogleMailComposeHelper.sanitizeAmountInput(it) },
                     label = { Text(stringResource(R.string.sub_mm_amount_label)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    placeholder = { Text("500k / 1.5m") },
+                    isError = exceedsBalance,
+                    supportingText = {
+                        when {
+                            exceedsBalance -> Text(
+                                "${MoogleMailComposeHelper.formatAmountPreview(amount, unitLabel)} · ${stringResource(R.string.sub_mm_amount_exceeds)}",
+                            )
+                            amount > 0L -> Text(MoogleMailComposeHelper.formatAmountPreview(amount, unitLabel))
+                            else -> Text(stringResource(R.string.sub_mm_amount_hint))
+                        }
+                    },
+                    visualTransformation = visualTransformation,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AssistChip(
+                        onClick = { amountText = MoogleMailComposeHelper.applyUnitSuffix(amountText, 'k') },
+                        label = { Text("k") },
+                    )
+                    AssistChip(
+                        onClick = { amountText = MoogleMailComposeHelper.applyUnitSuffix(amountText, 'm') },
+                        label = { Text("m") },
+                    )
+                    if (maxAmount > 0L) {
+                        AssistChip(
+                            onClick = { amountText = maxAmount.toString() },
+                            label = { Text(stringResource(R.string.sub_mm_amount_max)) },
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = { onAttach(amount) },
-                enabled = amount > 0L && (maxAmount <= 0L || amount <= maxAmount),
+                enabled = amount > 0L && !exceedsBalance,
             ) { Text(stringResource(R.string.sub_mm_attach_confirm)) }
         },
         dismissButton = {
@@ -1032,7 +1368,7 @@ private fun translateMailEmptyMessage(message: String, language: String): String
 private fun translateMailReadState(readState: String, language: String): String {
     if (!language.startsWith("zh", ignoreCase = true)) return readState
     return when (readState.trim().lowercase()) {
-        "no", "unread", "new" -> "未读"
+        "no", "unread", "new", "never" -> "未读"
         "yes", "read", "opened" -> "已读"
         "returned" -> "已退回"
         "recalled" -> "已撤回"

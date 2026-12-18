@@ -50,9 +50,19 @@ private fun DawnRewardDetails(reward: DawnRewardRecord, dismissible: Boolean) {
 }
 
 @Composable
-fun EncounterCheckControls(state: NewsMonitorState, onCheck: () -> Unit) {
+fun EncounterCheckControls(
+    state: NewsMonitorState,
+    dailyEncounterCount: Int = 0,
+    onCheck: () -> Unit,
+) {
+    val label = when {
+        state.isChecking -> stringResource(R.string.news_checking)
+        dailyEncounterCount >= com.hentaiverse.app.core.data.preferences.AppPreferences.MAX_DAILY_ENCOUNTERS ->
+            stringResource(R.string.encounter_daily_full, dailyEncounterCount)
+        else -> stringResource(R.string.encounter_check_with_count, dailyEncounterCount)
+    }
     OutlinedButton(onClick = onCheck, enabled = !state.isChecking, modifier = Modifier.fillMaxWidth()) {
-        Text(stringResource(if (state.isChecking) R.string.news_checking else R.string.news_check_now))
+        Text(label)
     }
     state.lastCheckStatus?.takeUnless { state.isChecking }?.let { status ->
         val message = when (status) {

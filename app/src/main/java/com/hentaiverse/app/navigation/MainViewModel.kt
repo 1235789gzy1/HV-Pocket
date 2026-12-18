@@ -6,6 +6,10 @@ import com.hentaiverse.app.feature.battle.data.BattleWorldSession
 import com.hentaiverse.app.feature.battle.data.PreBattleCheckRepository
 import com.hentaiverse.app.feature.battle.data.PreBattleCheckState
 import com.hentaiverse.app.feature.battle.domain.BattleStateManager
+import com.hentaiverse.app.feature.bazaar.data.MoogleMailDetailPage
+import com.hentaiverse.app.feature.bazaar.data.MoogleMailSummary
+import com.hentaiverse.app.feature.bazaar.domain.MailMonitorManager
+import com.hentaiverse.app.feature.bazaar.domain.MailMonitorState
 import com.hentaiverse.app.feature.news.domain.EncounterEnterResult
 import com.hentaiverse.app.feature.news.domain.NewsMonitorManager
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -23,12 +27,20 @@ class MainViewModel @Inject constructor(
     private val battleStateManager: BattleStateManager,
     private val battleWorldSession: BattleWorldSession,
     private val newsMonitorManager: NewsMonitorManager,
+    private val mailMonitorManager: MailMonitorManager,
     private val preBattleCheckRepository: PreBattleCheckRepository,
 ) : ViewModel() {
 
     val inBattle: StateFlow<Boolean> = battleStateManager.inBattle
     val battleWorldIsIsekai: StateFlow<Boolean?> = battleWorldSession.isekaiFlow
     val preBattleCheck: StateFlow<PreBattleCheckState> = preBattleCheckRepository.state
+    val mailMonitorState: StateFlow<MailMonitorState> = mailMonitorManager.state
+
+    fun loadMailPopupPreview(mail: MoogleMailSummary) = mailMonitorManager.loadPreviewForPopup(mail)
+    fun closeMailPopupPreview() = mailMonitorManager.closePreviewInPopup()
+    fun dismissMailPopup() = mailMonitorManager.dismissPopup()
+    fun sendMailQuickReply(detail: MoogleMailDetailPage, body: String, onSuccess: () -> Unit) =
+        mailMonitorManager.sendQuickReply(detail, body, onSuccess)
 
     private val _isEnteringEncounter = MutableStateFlow(false)
     val isEnteringEncounter: StateFlow<Boolean> = _isEnteringEncounter.asStateFlow()
@@ -48,6 +60,8 @@ class MainViewModel @Inject constructor(
     fun markInBattle() = battleStateManager.markInBattle()
 
     fun markBattleEnded() = battleStateManager.markEnded()
+
+    fun recordBattleReturnRoute(route: String?) = battleStateManager.recordReturnRoute(route)
 
     /**
      * 点击遭遇战通知确认后进入缓存的主世界遭遇战：

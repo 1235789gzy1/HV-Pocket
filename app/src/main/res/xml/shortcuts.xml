@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="open_moogle_mail"
+        android:enabled="true"
+        android:icon="@drawable/ic_hv_favicon"
+        android:shortcutShortLabel="@string/shortcut_mail_short"
+        android:shortcutLongLabel="@string/shortcut_mail_long">
+        <intent
+            android:action="com.hentaiverse.app.action.OPEN_MAIL"
+            android:targetPackage="com.hentaiverse.app"
+            android:targetClass="com.hentaiverse.app.MainActivity">
+            <extra android:name="com.hentaiverse.app.extra.OPEN_MAIL" android:value="true" />
+        </intent>
+    </shortcut>
+</shortcuts>

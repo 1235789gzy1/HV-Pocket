@@ -3,11 +3,14 @@
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.hentaiverse.app.R
 import com.hentaiverse.app.core.data.preferences.AppPreferences
 import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
 import com.hentaiverse.app.core.data.preferences.BattleModuleSlot
 import com.hentaiverse.app.core.network.WebViewProxyManager
 import com.hentaiverse.app.core.service.KeepAliveController
+import com.hentaiverse.app.core.ui.localizedContext
+import com.hentaiverse.app.core.ui.resolveEffectiveLanguage
 import com.hentaiverse.app.feature.battle.data.BattleMacroRepository
 import com.hentaiverse.app.feature.battle.data.BattleRuleRepository
 import com.hentaiverse.app.feature.battle.data.CarriedBattleItem
@@ -15,8 +18,12 @@ import com.hentaiverse.app.feature.battle.data.EquippedBattleItemsCache
 import com.hentaiverse.app.feature.battle.data.RuleSkillCatalogEntry
 import com.hentaiverse.app.feature.battle.domain.BattleMacro
 import com.hentaiverse.app.feature.battle.domain.BattleRule
+import com.hentaiverse.app.feature.bazaar.data.LotteryAutoRefresher
+import com.hentaiverse.app.feature.bazaar.domain.MailMonitorManager
+import com.hentaiverse.app.feature.bazaar.domain.MailMonitorState
 import com.hentaiverse.app.feature.character.data.EquippedGearCache
 import com.hentaiverse.app.feature.character.data.EquippedWeaponSnapshot
+import com.hentaiverse.app.feature.character.domain.TrainingPlanManager
 import com.hentaiverse.app.feature.news.data.NewsMonitorState
 import com.hentaiverse.app.feature.news.domain.NewsMonitorManager
 import com.hentaiverse.app.feature.settings.data.AppBackupManager
@@ -58,6 +65,9 @@ class SettingsViewModel @Inject constructor(
     private val repo: AppPreferencesRepository,
     private val webViewProxyManager: WebViewProxyManager,
     private val newsMonitorManager: NewsMonitorManager,
+    private val mailMonitorManager: MailMonitorManager,
+    private val trainingPlanManager: TrainingPlanManager,
+    private val lotteryAutoRefresher: LotteryAutoRefresher,
     private val battleRuleRepository: BattleRuleRepository,
     private val battleMacroRepository: BattleMacroRepository,
     private val equippedGearCache: EquippedGearCache,
@@ -104,8 +114,18 @@ class SettingsViewModel @Inject constructor(
     }
     fun resetBattleMacros() = viewModelScope.launch { battleMacroRepository.resetDefaults() }
 
-    /** 遭遇战 / 新的一天奖励 自动检测状态（开关已在设置页账号分组下）。 */
+    /** 遭遇战 / 新的一天奖励 自动检测状态。 */
     val newsState: StateFlow<NewsMonitorState> = newsMonitorManager.state
+
+    /** 莫古力新邮件监控状态。 */
+    val mailMonitorState: StateFlow<MailMonitorState> = mailMonitorManager.state
+
+    private val _watchedTrainingSnapshot = MutableStateFlow<Pair<String?, Long>>(null to 0L)
+    val watchedTrainingSnapshot: StateFlow<Pair<String?, Long>> = _watchedTrainingSnapshot.asStateFlow()
+
+    fun refreshWatchedTrainingSnapshot() = viewModelScope.launch {
+        _watchedTrainingSnapshot.value = trainingPlanManager.watchedTrainingSnapshot()
+    }
 
     fun setLanguage(lang: String) = viewModelScope.launch { repo.setLanguage(lang) }
     fun setThemeMode(mode: String) = viewModelScope.launch { repo.setThemeMode(mode) }
@@ -138,8 +158,59 @@ class SettingsViewModel @Inject constructor(
         newsMonitorManager.setAutoCheckEnabled(enabled)
     }
 
+    fun setEncounterIntervalMinutes(minutes: Int) = viewModelScope.launch {
+        val safe = minutes.coerceIn(1, 180)
+        repo.setDaemonEncounterIntervalMin(safe)
+        newsMonitorManager.setCheckIntervalMinutes(safe)
+    }
+
     fun checkEncounterNow() = viewModelScope.launch {
         newsMonitorManager.checkNewsNow(force = true, renotifyIfActive = true)
+    }
+
+    fun setDaemonTrainingEnabled(enabled: Boolean) = viewModelScope.launch {
+        repo.setDaemonTrainingEnabled(enabled)
+    }
+
+    fun setDaemonTrainingIntervalMin(minutes: Int) = viewModelScope.launch {
+        repo.setDaemonTrainingIntervalMin(minutes)
+    }
+
+    fun setDaemonLotteryEnabled(enabled: Boolean) = viewModelScope.launch {
+        repo.setDaemonLotteryEnabled(enabled)
+    }
+
+    fun setDaemonLotteryUtcHours(hoursCsv: String) = viewModelScope.launch {
+        repo.setDaemonLotteryUtcHours(hoursCsv)
+    }
+
+    fun refreshLotteryNow() = viewModelScope.launch {
+        lotteryAutoRefresher.refreshNow()
+    }
+
+    fun setDaemonMailEnabled(enabled: Boolean) = viewModelScope.launch {
+        repo.setDaemonMailEnabled(enabled)
+        if (enabled) {
+            mailMonitorManager.scheduleNextBackgroundCheck(prefs.value.daemonMailIntervalMin.toLong())
+        } else {
+            mailMonitorManager.cancelBackgroundCheck()
+        }
+    }
+
+    fun setDaemonMailIntervalMin(minutes: Int) = viewModelScope.launch {
+        val safe = minutes.coerceIn(1, 180)
+        repo.setDaemonMailIntervalMin(safe)
+        if (prefs.value.daemonMailEnabled) {
+            mailMonitorManager.scheduleNextBackgroundCheck(safe.toLong())
+        }
+    }
+
+    fun setDaemonMailInAppPopup(enabled: Boolean) = viewModelScope.launch {
+        repo.setDaemonMailInAppPopup(enabled)
+    }
+
+    fun checkMailNow() = viewModelScope.launch {
+        mailMonitorManager.checkMailNow(force = true)
     }
 
     fun saveProxy(
@@ -201,14 +272,17 @@ class SettingsViewModel @Inject constructor(
         onReady(res)
     }
 
-    fun importBackupJson(rawJson: String, sourceLabel: String = "本地恢复") {
+    private fun lctx(): Context = context.localizedContext(prefs.value.language)
+
+    fun importBackupJson(rawJson: String, sourceLabel: String? = null) {
+        val label = sourceLabel ?: lctx().getString(R.string.backup_source_local)
         val backupUid = backupManager.peekBackupMemberId(rawJson)
         val currentUid = backupManager.currentMemberId()
         if (backupUid != null && currentUid != null && backupUid != currentUid) {
             _backupState.value = BackupUiState(
                 isBusy = false,
                 pendingMismatch = BackupUidMismatch(
-                    sourceLabel = sourceLabel,
+                    sourceLabel = label,
                     backupMemberId = backupUid,
                     currentMemberId = currentUid,
                     rawJson = rawJson,
@@ -216,24 +290,25 @@ class SettingsViewModel @Inject constructor(
             )
             return
         }
-        performImport(rawJson, sourceLabel)
+        performImport(rawJson, label)
     }
 
     private fun performImport(rawJson: String, sourceLabel: String) = viewModelScope.launch {
         _backupState.value = BackupUiState(isBusy = true)
         val res = backupManager.importBackupJson(rawJson)
+        val ctx = lctx()
         _backupState.value = res.fold(
             onSuccess = { summary ->
                 BackupUiState(
                     isBusy = false,
-                    statusMessage = "$sourceLabel 成功：${formatRestoreSummary(summary)}",
+                    statusMessage = ctx.getString(R.string.backup_restore_ok, sourceLabel, formatRestoreSummary(summary)),
                     isError = false,
                 )
             },
             onFailure = { e ->
                 BackupUiState(
                     isBusy = false,
-                    statusMessage = "$sourceLabel 失败：${e.localizedMessage ?: e.javaClass.simpleName}",
+                    statusMessage = ctx.getString(R.string.backup_restore_fail, sourceLabel, e.localizedMessage ?: e.javaClass.simpleName),
                     isError = true,
                 )
             },
@@ -242,16 +317,21 @@ class SettingsViewModel @Inject constructor(
 
     fun saveWebDavConfig(url: String, user: String, pass: String, fileName: String) = viewModelScope.launch {
         repo.saveWebDavConfig(url, user, pass, fileName)
-        _backupState.value = BackupUiState(isBusy = false, statusMessage = "WebDAV 配置已保存", isError = false)
+        _backupState.value = BackupUiState(
+            isBusy = false,
+            statusMessage = lctx().getString(R.string.backup_webdav_saved),
+            isError = false,
+        )
     }
 
     fun testWebDav(url: String, user: String, pass: String, fileName: String) = viewModelScope.launch {
         repo.saveWebDavConfig(url, user, pass, fileName)
         _backupState.value = BackupUiState(isBusy = true)
         val res = backupManager.testWebDav(url, user, pass)
+        val ctx = lctx()
         _backupState.value = res.fold(
             onSuccess = { msg -> BackupUiState(isBusy = false, statusMessage = msg, isError = false) },
-            onFailure = { e -> BackupUiState(isBusy = false, statusMessage = e.localizedMessage ?: "连接失败", isError = true) },
+            onFailure = { e -> BackupUiState(isBusy = false, statusMessage = e.localizedMessage ?: ctx.getString(R.string.backup_webdav_conn_fail), isError = true) },
         )
     }
 
@@ -259,9 +339,10 @@ class SettingsViewModel @Inject constructor(
         repo.saveWebDavConfig(url, user, pass, fileName)
         _backupState.value = BackupUiState(isBusy = true)
         val res = backupManager.uploadToWebDav(url, user, pass, fileName)
+        val ctx = lctx()
         _backupState.value = res.fold(
             onSuccess = { msg -> BackupUiState(isBusy = false, statusMessage = msg, isError = false) },
-            onFailure = { e -> BackupUiState(isBusy = false, statusMessage = e.localizedMessage ?: "上传失败", isError = true) },
+            onFailure = { e -> BackupUiState(isBusy = false, statusMessage = e.localizedMessage ?: ctx.getString(R.string.backup_webdav_upload_fail), isError = true) },
         )
     }
 
@@ -269,14 +350,15 @@ class SettingsViewModel @Inject constructor(
         repo.saveWebDavConfig(url, user, pass, fileName)
         _backupState.value = BackupUiState(isBusy = true)
         val rawRes = backupManager.downloadWebDavRawJson(url, user, pass, fileName)
+        val ctx = lctx()
         rawRes.fold(
             onSuccess = { rawJson ->
-                importBackupJson(rawJson, sourceLabel = "WebDAV 恢复")
+                importBackupJson(rawJson, sourceLabel = ctx.getString(R.string.backup_source_webdav))
             },
             onFailure = { e ->
                 _backupState.value = BackupUiState(
                     isBusy = false,
-                    statusMessage = "WebDAV 下载失败：${e.localizedMessage ?: e.javaClass.simpleName}",
+                    statusMessage = ctx.getString(R.string.backup_webdav_download_fail, e.localizedMessage ?: e.javaClass.simpleName),
                     isError = true,
                 )
             },
@@ -287,17 +369,19 @@ class SettingsViewModel @Inject constructor(
         _backupState.value = BackupUiState(isBusy = false, statusMessage = message, isError = isError)
     }
 
-    private fun formatRestoreSummary(s: BackupRestoreSummary): String = buildString {
-        s.memberId?.let { append("[UID $it] ") }
-        append("已恢复 ")
+    private fun formatRestoreSummary(s: BackupRestoreSummary): String {
+        val ctx = lctx()
+        val isZh = resolveEffectiveLanguage(prefs.value.language) == "zh"
         val parts = mutableListOf<String>()
-        if (s.restoredPrefs) parts += "基础设置"
-        if (s.restoredLayout) parts += "界面布局"
-        if (s.rulesCount > 0) parts += "${s.rulesCount} 条规则"
-        if (s.macrosCount > 0) parts += "${s.macrosCount} 个快捷宏"
-        if (s.mailCount > 0) parts += "${s.mailCount} 封邮寄记录"
-        if (s.monsterLogCount > 0) parts += "${s.monsterLogCount} 条怪物送礼"
-        if (s.shrineSessionCount > 0) parts += "${s.shrineSessionCount} 条献祭历史"
-        append(if (parts.isEmpty()) "配置" else parts.joinToString("、"))
+        if (s.restoredPrefs) parts += ctx.getString(R.string.backup_summary_prefs)
+        if (s.restoredLayout) parts += ctx.getString(R.string.backup_summary_layout)
+        if (s.rulesCount > 0) parts += ctx.getString(R.string.backup_summary_rules, s.rulesCount)
+        if (s.macrosCount > 0) parts += ctx.getString(R.string.backup_summary_macros, s.macrosCount)
+        if (s.mailCount > 0) parts += ctx.getString(R.string.backup_summary_mails, s.mailCount)
+        if (s.monsterLogCount > 0) parts += ctx.getString(R.string.backup_summary_monster_logs, s.monsterLogCount)
+        if (s.shrineSessionCount > 0) parts += ctx.getString(R.string.backup_summary_shrine, s.shrineSessionCount)
+        val joined = if (parts.isEmpty()) ctx.getString(R.string.backup_summary_fallback) else parts.joinToString(if (isZh) "、" else ", ")
+        val prefix = s.memberId?.let { "[UID $it] " }.orEmpty()
+        return prefix + ctx.getString(R.string.backup_summary_prefix, joined)
     }
 }

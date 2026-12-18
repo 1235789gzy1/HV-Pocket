@@ -75,7 +75,7 @@ class SettingsUiLayoutViewModel @Inject constructor(
 ) : ViewModel() {
     val config: StateFlow<UiLayoutConfig> = repository.config.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
+        started = SharingStarted.Eagerly,
         initialValue = UiLayoutConfig(),
     )
 
@@ -142,7 +142,14 @@ fun SettingsUiLayoutScreen(
         topBar = {
             TopAppBar(
                 expandedHeight = 48.dp,
-                title = { Text(if (isIsekai) "自定义界面 · 异世界" else "自定义界面 · 主世界") },
+                title = {
+                    Text(
+                        stringResource(
+                            if (isIsekai) R.string.ui_layout_title_isekai
+                            else R.string.ui_layout_title_persistent,
+                        ),
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
@@ -150,7 +157,7 @@ fun SettingsUiLayoutScreen(
                 },
                 actions = {
                     IconButton(onClick = { showResetConfirm = true }) {
-                        Icon(Icons.Default.RestartAlt, contentDescription = "恢复默认")
+                        Icon(Icons.Default.RestartAlt, contentDescription = stringResource(R.string.ui_layout_reset_desc))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -167,19 +174,19 @@ fun SettingsUiLayoutScreen(
                 FilterChip(
                     selected = activeTab == 0,
                     onClick = { activeTab = 0 },
-                    label = { Text("首页模块") },
+                    label = { Text(stringResource(R.string.ui_layout_tab_home)) },
                     modifier = Modifier.weight(1f),
                 )
                 FilterChip(
                     selected = activeTab == 1,
                     onClick = { activeTab = 1 },
-                    label = { Text("二级菜单") },
+                    label = { Text(stringResource(R.string.ui_layout_tab_sub)) },
                     modifier = Modifier.weight(1f),
                 )
                 FilterChip(
                     selected = activeTab == 2,
                     onClick = { activeTab = 2 },
-                    label = { Text("三级菜单") },
+                    label = { Text(stringResource(R.string.ui_layout_tab_third)) },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -198,7 +205,7 @@ fun SettingsUiLayoutScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
-                                    text = "长按拖动或点击上下箭头调整首页各模块顺序，开关可控制显示或隐藏（顶部状态栏固定不可关闭；信息面板折叠状态自动记忆）。",
+                                    text = stringResource(R.string.ui_layout_home_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                                     modifier = Modifier.padding(10.dp),
@@ -207,7 +214,7 @@ fun SettingsUiLayoutScreen(
                         }
                         item(key = "home_modules_card") {
                             ReorderableSectionCard(
-                                title = "首页模块",
+                                title = stringResource(R.string.ui_layout_tab_home),
                                 items = config.availableHomeModules(isIsekai),
                                 labelProvider = { homeModuleLabel(it) },
                                 onReorder = { viewModel.setHomeModuleOrder(it) },
@@ -225,7 +232,7 @@ fun SettingsUiLayoutScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
-                                    text = "底部导航栏为一级菜单固定不动；下方可自由调整角色、市场、战斗三个大类下的二级菜单顺序，长按拖动或点击上下箭头立即生效。",
+                                    text = stringResource(R.string.ui_layout_sub_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                                     modifier = Modifier.padding(10.dp),
@@ -234,7 +241,7 @@ fun SettingsUiLayoutScreen(
                         }
                         item(key = "char_tabs") {
                             ReorderableSectionCard(
-                                title = "角色 · 二级菜单",
+                                title = stringResource(R.string.ui_layout_sub_character),
                                 items = config.normalizedCharacterTabs(),
                                 labelProvider = { characterTabLabel(it) },
                                 onReorder = { viewModel.setCharacterTabOrder(it) },
@@ -242,7 +249,7 @@ fun SettingsUiLayoutScreen(
                         }
                         item(key = "bazaar_tabs") {
                             ReorderableSectionCard(
-                                title = "市场 · 二级菜单",
+                                title = stringResource(R.string.ui_layout_sub_bazaar),
                                 items = config.normalizedBazaarTabs(),
                                 labelProvider = { bazaarTabLabel(it) },
                                 onReorder = { viewModel.setBazaarTabOrder(it) },
@@ -250,7 +257,7 @@ fun SettingsUiLayoutScreen(
                         }
                         item(key = "battle_tabs") {
                             ReorderableSectionCard(
-                                title = "战斗 · 二级菜单",
+                                title = stringResource(R.string.ui_layout_sub_battle),
                                 items = config.normalizedBattleTabs(),
                                 labelProvider = { battleTabLabel(it) },
                                 onReorder = { viewModel.setBattleTabOrder(it) },
@@ -266,7 +273,7 @@ fun SettingsUiLayoutScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
-                                    text = "自定义军械库、交易市场、莫古力邮局内部的三级菜单顺序，改动实时生效并持久化保存。",
+                                    text = stringResource(R.string.ui_layout_third_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                                     modifier = Modifier.padding(10.dp),
@@ -275,7 +282,7 @@ fun SettingsUiLayoutScreen(
                         }
                         item(key = "armory_tabs") {
                             ReorderableSectionCard(
-                                title = "军械库 · 三级菜单",
+                                title = stringResource(R.string.ui_layout_third_armory),
                                 items = config.normalizedArmoryTabs(),
                                 labelProvider = { armoryTabLabel(it) },
                                 onReorder = { viewModel.setArmoryTabOrder(it) },
@@ -283,7 +290,7 @@ fun SettingsUiLayoutScreen(
                         }
                         item(key = "market_tabs") {
                             ReorderableSectionCard(
-                                title = "交易市场 · 三级菜单",
+                                title = stringResource(R.string.ui_layout_third_market),
                                 items = config.normalizedMarketTabs(),
                                 labelProvider = { marketTabLabel(it) },
                                 onReorder = { viewModel.setMarketTabOrder(it) },
@@ -291,7 +298,7 @@ fun SettingsUiLayoutScreen(
                         }
                         item(key = "mail_tabs") {
                             ReorderableSectionCard(
-                                title = "莫古力邮局 · 三级菜单",
+                                title = stringResource(R.string.ui_layout_third_mail),
                                 items = config.normalizedMailTabs(),
                                 labelProvider = { mailTabLabel(it) },
                                 onReorder = { viewModel.setMailTabOrder(it) },
@@ -307,8 +314,8 @@ fun SettingsUiLayoutScreen(
     if (showResetConfirm) {
         AlertDialog(
             onDismissRequest = { showResetConfirm = false },
-            title = { Text("恢复默认界面布局") },
-            text = { Text("确定将当前世界的首页模块顺序/开关、折叠记忆以及全部二三级菜单顺序恢复为默认设置吗？另一世界的布局保持不变。") },
+            title = { Text(stringResource(R.string.ui_layout_reset_dialog_title)) },
+            text = { Text(stringResource(R.string.ui_layout_reset_dialog_body)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -485,13 +492,13 @@ private fun ReorderableSectionCard(
 
 @Composable
 private fun homeModuleLabel(key: String): String = when (key) {
-    UiLayoutConfig.HOME_NEWS_ENCOUNTER -> "遭遇战与每日新闻"
-    UiLayoutConfig.HOME_CURRENCIES -> "货币余额"
-    UiLayoutConfig.HOME_LOTTERIES -> "当期彩票展示"
-    UiLayoutConfig.HOME_PERSONA -> "人格切换与管理"
-    UiLayoutConfig.HOME_ATTRIBUTES -> "基础属性与加点"
-    UiLayoutConfig.HOME_PROFICIENCIES -> "装备与魔法熟练度"
-    UiLayoutConfig.HOME_COMBAT_STATS -> "战斗属性信息面板"
+    UiLayoutConfig.HOME_NEWS_ENCOUNTER -> stringResource(R.string.ui_layout_mod_news)
+    UiLayoutConfig.HOME_CURRENCIES -> stringResource(R.string.ui_layout_mod_currencies)
+    UiLayoutConfig.HOME_LOTTERIES -> stringResource(R.string.ui_layout_mod_lotteries)
+    UiLayoutConfig.HOME_PERSONA -> stringResource(R.string.ui_layout_mod_persona)
+    UiLayoutConfig.HOME_ATTRIBUTES -> stringResource(R.string.ui_layout_mod_attributes)
+    UiLayoutConfig.HOME_PROFICIENCIES -> stringResource(R.string.ui_layout_mod_proficiencies)
+    UiLayoutConfig.HOME_COMBAT_STATS -> stringResource(R.string.ui_layout_mod_combat_stats)
     else -> key
 }
 

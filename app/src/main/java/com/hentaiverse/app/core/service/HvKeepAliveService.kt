@@ -15,6 +15,8 @@ import com.hentaiverse.app.core.network.HvHttpClient
 import com.hentaiverse.app.core.notification.HvNotificationManager
 import com.hentaiverse.app.core.ui.localizedContext
 import com.hentaiverse.app.feature.bazaar.data.LotteryBetTracker
+import com.hentaiverse.app.feature.bazaar.domain.MailMonitorManager
+import com.hentaiverse.app.feature.character.domain.DaemonScheduleHelper
 import com.hentaiverse.app.feature.character.domain.TrainingPlanManager
 import com.hentaiverse.app.feature.news.domain.NewsMonitorManager
 import dagger.hilt.android.AndroidEntryPoint
@@ -51,11 +53,15 @@ class HvKeepAliveService : Service() {
     @Inject lateinit var trainingPlanManager: TrainingPlanManager
     @Inject lateinit var lotteryBetTracker: LotteryBetTracker
     @Inject lateinit var lotteryAutoRefresher: com.hentaiverse.app.feature.bazaar.data.LotteryAutoRefresher
+    @Inject lateinit var mailMonitorManager: MailMonitorManager
     @Inject lateinit var httpClient: HvHttpClient
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var monitorJob: Job? = null
     private var lastTrainingPollMs: Long = 0L
+    private var trainingAnchorStartMs: Long = 0L
+    private var lastWatchedFinishMs: Long = 0L
+    private var lastLotteryCheckMs: Long = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -123,25 +129,58 @@ class HvKeepAliveService : Service() {
                     var activeTrainingEn: String? = null
 
                     if (httpClient.cookieJar.hasValidSession()) {
-                        // 1. Encounter / Dawn Reward check
+                        // 1. Encounter / Dawn Reward check (default 10m, user configurable)
                         val newsState = newsMonitorManager.state.value
                         if (newsState.autoCheckEnabled) {
                             val elapsed = now - newsState.lastCheckedAtMillis
-                            val intervalMs = newsState.checkIntervalMinutes * 60_000L
+                            val intervalMs = prefs.daemonEncounterIntervalMin.coerceIn(1, 180) * 60_000L
                             if (elapsed >= intervalMs) {
                                 newsMonitorManager.checkNewsNow()
                             }
                         }
 
-                        // 2. Training completion & Training Plan auto-runner + Lottery draw results (every 5 minutes)
-                        if (now - lastTrainingPollMs >= TRAINING_POLL_INTERVAL_MS) {
-                            lastTrainingPollMs = now
-                            if (!prefs.isekaiMode) {
+                        // 2. Training monitor: auto-calibrated 3 checkpoints when active, else unified fallback interval
+                        if (prefs.daemonTrainingEnabled && !prefs.isekaiMode) {
+                            val (watchedName, watchedFinishAt) = trainingPlanManager.watchedTrainingSnapshot()
+                            if (watchedFinishAt != lastWatchedFinishMs) {
+                                lastWatchedFinishMs = watchedFinishAt
+                                trainingAnchorStartMs = now
+                            }
+                            activeTrainingEn = watchedName
+                            val trainingDue = DaemonScheduleHelper.isTrainingCheckDue(
+                                nowMillis = now,
+                                lastPollAtMillis = lastTrainingPollMs,
+                                watchedFinishAtMillis = watchedFinishAt,
+                                anchorStartMillis = trainingAnchorStartMs,
+                                intervalMinutes = prefs.daemonTrainingIntervalMin,
+                            )
+                            if (trainingDue) {
+                                lastTrainingPollMs = now
                                 activeTrainingEn = trainingPlanManager.checkAndAdvanceFromBackground()
+                            }
+                        }
+
+                        // 3. Lottery monitor: UTC 00:00 & UTC 12:00 (user configurable UTC hours)
+                        if (prefs.daemonLotteryEnabled && !prefs.isekaiMode) {
+                            if (DaemonScheduleHelper.isLotteryUtcCheckDue(
+                                    nowMillis = now,
+                                    lastCheckedAtMillis = lastLotteryCheckMs,
+                                    utcHoursCsv = prefs.daemonLotteryUtcHours,
+                                )
+                            ) {
+                                lastLotteryCheckMs = now
                                 lotteryBetTracker.checkPendingResults(now)
-                                // 跨过开奖边界（武器 UTC00:00 / 防具 UTC12:00）时自动刷新当期彩票，
-                                // 这样即使 App 长期挂在后台，新一天的彩票也会自己就位，不必重建主页。
                                 runCatching { lotteryAutoRefresher.refreshIfDue(now) }
+                            }
+                        }
+
+                        // 4. MoogleMail monitor (default 30m, user configurable)
+                        if (prefs.daemonMailEnabled) {
+                            val mailState = mailMonitorManager.state.value
+                            val elapsed = now - mailState.lastCheckedAtMillis
+                            val intervalMs = prefs.daemonMailIntervalMin.coerceIn(1, 180) * 60_000L
+                            if (elapsed >= intervalMs) {
+                                mailMonitorManager.checkMailNow(force = false)
                             }
                         }
                     }
@@ -200,6 +239,7 @@ class HvKeepAliveService : Service() {
         Timber.w("HvKeepAliveService reached system FGS timeout; handing off to WorkManager")
         newsMonitorManager.scheduleNextBackgroundCheck(delayMinutes = 10L)
         trainingPlanManager.scheduleCheckAfter(delaySeconds = 300L)
+        mailMonitorManager.scheduleNextBackgroundCheck(delayMinutes = 30L)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf(startId)
     }

@@ -3,6 +3,7 @@ package com.hentaiverse.app.feature.bazaar.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hentaiverse.app.core.network.HvHttpClient
+import com.hentaiverse.app.feature.battle.domain.BattleStateManager
 import com.hentaiverse.app.feature.bazaar.data.BazaarSubPagesParser
 import com.hentaiverse.app.feature.bazaar.data.MailAttachment
 import com.hentaiverse.app.feature.bazaar.data.MoogleMailComposePage
@@ -11,6 +12,9 @@ import com.hentaiverse.app.feature.bazaar.data.MoogleMailEntity
 import com.hentaiverse.app.feature.bazaar.data.MoogleMailListPage
 import com.hentaiverse.app.feature.bazaar.data.MoogleMailRepository
 import com.hentaiverse.app.feature.bazaar.data.MoogleMailSummary
+import com.hentaiverse.app.feature.bazaar.domain.MailMonitorManager
+import com.hentaiverse.app.feature.bazaar.domain.PendingMailQueueManager
+import com.hentaiverse.app.feature.bazaar.domain.PendingOutgoingMail
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -46,6 +50,7 @@ data class BazaarMoogleMailUiState(
     val composeSubject: String = "",
     val composeBody: String = "",
     val composeCodInput: String = "",
+    val autoAppendAttachments: Boolean = true,
     val errorMessage: String? = null,
     val statusMessage: String? = null,
 )
@@ -55,10 +60,15 @@ class BazaarMoogleMailViewModel @Inject constructor(
     private val httpClient: HvHttpClient,
     private val parser: BazaarSubPagesParser,
     private val mailRepository: MoogleMailRepository,
+    private val mailMonitorManager: MailMonitorManager,
+    private val battleStateManager: BattleStateManager,
+    private val pendingMailQueueManager: PendingMailQueueManager,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BazaarMoogleMailUiState(isLoading = true))
     val uiState: StateFlow<BazaarMoogleMailUiState> = _uiState.asStateFlow()
+
+    val pendingOutgoingMails: StateFlow<List<PendingOutgoingMail>> = pendingMailQueueManager.queue
 
     private val previewCache = ConcurrentHashMap<String, MailPreviewInfo>()
     private var previewJob: Job? = null
@@ -163,6 +173,9 @@ class BazaarMoogleMailViewModel @Inject constructor(
                 )
                 seedPreviewCacheFromEntities(syncResult.mergedEntities)
                 val mergedMessages = syncResult.mergedEntities.map(mailRepository::toSummary)
+                if (filter == "inbox" && isFirstPage) {
+                    mailMonitorManager.onInboxLoadedFromScreen(parsed.messages)
+                }
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -177,12 +190,14 @@ class BazaarMoogleMailViewModel @Inject constructor(
     }
 
     /**
-     * 仅对「尚无本地正文/附件缓存」或「仍有未领取附件」的服务器在线邮件拉取详情并写入 Room，
-     * 已有完整本地缓存的历史邮件不再重复请求，同时保证服务器过期前正文与附件已落库存档。
+     * 仅对「已读且尚无本地正文/附件缓存」或「已读且仍有未领取附件」的服务器在线邮件拉取详情并写入 Room。
+     * 注意：未读邮件（isUnread / readState == Never）绝不预拉取详情页，否则 HV 服务端会在访问 detailUrl 时自动标为已读！
      */
     private fun loadListAttachmentPreviews(entities: List<MoogleMailEntity>, folder: String) {
         val toFetch = entities.filter { entity ->
             entity.isOnServer &&
+                !entity.isUnread &&
+                !entity.readState.equals("never", ignoreCase = true) &&
                 entity.mailId.isNotBlank() &&
                 entity.detailUrl.isNotBlank() &&
                 (!entity.hasDetail || entity.canTakeAttachments)
@@ -281,6 +296,7 @@ class BazaarMoogleMailViewModel @Inject constructor(
                         folder = activeFolder,
                         detailUrl = url,
                         detail = detail,
+                        markAsReadIfInbox = (activeFolder == "inbox"),
                     )
                     previewCache[mailId] = MailPreviewInfo(
                         attachments = savedDetail.attachments,
@@ -291,12 +307,20 @@ class BazaarMoogleMailViewModel @Inject constructor(
                 } else {
                     detail
                 }
-                _uiState.update {
-                    it.copy(
+                _uiState.update { cur ->
+                    val updatedListPage = if (activeFolder == "inbox" && !mailId.isNullOrBlank() && detail.isLoggedIn) {
+                        val remaining = cur.listPage.messages.filterNot { it.mailId == mailId }
+                        mailMonitorManager.onInboxLoadedFromScreen(remaining)
+                        cur.listPage.copy(messages = remaining)
+                    } else {
+                        cur.listPage
+                    }
+                    cur.copy(
                         isLoading = false,
+                        listPage = updatedListPage,
                         detailPage = finalDetail,
                         mailPreviews = previewCache.toMap(),
-                        statusMessage = finalDetail.serverMessage ?: it.statusMessage,
+                        statusMessage = finalDetail.serverMessage ?: cur.statusMessage,
                     )
                 }
             }
@@ -414,7 +438,15 @@ class BazaarMoogleMailViewModel @Inject constructor(
     fun setComposeTo(v: String) = _uiState.update { it.copy(composeTo = v) }
     fun setComposeSubject(v: String) = _uiState.update { it.copy(composeSubject = v) }
     fun setComposeBody(v: String) = _uiState.update { it.copy(composeBody = v) }
-    fun setComposeCodInput(v: String) = _uiState.update { it.copy(composeCodInput = v.filter(Char::isDigit)) }
+    fun setComposeCodInput(v: String) = _uiState.update {
+        it.copy(composeCodInput = MoogleMailComposeHelper.sanitizeAmountInput(v))
+    }
+    fun applyCodUnitSuffix(unit: Char) = _uiState.update {
+        it.copy(composeCodInput = MoogleMailComposeHelper.applyUnitSuffix(it.composeCodInput, unit))
+    }
+    fun setAutoAppendAttachments(enabled: Boolean) = _uiState.update {
+        it.copy(autoAppendAttachments = enabled)
+    }
 
     fun attachItem(itemId: String, count: Long) {
         if (itemId.isBlank() || count <= 0L) return
@@ -472,7 +504,7 @@ class BazaarMoogleMailViewModel @Inject constructor(
     }
 
     fun applyCod() {
-        val amount = _uiState.value.composeCodInput.toLongOrNull() ?: 0L
+        val amount = MoogleMailComposeHelper.parseAmount(_uiState.value.composeCodInput) ?: 0L
         submitComposeAction(
             action = "attach_cod",
             actionValue = amount.coerceAtLeast(0L).toString(),
@@ -482,8 +514,36 @@ class BazaarMoogleMailViewModel @Inject constructor(
     fun sendMail() {
         val st = _uiState.value
         if (st.isSubmitting || st.composeTo.isBlank() || st.composeSubject.isBlank()) return
+        if (battleStateManager.inBattle.value) {
+            val bodyToQueue = MoogleMailComposeHelper.buildBodyWithAttachments(
+                rawBody = st.composeBody,
+                attachments = st.composePage.currentAttachments,
+                codAmount = st.composePage.currentCod,
+                autoAppend = st.autoAppendAttachments,
+            )
+            pendingMailQueueManager.enqueue(
+                to = st.composeTo.trim(),
+                subject = st.composeSubject.trim(),
+                body = bodyToQueue,
+            )
+            _uiState.update {
+                it.copy(
+                    composeTo = "",
+                    composeSubject = "",
+                    composeBody = "",
+                    composeCodInput = "",
+                    selectedTabIndex = 3, // 自动切到发件箱查看「排队中」记录
+                    statusMessage = QUEUED_IN_BATTLE_MARKER,
+                )
+            }
+            return
+        }
         submitComposeAction(action = "send", clearAfterSuccess = true)
     }
+
+    fun cancelPendingMail(id: String) = pendingMailQueueManager.cancel(id)
+
+    fun retryPendingMail(id: String) = pendingMailQueueManager.retry(id)
 
     private fun submitComposeAction(
         action: String,
@@ -496,6 +556,16 @@ class BazaarMoogleMailViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isSubmitting = true, errorMessage = null, statusMessage = null) }
             val composeUrl = "$MMAIL_BASE_URL&filter=new"
+            val bodyToSubmit = if (action == "send") {
+                MoogleMailComposeHelper.buildBodyWithAttachments(
+                    rawBody = st.composeBody,
+                    attachments = st.composePage.currentAttachments,
+                    codAmount = st.composePage.currentCod,
+                    autoAppend = st.autoAppendAttachments,
+                )
+            } else {
+                st.composeBody
+            }
             val params = buildMap {
                 if (st.composePage.mmToken.isNotBlank()) put("mmtoken", st.composePage.mmToken)
                 put("action", action)
@@ -505,7 +575,7 @@ class BazaarMoogleMailViewModel @Inject constructor(
                 put("select_pane", extra["select_pane"] ?: "0")
                 put("message_to_name", st.composeTo.trim())
                 put("message_subject", st.composeSubject.trim())
-                put("message_body", st.composeBody)
+                put("message_body", bodyToSubmit)
             }
             val res = httpClient.postForm(composeUrl, params)
             if (!res.isSuccess) {
@@ -566,6 +636,7 @@ class BazaarMoogleMailViewModel @Inject constructor(
 
     companion object {
         const val MMAIL_BASE_URL = "https://hentaiverse.org/?s=Bazaar&ss=mm"
+        const val QUEUED_IN_BATTLE_MARKER = "__QUEUED_IN_BATTLE__"
         val TAB_FILTERS = listOf("inbox", "new", "read", "sent")
     }
 }

@@ -6,6 +6,7 @@ import com.hentaiverse.app.R
 import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
 import com.hentaiverse.app.core.network.HvHttpClient
 import com.hentaiverse.app.feature.battle.domain.BattleStateManager
+import com.hentaiverse.app.feature.bazaar.domain.MailMonitorManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +52,7 @@ class CharacterOverviewRepository @Inject constructor(
     private val battleStateManager: BattleStateManager,
     private val preferencesRepository: AppPreferencesRepository,
     private val homeCacheStore: HomeCacheStore,
+    private val mailMonitorManager: MailMonitorManager,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -223,6 +225,10 @@ class CharacterOverviewRepository @Inject constructor(
                 }
                 return
             }
+            mailMonitorManager.onHomeRefreshed(
+                hasNavbarUnread = parsed.hasUnreadMail,
+                forceCheckInbox = force,
+            )
             _state.update { cur ->
                 cur.copy(
                     page = parsed,
@@ -486,6 +492,11 @@ class CharacterOverviewRepository @Inject constructor(
                     statusMessageRes = R.string.character_apply_success,
                 )
             }
+            val latest = _state.value
+            val isIsekai = runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
+            if (updated.matchesWorld(isIsekai)) {
+                homeCacheStore.saveOverview(isIsekai, latest.page, latest.currencies)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -530,6 +541,11 @@ class CharacterOverviewRepository @Inject constructor(
                     isSubmittingAction = false,
                     statusMessageRes = R.string.character_persona_switched,
                 )
+            }
+            val latest = _state.value
+            val isIsekai = runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
+            if (updated.matchesWorld(isIsekai)) {
+                homeCacheStore.saveOverview(isIsekai, latest.page, latest.currencies)
             }
         } catch (e: CancellationException) {
             throw e

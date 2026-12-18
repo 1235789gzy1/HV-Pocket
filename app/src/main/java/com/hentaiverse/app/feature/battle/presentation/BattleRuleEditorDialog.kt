@@ -778,6 +778,10 @@ internal fun formatCondition(c: RuleCondition): String {
         is RuleCondition.PlayerSpiritActive -> "灵动架势 $yn 开启"
         is RuleCondition.RoundCompare -> "当前轮次 ${c.op.symbol} ${c.round}"
         is RuleCondition.TargetNameMatches -> "怪物名称 $yn 含「${c.nameQuery}」"
+        is RuleCondition.BattleTypeIs -> {
+            val label = com.hentaiverse.app.feature.battle.domain.BattleType.fromQuery(c.battleType)?.zhLabel ?: c.battleType
+            "战局类型 $yn 「$label」"
+        }
     }
 }
 

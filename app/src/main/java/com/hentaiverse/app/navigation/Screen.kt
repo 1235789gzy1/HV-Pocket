@@ -106,6 +106,8 @@ sealed class Screen(val route: String) {
     data object BattleGrindFest     : Screen("battle/grindfest")
     /** ss=iw — Item World (soulbound equipment leveling) */
     data object BattleItemWorld     : Screen("battle/itemworld")
+    /** Local persisted Battle History & Analytics */
+    data object BattleHistory       : Screen("battle/history")
 
     // ══════════════════════════════════════════════════════════════════════════
     // TAB 4 — APP SETTINGS
@@ -118,6 +120,7 @@ sealed class Screen(val route: String) {
     data object SettingsBackup       : Screen("settings/backup")
     data object SettingsLanguage     : Screen("settings/language")
     data object SettingsAccount      : Screen("settings/account")
+    data object SettingsDaemon       : Screen("settings/daemon")
     data object SettingsAbout        : Screen("settings/about")
     data object SettingsHelp         : Screen("settings/help")
     data object SettingsDebugMenu    : Screen("settings/debug")

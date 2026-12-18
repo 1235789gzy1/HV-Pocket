@@ -104,8 +104,9 @@ fun OnboardingScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(
+                            "system" to stringResource(R.string.language_follow_system),
                             "zh" to stringResource(R.string.language_simplified_chinese),
                             "en" to stringResource(R.string.language_english),
                         ).forEach { (code, label) ->

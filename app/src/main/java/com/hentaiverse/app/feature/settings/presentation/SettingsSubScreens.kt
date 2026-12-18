@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -590,7 +591,11 @@ fun HelpGuideSettingsScreen(navController: NavController) {
     val langParam = if (language.startsWith("zh", ignoreCase = true)) "zh" else "en"
     val themeParam = if (isDark) "dark" else "light"
     val localGuideUrl = "file:///android_asset/hv_guide/index.html?theme=$themeParam&lang=$langParam"
-    val onlineGuideUrl = "https://1235789gzy1.github.io/HentaiverseAPP/guide/"
+    val onlineGuideUrl = if (langParam == "en") {
+        "https://ehwiki.org/wiki/HentaiVerse"
+    } else {
+        "https://1235789gzy1.github.io/HentaiverseAPP/guide/"
+    }
 
     Scaffold(
         topBar = {
@@ -812,6 +817,29 @@ fun DebugMenuScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(stringResource(R.string.debug_enter_test_riddle))
+                    }
+                }
+            }
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            text = stringResource(R.string.debug_enter_onboarding),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.debug_enter_onboarding_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(
+                        onClick = { navController.navigate(Screen.Onboarding.route) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.debug_enter_onboarding))
                     }
                 }
             }

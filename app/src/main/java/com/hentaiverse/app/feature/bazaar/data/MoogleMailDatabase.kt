@@ -224,12 +224,16 @@ class MoogleMailRepository @Inject constructor(
         val toUpsert = keyed.map { (id, msg) ->
             val prev = existingMap[id]
             if (prev == null) newCount++
+            val fullNameFromDetail = if (prev?.hasDetail == true) {
+                (if (folder == "sent") prev.detailTo else prev.detailFrom).takeIf { it.isNotBlank() }
+            } else null
             MoogleMailEntity(
                 world = world,
                 mailId = id,
                 folder = folder,
                 detailUrl = msg.detailUrl.ifBlank { prev?.detailUrl.orEmpty() },
-                senderOrRecipient = msg.senderOrRecipient.ifBlank { prev?.senderOrRecipient.orEmpty() },
+                senderOrRecipient = fullNameFromDetail
+                    ?: msg.senderOrRecipient.ifBlank { prev?.senderOrRecipient.orEmpty() },
                 subject = msg.subject.ifBlank { prev?.subject.orEmpty() },
                 sentTime = msg.sentTime.ifBlank { prev?.sentTime.orEmpty() },
                 readState = msg.readState.ifBlank { prev?.readState.orEmpty() },
@@ -307,13 +311,18 @@ class MoogleMailRepository @Inject constructor(
         folder: String,
         detailUrl: String,
         detail: MoogleMailDetailPage,
+        markAsReadIfInbox: Boolean = false,
     ): MoogleMailDetailPage {
         if (mailId.isBlank()) return detail
         val isIsekai = preferencesRepository.prefs.first().isekaiMode
         val world = if (isIsekai) "isekai" else "persistent"
         val now = System.currentTimeMillis()
         val prev = runCatching { dao.getById(world, mailId) }.getOrNull()
-        val resolvedFolder = prev?.folder ?: folder
+        val rawFolder = prev?.folder ?: folder
+        // HV 服务端在用户打开未读收件箱邮件时会立即将其标为已读并移入「已读 (read)」文件夹；
+        // 本地缓存同步迁移，避免回到收件箱后被 markMissingAsArchived 误标为「本地」滞留。
+        val movedToRead = markAsReadIfInbox && rawFolder == "inbox"
+        val resolvedFolder = if (movedToRead) "read" else rawFolder
         val prevAttachments = prev?.let { decodeAttachments(it.attachmentsJson) }.orEmpty().toMutableList()
 
         // 查找发件时记录的装备链接候选
@@ -383,12 +392,17 @@ class MoogleMailRepository @Inject constructor(
             mailId = mailId,
             folder = resolvedFolder,
             detailUrl = detailUrl.ifBlank { prev?.detailUrl.orEmpty() },
-            senderOrRecipient = prev?.senderOrRecipient?.takeIf { it.isNotBlank() }
-                ?: if (resolvedFolder == "sent") detail.to else detail.from,
+            senderOrRecipient = (if (resolvedFolder == "sent") detail.to else detail.from)
+                .takeIf { it.isNotBlank() }
+                ?: prev?.senderOrRecipient.orEmpty(),
             subject = detail.subject.ifBlank { prev?.subject.orEmpty() },
             sentTime = detail.sentTime.ifBlank { prev?.sentTime.orEmpty() },
-            readState = prev?.readState.orEmpty(),
-            isUnread = prev?.isUnread ?: false,
+            readState = if (movedToRead && prev?.readState.equals("never", ignoreCase = true)) {
+                ""
+            } else {
+                prev?.readState.orEmpty()
+            },
+            isUnread = if (movedToRead) false else (prev?.isUnread ?: false),
             hasDetail = true,
             detailTo = detail.to,
             detailFrom = detail.from,
@@ -399,7 +413,7 @@ class MoogleMailRepository @Inject constructor(
             canRecall = detail.canRecall,
             canReturn = detail.canReturn,
             replyUrl = detail.replyUrl,
-            isOnServer = prev?.isOnServer ?: true,
+            isOnServer = if (movedToRead) true else (prev?.isOnServer ?: true),
             firstSeenAtMillis = prev?.firstSeenAtMillis ?: now,
             updatedAtMillis = now,
         )

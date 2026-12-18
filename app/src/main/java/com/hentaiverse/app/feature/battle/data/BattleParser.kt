@@ -128,9 +128,16 @@ class BattleParser @Inject constructor() {
             previousPage.playerEffects
         }
         val vitals = if (vitalsHtml != null) {
-            parseVitals(doc, playerEffects, mergedLog)
+            parseVitals(doc, playerEffects, mergedLog, previousSpiritActive = previousPage.vitals.spiritStanceActive)
         } else {
-            previousPage.vitals
+            previousPage.vitals.copy(
+                spiritStanceActive = parseSpiritStanceActive(
+                    doc = doc,
+                    playerEffects = playerEffects,
+                    logEntries = mergedLog,
+                    fallbackActive = previousPage.vitals.spiritStanceActive,
+                ),
+            )
         }
         val cooldowns = BattleCooldowns.fromLog(doc)
         val quickSkills = if (quickbarHtml != null) {
@@ -223,6 +230,7 @@ class BattleParser @Inject constructor() {
         doc: Document,
         playerEffects: List<BattleEffect>,
         logEntries: List<BattleLogEntry>,
+        previousSpiritActive: Boolean = false,
     ): BattleVitals {
         val (ocPercent, ocOrbs) = parseOvercharge(doc)
         // 斗气：`#vrc` / `#dvrc` 直接给出 0..250 的百分比数值，比条宽/点数更精确。
@@ -244,30 +252,41 @@ class BattleParser @Inject constructor() {
             spPercent = parsePlayerBarPercent(doc, "#vbs", "img[src$=bar_red.png]"),
             overchargePercent = ocFromReadout ?: ocPercent,
             overchargeOrbs = if (ocFromReadout != null) ocFromReadout / 25f else ocOrbs,
-            spiritStanceActive = parseSpiritStanceActive(playerEffects, logEntries),
+            spiritStanceActive = parseSpiritStanceActive(doc, playerEffects, logEntries, previousSpiritActive),
         )
     }
 
     /**
-     * 灵动架势是否已开启。
-     *
-     * 不能用 `#ckey_spirit` 的图标判断：斗气将满时 HV 会把按钮换成 `spirit_a.png`（=可开启），
-     * 那只是「亮起」提示，并不代表已经开启——原实现因此误判为已开启，导致按钮状态错乱、开关失效。
-     * 可靠依据是状态栏的 Spirit Stance 效果，其次是战斗日志里最近一次 Engaged/Disabled。
+     * 灵动架势是否已开启（对齐 HV 官方图标及 jpx / Monsterbation 脚本判定）：
+     * - `#ckey_spirit` 图标：`spirit_a.png` = 已开启（Active）；`spirit_s.png` = 可开启未开启；`spirit_n.png` = 未开启。
+     * - 当局部 JSON 片段未携带 `#ckey_spirit` 时，回退检查状态栏效果、全量战斗日志与上一回合状态，
+     *   避免日志超过 30 行后下一回合图标自动熄灭。
      */
     private fun parseSpiritStanceActive(
+        doc: Document,
         playerEffects: List<BattleEffect>,
         logEntries: List<BattleLogEntry>,
+        fallbackActive: Boolean = false,
     ): Boolean {
+        val spiritEl = doc.selectFirst("#ckey_spirit")
+        if (spiritEl != null) {
+            val rawHtml = spiritEl.outerHtml()
+            if (rawHtml.contains("spirit_a.png", ignoreCase = true)) return true
+            if (rawHtml.contains("spirit_s.png", ignoreCase = true) ||
+                rawHtml.contains("spirit_n.png", ignoreCase = true)
+            ) {
+                return false
+            }
+        }
         if (playerEffects.any { it.name.trim().equals("Spirit Stance", ignoreCase = true) }) return true
-        // #textlog 最新一回合在前：取最近一条切换记录
-        for (entry in logEntries.take(30)) {
+        // #textlog 最新一回合在前：扫描全量可见日志取最近一条切换记录
+        for (entry in logEntries) {
             val raw = entry.raw.trim()
             if (raw.contains("Spirit Stance Engaged", ignoreCase = true)) return true
             if (raw.contains("Spirit Stance Disabled", ignoreCase = true)) return false
             if (raw.contains("Spirit Stance Exhausted", ignoreCase = true)) return false
         }
-        return false
+        return fallbackActive
     }
 
     /** 解析斗气值（bar_orange.png 进度条模式 或 #vcp 血条上方小黄点模式，满值 10 颗 / 250%）。 */

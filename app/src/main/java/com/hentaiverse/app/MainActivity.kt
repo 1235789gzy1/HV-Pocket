@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -24,6 +25,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
 import com.hentaiverse.app.core.hv.i18n.EquipAffixDisplayMode
 import com.hentaiverse.app.core.notification.HvNotificationManager
@@ -31,6 +34,7 @@ import com.hentaiverse.app.core.ui.components.LocalEquipAffixDisplayMode
 import com.hentaiverse.app.core.ui.layout.LocalDisplayRotation
 import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
 import com.hentaiverse.app.core.ui.localizedContext
+import com.hentaiverse.app.core.ui.resolveEffectiveLanguage
 import com.hentaiverse.app.core.ui.rotation.LocalUiRotationState
 import com.hentaiverse.app.core.ui.rotation.LocalUiRotationTarget
 import com.hentaiverse.app.core.ui.rotation.rememberDeviceUiRotation
@@ -42,6 +46,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 
@@ -64,6 +69,38 @@ class MainActivity : ComponentActivity() {
     private lateinit var dawnHomeSessionId: String
     private val pendingEquipDeepLink = MutableStateFlow<Pair<Long, String>?>(null)
     private val pendingEnterEncounter = MutableStateFlow(false)
+    private val pendingOpenMailToken = MutableStateFlow(0L)
+
+    // 同步覆写 Activity 自身的 Resources，使 AlertDialog / Dialog / ModalBottomSheet / DropdownMenu 等独立窗口也能继承 APP 语言设置
+    @Volatile
+    private var activeAppLanguage: String? = null
+    private var cachedLocaleLang: String? = null
+    private var cachedLocaleConfig: Configuration? = null
+    private var cachedLocaleResources: Resources? = null
+    private var resolvingResources: Boolean = false
+
+    override fun getResources(): Resources {
+        val base = super.getResources()
+        val lang = activeAppLanguage ?: return base
+        if (resolvingResources) return base
+        val baseConfig = base.configuration
+        if (cachedLocaleLang == lang && cachedLocaleConfig == baseConfig && cachedLocaleResources != null) {
+            return cachedLocaleResources!!
+        }
+        return try {
+            resolvingResources = true
+            val effective = resolveEffectiveLanguage(lang)
+            val locale = if (effective == "en") Locale.ENGLISH else Locale.SIMPLIFIED_CHINESE
+            val newConfig = Configuration(baseConfig).apply { setLocale(locale) }
+            val res = createConfigurationContext(newConfig).resources
+            cachedLocaleLang = lang
+            cachedLocaleConfig = Configuration(baseConfig)
+            cachedLocaleResources = res
+            res
+        } finally {
+            resolvingResources = false
+        }
+    }
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -74,6 +111,8 @@ class MainActivity : ComponentActivity() {
         dawnHomeSessionId = savedInstanceState?.getString(DawnHomeSessionKey) ?: UUID.randomUUID().toString()
         parseEquipDeepLink(intent)?.let { pendingEquipDeepLink.value = it }
         consumeEncounterIntent(intent)
+        consumeOpenMailIntent(intent)
+        consumeSwitchWorldIntent(intent)
         enableEdgeToEdge()
         requestNotificationPermissionIfNeeded()
 
@@ -93,8 +132,10 @@ class MainActivity : ComponentActivity() {
             }
             val prefs by rootPrefsFlow.collectAsStateWithLifecycle(initialValue = null)
             val currentPrefs = prefs ?: return@setContent
+            activeAppLanguage = currentPrefs.language
             val deepLink by pendingEquipDeepLink.collectAsStateWithLifecycle()
             val enterEncounter by pendingEnterEncounter.collectAsStateWithLifecycle()
+            val openMailToken by pendingOpenMailToken.collectAsStateWithLifecycle()
 
             val useCameraRotation = currentPrefs.landscapeRotationMode == "camera"
             val useNativeLandscape = currentPrefs.landscapeRotationMode == "native"
@@ -177,6 +218,8 @@ class MainActivity : ComponentActivity() {
                         onConsumeEquipDeepLink = { pendingEquipDeepLink.value = null },
                         pendingEnterEncounter = enterEncounter,
                         onConsumeEnterEncounter = { pendingEnterEncounter.value = false },
+                        pendingOpenMailToken = openMailToken,
+                        onConsumeOpenMail = { pendingOpenMailToken.value = 0L },
                     )
                 }
             }
@@ -188,12 +231,40 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         parseEquipDeepLink(intent)?.let { pendingEquipDeepLink.value = it }
         consumeEncounterIntent(intent)
+        consumeOpenMailIntent(intent)
+        consumeSwitchWorldIntent(intent)
+    }
+
+    private fun consumeSwitchWorldIntent(intent: Intent?) {
+        val isSwitchAction = intent?.action == HentaiverseApplication.ACTION_SWITCH_WORLD
+        val hasExtra = intent?.hasExtra(HentaiverseApplication.EXTRA_TARGET_ISEKAI) == true
+        if (isSwitchAction || hasExtra) {
+            val toIsekai = intent?.getBooleanExtra(HentaiverseApplication.EXTRA_TARGET_ISEKAI, false) ?: false
+            intent?.removeExtra(HentaiverseApplication.EXTRA_TARGET_ISEKAI)
+            if (isSwitchAction) intent?.action = Intent.ACTION_MAIN
+            lifecycleScope.launch {
+                preferencesRepository.setIsekaiMode(toIsekai)
+            }
+        }
     }
 
     private fun consumeEncounterIntent(intent: Intent?) {
         if (intent?.getBooleanExtra(HvNotificationManager.EXTRA_ENTER_ENCOUNTER, false) == true) {
             intent.removeExtra(HvNotificationManager.EXTRA_ENTER_ENCOUNTER)
             pendingEnterEncounter.value = true
+        }
+    }
+
+    private fun consumeOpenMailIntent(intent: Intent?) {
+        val isMailAction = intent?.action == HvNotificationManager.ACTION_OPEN_MAIL
+        val hasMailBoolExtra = intent?.getBooleanExtra(HvNotificationManager.EXTRA_OPEN_MAIL, false) == true
+        val hasMailStrExtra = intent?.getStringExtra(HvNotificationManager.EXTRA_OPEN_MAIL)
+            ?.equals("true", ignoreCase = true) == true
+        if (isMailAction || hasMailBoolExtra || hasMailStrExtra) {
+            intent?.removeExtra(HvNotificationManager.EXTRA_OPEN_MAIL)
+            intent?.removeExtra(HvNotificationManager.EXTRA_OPEN_MAIL_ID)
+            if (isMailAction) intent?.action = Intent.ACTION_MAIN
+            pendingOpenMailToken.value = System.nanoTime()
         }
     }
 

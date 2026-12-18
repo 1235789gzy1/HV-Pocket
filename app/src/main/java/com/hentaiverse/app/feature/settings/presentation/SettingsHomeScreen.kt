@@ -136,61 +136,26 @@ fun SettingsHomeScreen(
                 onClick = { navController.navigate(Screen.SettingsAccount.route) },
             )
             SettingsCardDivider()
-            SettingsSwitchRow(
-                icon = Icons.Outlined.Notifications,
-                title = stringResource(R.string.settings_encounter_monitor),
-                subtitle = stringResource(R.string.settings_encounter_monitor_subtitle),
-                checked = newsState.autoCheckEnabled,
-                onCheckedChange = { viewModel.setEncounterAutoCheckEnabled(it) },
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                EncounterCheckControls(newsState) { viewModel.checkEncounterNow() }
-                newsState.latestDawnReward?.let { DawnRewardCard(it) }
-            }
-            SettingsCardDivider()
-            SettingsSwitchRow(
-                icon = Icons.Outlined.NotificationsActive,
-                title = stringResource(R.string.settings_keep_alive_title),
-                subtitle = stringResource(R.string.settings_keep_alive_subtitle),
-                checked = prefs.keepAliveEnabled,
-                onCheckedChange = { viewModel.setKeepAliveEnabled(it) },
-            )
-            if (prefs.keepAliveEnabled) {
-                Text(
-                    text = stringResource(R.string.settings_keep_alive_oem_tip),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 48.dp, end = 14.dp, bottom = 6.dp),
-                )
-            }
-            SettingsCardDivider()
             SettingsNavRow(
-                icon = Icons.Outlined.BatteryChargingFull,
-                title = stringResource(R.string.settings_battery_whitelist_title),
-                subtitle = stringResource(
-                    if (batteryWhitelisted) R.string.settings_battery_whitelist_on
-                    else R.string.settings_battery_whitelist_off,
-                ),
+                icon = Icons.Outlined.NotificationsActive,
+                title = stringResource(R.string.daemon_settings_title),
+                subtitle = stringResource(R.string.daemon_settings_entry_subtitle),
                 trailingBadge = stringResource(
-                    if (batteryWhitelisted) R.string.settings_battery_badge_on
-                    else R.string.settings_battery_badge_off,
+                    if (prefs.keepAliveEnabled) R.string.daemon_badge_running
+                    else R.string.daemon_badge_idle,
                 ),
-                trailingBadgeColor = if (batteryWhitelisted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                onClick = {
-                    runCatching {
-                        context.startActivity(KeepAliveController.createBatteryOptimizationIntent(context))
-                    }.onFailure {
-                        runCatching {
-                            context.startActivity(KeepAliveController.createBatterySettingsFallbackIntent())
-                        }
-                    }
-                },
+                trailingBadgeColor = if (prefs.keepAliveEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                onClick = { navController.navigate(Screen.SettingsDaemon.route) },
             )
+            newsState.latestDawnReward?.let { dawn ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                ) {
+                    DawnRewardCard(dawn)
+                }
+            }
         }
     }
 
@@ -243,6 +208,7 @@ fun SettingsHomeScreen(
                 icon = Icons.Outlined.Language,
                 title = stringResource(R.string.settings_language),
                 options = listOf(
+                    "system" to stringResource(R.string.language_follow_system),
                     "zh" to "简体中文",
                     "en" to "English",
                 ),
@@ -264,16 +230,18 @@ fun SettingsHomeScreen(
             SettingsCardDivider()
             SettingsChipRow(
                 icon = Icons.Outlined.ScreenRotation,
-                title = "横屏旋转模式",
-                subtitle = when (prefs.landscapeRotationMode) {
-                    "camera" -> "锁定竖屏框架，图标/文字原地自转，中间双列"
-                    "off" -> "关闭横屏双列，保持传统单列排版"
-                    else -> "原生横屏（推荐）：系统状态栏与返回手势正向，双侧栏 + 中间双列"
-                },
+                title = stringResource(R.string.settings_landscape_mode_title),
+                subtitle = stringResource(
+                    when (prefs.landscapeRotationMode) {
+                        "camera" -> R.string.settings_landscape_mode_camera_desc
+                        "off" -> R.string.settings_landscape_mode_off_desc
+                        else -> R.string.settings_landscape_mode_native_desc
+                    },
+                ),
                 options = listOf(
-                    "native" to "原生横屏",
-                    "camera" to "相机式旋转",
-                    "off" to "关闭",
+                    "native" to stringResource(R.string.settings_landscape_opt_native),
+                    "camera" to stringResource(R.string.settings_landscape_opt_camera),
+                    "off" to stringResource(R.string.settings_landscape_opt_off),
                 ),
                 selected = prefs.landscapeRotationMode,
                 onSelect = { viewModel.setLandscapeRotationMode(it) },
@@ -299,8 +267,8 @@ fun SettingsHomeScreen(
             SettingsCardDivider()
             SettingsNavRow(
                 icon = Icons.Outlined.Tune,
-                title = "自定义界面",
-                subtitle = "排序二三级菜单顺序、自定义首页模块显示与排序",
+                title = stringResource(R.string.settings_ui_layout_title),
+                subtitle = stringResource(R.string.settings_ui_layout_subtitle),
                 onClick = { navController.navigate(Screen.SettingsUiLayout.route) },
             )
         }
@@ -324,8 +292,8 @@ fun SettingsHomeScreen(
                 title = stringResource(R.string.settings_proxy),
                 subtitle = if (prefs.proxyEnabled && prefs.proxyHost.isNotBlank()) {
                     val scopeLabel = when (prefs.proxyScope) {
-                        "hv" -> "仅 HV"
-                        "eh" -> "仅 EH"
+                        "hv" -> stringResource(R.string.proxy_scope_opt_hv)
+                        "eh" -> stringResource(R.string.proxy_scope_opt_eh)
                         else -> "HV + EH"
                     }
                     "${prefs.proxyType.uppercase()} · ${prefs.proxyHost}:${prefs.proxyPort} ($scopeLabel)"
@@ -363,17 +331,13 @@ fun SettingsHomeScreen(
     // ── 卡片 5：数据备份与同步（本地 JSON + WebDAV） ──────────────────────────
     val backupSection: @Composable () -> Unit = {
         SettingsSectionCard(
-            title = "数据备份与同步",
+            title = stringResource(R.string.settings_backup_title),
             icon = Icons.Outlined.CloudSync,
         ) {
             SettingsNavRow(
                 icon = Icons.Outlined.CloudSync,
-                title = "导入 / 导出与 WebDAV 同步",
-                subtitle = if (prefs.webdavUrl.isNotBlank()) {
-                    "已配置 WebDAV · 支持本地 JSON 与云端备份恢复"
-                } else {
-                    "导出/导入设置、界面布局、战斗规则与快捷宏，支持 WebDAV"
-                },
+                title = stringResource(R.string.settings_backup_title),
+                subtitle = stringResource(R.string.settings_backup_subtitle),
                 onClick = { navController.navigate(Screen.SettingsBackup.route) },
             )
         }
@@ -734,12 +698,12 @@ private fun HvEndpointWithPingSection(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "HV 通讯地址",
+                    text = stringResource(R.string.settings_hv_endpoint_title),
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
                 )
                 Text(
-                    text = "支持官方主站、alt.hentaiverse.org 或自定义反代地址",
+                    text = stringResource(R.string.settings_hv_endpoint_subtitle),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -771,7 +735,7 @@ private fun HvEndpointWithPingSection(
                 } else {
                     Icon(Icons.Outlined.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("测速", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.settings_ping_btn), style = MaterialTheme.typography.labelMedium)
                 }
             }
             Button(
@@ -788,10 +752,25 @@ private fun HvEndpointWithPingSection(
 
         pingState.lastResult?.let { res ->
             val (badgeColor, summaryText) = when {
-                !res.success -> PING_ERR_COLOR to "连接失败：${res.error ?: "HTTP ${res.statusCode}"}"
-                (res.latencyMs ?: 9999L) <= 300L -> PING_OK_COLOR to "延迟 ${res.latencyMs} ms · HTTP ${res.statusCode}（流畅）"
-                (res.latencyMs ?: 9999L) <= 600L -> PING_WARN_COLOR to "延迟 ${res.latencyMs} ms · HTTP ${res.statusCode}（一般）"
-                else -> PING_ERR_COLOR to "延迟 ${res.latencyMs} ms · HTTP ${res.statusCode}（偏高）"
+                !res.success -> PING_ERR_COLOR to stringResource(
+                    R.string.settings_ping_failed,
+                    res.error ?: "HTTP ${res.statusCode}",
+                )
+                (res.latencyMs ?: 9999L) <= 300L -> PING_OK_COLOR to stringResource(
+                    R.string.settings_ping_fast,
+                    res.latencyMs ?: 0L,
+                    res.statusCode ?: 0,
+                )
+                (res.latencyMs ?: 9999L) <= 600L -> PING_WARN_COLOR to stringResource(
+                    R.string.settings_ping_medium,
+                    res.latencyMs ?: 0L,
+                    res.statusCode ?: 0,
+                )
+                else -> PING_ERR_COLOR to stringResource(
+                    R.string.settings_ping_slow,
+                    res.latencyMs ?: 0L,
+                    res.statusCode ?: 0,
+                )
             }
             Surface(
                 shape = RoundedCornerShape(8.dp),

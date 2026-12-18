@@ -81,6 +81,7 @@ class MarketParser @Inject constructor() {
             balances = balances,
             filterCode = filterCode,
             items = items,
+            availableCategories = parseAvailableCategories(doc),
             statusMessage = statusMessage,
         )
     }
@@ -262,9 +263,20 @@ class MarketParser @Inject constructor() {
             filterCode = filterCode,
             headers = headers,
             orders = orders,
+            availableCategories = parseAvailableCategories(doc),
             emptyMessage = emptyMessage,
             statusMessage = statusMessage,
         )
+    }
+
+    /** 从 `#filterbar` 实时解析当前世界（主世界 / 异世界）实际提供的市场分类，避免异世界展示不存在的分类。 */
+    private fun parseAvailableCategories(doc: Document): List<MarketCategory> {
+        val seen = LinkedHashSet<MarketCategory>()
+        doc.select("#filterbar a[href]").forEach { a ->
+            val code = extractFilter(a.attr("href")) ?: return@forEach
+            MarketCategory.fromFilterCode(code)?.let { seen += it }
+        }
+        return seen.toList()
     }
 
     fun parseLogPage(html: String, isTradeLog: Boolean): MarketLogPage {

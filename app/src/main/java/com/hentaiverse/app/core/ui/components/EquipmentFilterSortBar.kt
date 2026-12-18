@@ -49,12 +49,14 @@ import androidx.compose.ui.unit.dp
 import com.hentaiverse.app.R
 import com.hentaiverse.app.core.ui.rotation.rotateDialogWithDevice
 import com.hentaiverse.app.feature.character.data.AffixFacet
+import com.hentaiverse.app.feature.character.data.EquipCategoryType
 import com.hentaiverse.app.feature.character.data.EquipFilterFacets
 import com.hentaiverse.app.feature.character.data.EquipFilterState
 import com.hentaiverse.app.feature.character.data.EquipSortOption
 import com.hentaiverse.app.feature.character.data.EquipmentFilterSortEngine
 import com.hentaiverse.app.feature.character.data.EquipmentQuality
 import com.hentaiverse.app.feature.character.data.QualityFacet
+import com.hentaiverse.app.feature.character.data.TypeFacet
 
 /** Result bundle returned by [rememberFilteredEquipment]. */
 data class FilteredEquipmentResult<T>(
@@ -105,6 +107,7 @@ fun <T> rememberFilteredEquipment(
 
 private enum class ActiveFilterDialog {
     SORT,
+    TYPE,
     QUALITY,
     PREFIX,
     SUFFIX,
@@ -154,6 +157,15 @@ fun EquipmentFilterSortBar(
         else -> "${stringResource(R.string.eqa_filter_prefix)} (${state.selectedPrefixes.size})"
     }
 
+    val typeLabel = when (state.selectedTypes.size) {
+        0 -> stringResource(R.string.eqa_filter_type)
+        1 -> {
+            val t = state.selectedTypes.first()
+            facets.types.firstOrNull { it.type == t }?.label ?: t.zhLabel
+        }
+        else -> "${stringResource(R.string.eqa_filter_type)} (${state.selectedTypes.size})"
+    }
+
     val suffixLabel = when (state.selectedSuffixes.size) {
         0 -> stringResource(R.string.eqa_filter_suffix)
         1 -> {
@@ -183,6 +195,14 @@ fun EquipmentFilterSortBar(
             },
             label = { Text(sortLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         )
+
+        if (facets.types.size > 1 || state.selectedTypes.isNotEmpty()) {
+            FilterChip(
+                selected = state.selectedTypes.isNotEmpty(),
+                onClick = { activeDialog = ActiveFilterDialog.TYPE },
+                label = { Text(typeLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            )
+        }
 
         if (facets.qualities.isNotEmpty() || state.selectedQualities.isNotEmpty()) {
             FilterChip(
@@ -230,9 +250,9 @@ fun EquipmentFilterSortBar(
             label = {
                 Text(
                     text = if (state.keywordList.isEmpty()) {
-                        "关键词"
+                        stringResource(R.string.eqa_filter_keyword)
                     } else {
-                        "关键词: " + state.keywordList.joinToString(" + ")
+                        stringResource(R.string.eqa_filter_keyword_active, state.keywordList.joinToString(" + "))
                     },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -258,6 +278,14 @@ fun EquipmentFilterSortBar(
                     onStateChange(state.copy(sort = it))
                     activeDialog = null
                 },
+                onDismiss = { activeDialog = null },
+            )
+        }
+        ActiveFilterDialog.TYPE -> {
+            TypeMultiPickerDialog(
+                facets = facets.types,
+                selected = state.selectedTypes,
+                onChange = { onStateChange(state.copy(selectedTypes = it)) },
                 onDismiss = { activeDialog = null },
             )
         }
@@ -292,20 +320,19 @@ fun EquipmentFilterSortBar(
             AlertDialog(
                 onDismissRequest = { activeDialog = null },
                 modifier = Modifier.rotateDialogWithDevice(),
-                title = { Text("名称关键词") },
+                title = { Text(stringResource(R.string.eqa_filter_keyword_title)) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedTextField(
                             value = draft,
                             onValueChange = { draft = it },
-                            label = { Text("关键词（逗号分隔，需全部命中）") },
-                            placeholder = { Text("例如：cotton, phase") },
+                            label = { Text(stringResource(R.string.eqa_filter_keyword_label)) },
+                            placeholder = { Text(stringResource(R.string.eqa_filter_keyword_placeholder)) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Text(
-                            "按装备名称匹配，不区分大小写；多个关键词按「且」组合，" +
-                                "配合前缀/后缀筛选即可定位「风暴 棉布+相位甲」这类目标。",
+                            stringResource(R.string.eqa_filter_keyword_hint),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -317,10 +344,10 @@ fun EquipmentFilterSortBar(
                             onStateChange(state.copy(nameKeywords = draft))
                             activeDialog = null
                         },
-                    ) { Text("确定") }
+                    ) { Text(stringResource(R.string.eqa_confirm)) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { activeDialog = null }) { Text("取消") }
+                    TextButton(onClick = { activeDialog = null }) { Text(stringResource(R.string.eqa_cancel)) }
                 },
             )
         }
@@ -394,6 +421,81 @@ private fun EquipSortPickerDialog(
                             fontWeight = if (option == current) FontWeight.SemiBold else FontWeight.Normal,
                         )
                     }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.eqa_filter_done)) }
+        },
+    )
+}
+
+@Composable
+private fun TypeMultiPickerDialog(
+    facets: List<TypeFacet>,
+    selected: Set<EquipCategoryType>,
+    onChange: (Set<EquipCategoryType>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.rotateDialogWithDevice(),
+        title = { Text(stringResource(R.string.eqa_filter_type)) },
+        text = {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 340.dp),
+            ) {
+                items(facets, key = { it.type.name }) { facet ->
+                    val isChecked = facet.type in selected
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val next = selected.toMutableSet()
+                                if (!next.add(facet.type)) next.remove(facet.type)
+                                onChange(next)
+                            }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = isChecked,
+                            onCheckedChange = { checked ->
+                                val next = selected.toMutableSet()
+                                if (checked) next.add(facet.type) else next.remove(facet.type)
+                                onChange(next)
+                            },
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                        ) {
+                            Text(
+                                text = facet.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = "(${facet.count})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                }
+            }
+        },
+        dismissButton = {
+            if (selected.isNotEmpty()) {
+                TextButton(onClick = { onChange(emptySet()) }) {
+                    Text(stringResource(R.string.eqa_filter_clear))
                 }
             }
         },

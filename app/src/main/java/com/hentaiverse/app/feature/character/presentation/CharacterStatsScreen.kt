@@ -147,8 +147,9 @@ fun CharacterStatsScreen(
 ) {
     val dawnHomeSessionId = LocalDawnHomeSession.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val mailMonitorState by viewModel.mailMonitorState.collectAsStateWithLifecycle()
     val encounterFeedback by viewModel.encounterFeedback.collectAsStateWithLifecycle()
-    val isIsekaiMode by viewModel.isIsekaiMode.collectAsStateWithLifecycle()
+    val isIsekaiMode = com.hentaiverse.app.core.data.preferences.LocalIsIsekai.current
     val staminaDialog by viewModel.staminaDialog.collectAsStateWithLifecycle()
     val difficultyDialog by viewModel.difficultyDialog.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -160,8 +161,11 @@ fun CharacterStatsScreen(
     val statusText = uiState.statusMessageRes?.let { stringResource(it) }
     LaunchedEffect(statusText) {
         if (statusText != null) {
-            snackbarHostState.showSnackbar(statusText)
-            viewModel.dismissStatusMessage()
+            try {
+                snackbarHostState.showSnackbar(statusText)
+            } finally {
+                viewModel.dismissStatusMessage()
+            }
         }
     }
 
@@ -301,7 +305,8 @@ fun CharacterStatsScreen(
                     }
                 },
                 actions = {
-                    if (page.hasUnreadMail) {
+                    val unreadMailCount = mailMonitorState.unreadCount
+                    if (page.hasUnreadMail || unreadMailCount > 0) {
                         IconButton(
                             onClick = {
                                 navController.navigate(Screen.BazaarMoogleMail.route) {
@@ -312,7 +317,11 @@ fun CharacterStatsScreen(
                         ) {
                             BadgedBox(
                                 badge = {
-                                    Badge(containerColor = MaterialTheme.colorScheme.error)
+                                    Badge(containerColor = MaterialTheme.colorScheme.error) {
+                                        if (unreadMailCount > 0) {
+                                            Text(unreadMailCount.toString())
+                                        }
+                                    }
                                 },
                             ) {
                                 Icon(
@@ -672,6 +681,7 @@ private fun NewsAndEncounterSection(
     dawnHomeSessionId: String,
 ) {
     val newsState by viewModel.newsState.collectAsStateWithLifecycle()
+    val appPrefs by viewModel.appPrefs.collectAsStateWithLifecycle()
     val isEnteringEncounter by viewModel.isEnteringEncounter.collectAsStateWithLifecycle()
     val preBattleCheck by viewModel.preBattleCheck.collectAsStateWithLifecycle()
     val customFontPrompt by viewModel.customFontPrompt.collectAsStateWithLifecycle()
@@ -682,15 +692,15 @@ private fun NewsAndEncounterSection(
             onDismissRequest = {
                 if (!customFontPrompt.isApplying) viewModel.dismissCustomFontPrompt()
             },
-            title = { Text("建议开启 HV 自定义字体", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.custom_font_dialog_title), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "检测到当前账号尚未开启「Use Custom Font（自定义字体）」，HV 原版位图字体会导致竞技场、浴血擂台等页面无法解析。",
+                        text = stringResource(R.string.custom_font_dialog_body1),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Text(
-                        text = "点击「一键开启」将自动勾选 Use Custom Font（字体设为 sans-serif），其余所有游戏设置保持不变。",
+                        text = stringResource(R.string.custom_font_dialog_body2),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -716,7 +726,7 @@ private fun NewsAndEncounterSection(
                         )
                         Spacer(Modifier.width(6.dp))
                     }
-                    Text("一键开启并刷新")
+                    Text(stringResource(R.string.custom_font_dialog_confirm))
                 }
             },
             dismissButton = {
@@ -724,7 +734,7 @@ private fun NewsAndEncounterSection(
                     onClick = { viewModel.dismissCustomFontPrompt() },
                     enabled = !customFontPrompt.isApplying,
                 ) {
-                    Text("稍后再说")
+                    Text(stringResource(R.string.custom_font_dialog_later))
                 }
             },
         )
@@ -762,6 +772,7 @@ private fun NewsAndEncounterSection(
 
     NewsAndEncounterCard(
         newsState = newsState,
+        dailyEncounterCount = appPrefs.effectiveEncounterDailyCount(),
         isEnteringEncounter = isEnteringEncounter,
         dawnHomeSessionId = dawnHomeSessionId,
         onDawnSeen = { viewModel.markDawnHomeSeen(it, dawnHomeSessionId) },
@@ -924,22 +935,22 @@ private fun PersonaCard(
         AlertDialog(
             onDismissRequest = { showRenameDialog = false },
             modifier = Modifier.rotateDialogWithDevice(),
-            title = { Text("重命名当前人格") },
+            title = { Text(stringResource(R.string.persona_rename_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = nameInput,
                         onValueChange = { nameInput = it },
-                        label = { Text("新人格名称（仅限英文/数字）") },
+                        label = { Text(stringResource(R.string.persona_rename_label)) },
                         singleLine = true,
                         isError = hasNonAscii || trimmed.length > 24,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
                         text = when {
-                            hasNonAscii -> "网页不支持中文或特殊非 ASCII 字符，提交会报错，请仅使用英文、数字、空格或常用符号。"
-                            trimmed.length > 24 -> "名称过长，请控制在 24 个字符以内。"
-                            else -> "仅支持英文、数字、空格与基本符号（网页不支持中文）。"
+                            hasNonAscii -> stringResource(R.string.persona_rename_err_non_ascii)
+                            trimmed.length > 24 -> stringResource(R.string.persona_rename_err_too_long)
+                            else -> stringResource(R.string.persona_rename_hint)
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (hasNonAscii || trimmed.length > 24) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -970,13 +981,13 @@ private fun PersonaCard(
         AlertDialog(
             onDismissRequest = { pendingCreateMode = null },
             modifier = Modifier.rotateDialogWithDevice(),
-            title = { Text(if (isClone) "克隆当前人格" else "新建空白人格") },
+            title = { Text(stringResource(if (isClone) R.string.persona_clone_title else R.string.persona_blank_title)) },
             text = {
                 Text(
                     if (isClone) {
-                        "确定要克隆「${selectedOption.name}」的属性加点、装备套装与技能配置来创建新人格吗？此操作不可逆，创建后的人格无法删除。"
+                        stringResource(R.string.persona_clone_confirm, selectedOption.name)
                     } else {
-                        "确定要创建一个空白人格吗？此操作不可逆，创建后的人格无法删除。"
+                        stringResource(R.string.persona_blank_confirm)
                     }
                 )
             },
@@ -1053,7 +1064,7 @@ private fun PersonaCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Edit,
-                        contentDescription = "重命名人格",
+                        contentDescription = stringResource(R.string.persona_rename_cd),
                         tint = MaterialTheme.colorScheme.primary,
                     )
                 }
@@ -1105,7 +1116,7 @@ private fun PersonaCard(
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("克隆新建人格", style = MaterialTheme.typography.labelSmall)
+                        Text(stringResource(R.string.persona_clone_btn), style = MaterialTheme.typography.labelSmall)
                     }
                     OutlinedButton(
                         onClick = { pendingCreateMode = "blank" },
@@ -1113,7 +1124,7 @@ private fun PersonaCard(
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("新建空白人格", style = MaterialTheme.typography.labelSmall)
+                        Text(stringResource(R.string.persona_blank_btn), style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -1714,93 +1725,185 @@ private data class PrimaryAttributeGuide(
     val formulas: List<String>,
 )
 
-private fun primaryAttributeGuideFor(key: String): PrimaryAttributeGuide = when (key.lowercase(Locale.ROOT)) {
-    "str" -> PrimaryAttributeGuide(
-        enName = "Strength",
-        summaryBullets = listOf(
-            "主要提升物理攻击的基础伤害（每 1 点提供 +2 物理基础伤害代入值）。",
-            "单手风格：每 100 点 +1% 压制打击触发率，每 50 点 +1% 反击触发率。",
-            "双手 / 二天风格：每 50 点 +1% 骨牌连锁攻击触发率。",
-            "通用效果：任意属性每投入 1 点，提供 +0.2 灵力上限与 +1/600 灵力再生。",
-        ),
-        formulas = listOf(
-            "基础物理伤害：\n(log(3330 + 力量×2 + 灵巧, 1.0003) - 27029.81) + 武器熟练度×类型系数 + 装备攻击伤害奖励",
-            "类型系数（满级武器技能）：双持=5，单手=4，其余=3；徒手固定 +10。",
-            "灵力上限：\n(1 + 六维总和 / 5) × 灵力槽倍率 × Hath 加成",
-            "每嘀嗒灵力再生：\n1 + (六维总和 / 600) × 奖励倍率",
-        ),
-    )
-    "dex" -> PrimaryAttributeGuide(
-        enName = "Dexterity",
-        summaryBullets = listOf(
-            "提升物理命中、招架率，并提供一半权重的物理基础伤害（每点 +1 代入值）。",
-            "每 1 点：+0.5 物理攻击准确度、+0.4 招架率。",
-            "单手风格每 50 点 +1% 反击触发率；双手 / 二天风格每 50 点 +1% 骨牌连锁触发率。",
-            "通用效果：每投入 1 点提供 +0.2 灵力上限与 +1/600 灵力再生。",
-        ),
-        formulas = listOf(
-            "基础物理伤害：\n(log(3330 + 力量×2 + 灵巧, 1.0003) - 27029.81) + 熟练度加成 + 装备奖励",
-            "物理攻击准确度：\n灵巧 × 0.05 + 熟练度奖励 + 装备攻击准确度加成",
-            "招架率（Parry）：\n灵巧 × 0.4 + 主手招架 + (副手招架 × 副手系数) + 熟练度奖励\n（副手系数：匕首/胁差=1.5，短剑=1.2，其余=1）",
-        ),
-    )
-    "agi" -> PrimaryAttributeGuide(
-        enName = "Agility",
-        summaryBullets = listOf(
-            "核心生存与速度属性：提升回避率、物理减伤与物理攻击速度。",
-            "每 1 点：+0.4 回避率、+0.5 物理减伤代入值。",
-            "超出当前人物等级的部分每 1 点提供 +(10% / 等级) 攻击速度，敏捷达到等级 2 倍时吃满 +10% 上限。",
-            "通用效果：每投入 1 点提供 +0.2 灵力上限与 +1/600 灵力再生。",
-        ),
-        formulas = listOf(
-            "回避率（Evade）：\n(敏捷 × 0.4 + 装备回避总和 + 称号奖励) × f(负重)",
-            "物理减伤（Physical Mitigation）：\n1 - (1 - 装备减伤) × (900 / (900 + 体质 + 敏捷/2))\n（来自主属性的减伤上限为 80%，不同来源按乘法叠加）",
-            "攻击速度（Attack Speed）：\n(1 - (1 - min(0.1, max((敏捷 - 等级) / 等级, 0) × 0.1)) × (1 - 熟练度) × ∏(1 - 装备攻速)) × f(负重)",
-        ),
-    )
-    "end" -> PrimaryAttributeGuide(
-        enName = "Endurance",
-        summaryBullets = listOf(
-            "最直接的坦度属性：大幅提高最大生命值，并同时提供物理与魔法双减伤。",
-            "每 1 点：+6 基础生命值、+1 物理减伤代入值、+1 魔法减伤代入值。",
-            "单手风格：每 100 点 +1% 压制打击触发率。",
-            "通用效果：每投入 1 点提供 +0.2 灵力上限与 +1/600 灵力再生。",
-        ),
-        formulas = listOf(
-            "最大生命值（HP）：\n(500 + 等级×10 + 体质×6) × 生命槽倍率 × Hath 生命加成（1.10 或 1）",
-            "物理减伤：\n1 - (1 - 装备减伤) × (900 / (900 + 体质 + 敏捷/2))",
-            "魔法减伤：\n1 - (1 - 装备减伤) × (900 / (900 + 体质 + 智慧/2))",
-            "注：药水/宝石/治疗术按未乘生命槽倍率前的「基础生命值」计算。",
-        ),
-    )
-    "int" -> PrimaryAttributeGuide(
-        enName = "Intelligence",
-        summaryBullets = listOf(
-            "法师核心输出属性：大幅提升魔法基础伤害（每 1 点提供 +2 魔法基础伤害代入值）。",
-            "法杖风格：每 100 点 +1% 魔力合流（Coalesced Mana）触发率。",
-            "前期物理过渡时可暂不加点，310 级左右转法师后再重点投入。",
-            "通用效果：每投入 1 点提供 +0.2 灵力上限与 +1/600 灵力再生。",
-        ),
-        formulas = listOf(
-            "基础魔法伤害：\n(log(3330 + 智力×2 + 智慧, 1.0003) - 27039.81) + 法杖熟练度×0.5 + 装备魔法伤害奖励",
-            "属性分配所需总 EXP（从 0 到目标值 N）：\n(N + 1) ^ (2.5475566751265 ^ (1 + N / 950))",
-        ),
-    )
-    else -> PrimaryAttributeGuide(
-        enName = "Wisdom",
-        summaryBullets = listOf(
-            "法系综合与魔抗属性：提升魔力上限、魔力再生、魔法命中、魔法抵抗、魔法减伤及法伤。",
-            "每 1 点：+1 魔力上限、+0.04 魔力再生、+1 魔法基础伤害代入值。",
-            "每 1 点：+0.5 魔法减伤代入值、+0.5 魔法准确度、+0.4 魔法抵抗率。",
-            "法杖风格每 100 点 +1% 魔力合流触发率；通用每点 +0.2 灵力上限与 +1/600 灵力再生。",
-        ),
-        formulas = listOf(
-            "最大魔力值（MP）：\n(10 + 等级 + 智慧) × 魔力槽倍率 × Hath 魔力加成（1.10 或 1）",
-            "每嘀嗒魔力再生：\n5 + (智慧 / 25) × 奖励倍率（辉煌再起/金星=1.5，双持=2）",
-            "魔法准确度 / 抵抗率：\n魔法准确度 = 智慧 × 0.05 + 熟练度 + 装备加成\n抵抗率（Resist） = 智慧 × 0.4 + 装备抵抗总和",
-            "魔法减伤：\n1 - (1 - 装备减伤) × (900 / (900 + 体质 + 智慧/2))",
-        ),
-    )
+private fun primaryAttributeGuideFor(key: String, isZh: Boolean): PrimaryAttributeGuide {
+    if (!isZh) {
+        return when (key.lowercase(Locale.ROOT)) {
+            "str" -> PrimaryAttributeGuide(
+                enName = "Strength",
+                summaryBullets = listOf(
+                    "Primary physical damage stat (+2 physical base damage input per point).",
+                    "One-Handed: +1% Overwhelming Strikes trigger per 100 pts; +1% Counter-Attack per 50 pts.",
+                    "Two-Handed / Niten Ichiryu: +1% Domino Strike chain trigger per 50 pts.",
+                    "Universal: every point in any primary stat grants +0.2 max Spirit and +1/600 Spirit regen.",
+                ),
+                formulas = listOf(
+                    "Base Physical Damage:\n(log(3330 + STR×2 + DEX, 1.0003) - 27029.81) + Weapon Prof × Type Factor + Gear Attack Damage",
+                    "Type Factor (maxed weapon skill): Dual=5, 1H=4, Others=3; Unarmed fixed +10.",
+                    "Max Spirit:\n(1 + Sum of 6 Stats / 5) × Spirit Multiplier × Hath Bonus",
+                    "Spirit Regen per tick:\n1 + (Sum of 6 Stats / 600) × Bonus Multiplier",
+                ),
+            )
+            "dex" -> PrimaryAttributeGuide(
+                enName = "Dexterity",
+                summaryBullets = listOf(
+                    "Improves physical accuracy, Parry chance, and adds half-weight physical base damage (+1 input per point).",
+                    "Per point: +0.5 physical attack accuracy, +0.4 Parry chance.",
+                    "One-Handed: +1% Counter-Attack per 50 pts; Two-Handed / Niten: +1% Domino Strike per 50 pts.",
+                    "Universal: +0.2 max Spirit and +1/600 Spirit regen per point.",
+                ),
+                formulas = listOf(
+                    "Base Physical Damage:\n(log(3330 + STR×2 + DEX, 1.0003) - 27029.81) + Prof Bonus + Gear Bonus",
+                    "Attack Accuracy:\nDEX × 0.05 + Prof Bonus + Gear Attack Accuracy",
+                    "Parry:\nDEX × 0.4 + Mainhand Parry + (Offhand Parry × Offhand Factor) + Prof Bonus\n(Offhand Factor: Dagger/Wakizashi=1.5, Shortsword=1.2, Others=1)",
+                ),
+            )
+            "agi" -> PrimaryAttributeGuide(
+                enName = "Agility",
+                summaryBullets = listOf(
+                    "Core evasion and speed stat: boosts Evade, Physical Mitigation, and Attack Speed.",
+                    "Per point: +0.4 Evade, +0.5 physical mitigation input.",
+                    "Points above character level grant +(10% / Level) Attack Speed, capping at +10% when AGI = 2× Level.",
+                    "Universal: +0.2 max Spirit and +1/600 Spirit regen per point.",
+                ),
+                formulas = listOf(
+                    "Evade:\n(AGI × 0.4 + Gear Evade + Title Bonus) × f(Encumbrance)",
+                    "Physical Mitigation:\n1 - (1 - Gear Mit) × (900 / (900 + END + AGI/2))\n(Primary stat mitigation caps at 80%; sources stack multiplicatively)",
+                    "Attack Speed:\n(1 - (1 - min(0.1, max((AGI - Level) / Level, 0) × 0.1)) × (1 - Prof) × ∏(1 - Gear Speed)) × f(Encumbrance)",
+                ),
+            )
+            "end" -> PrimaryAttributeGuide(
+                enName = "Endurance",
+                summaryBullets = listOf(
+                    "Primary survivability stat: greatly increases Max HP plus both Physical and Magical Mitigation.",
+                    "Per point: +6 Base HP, +1 physical mitigation input, +1 magical mitigation input.",
+                    "One-Handed: +1% Overwhelming Strikes trigger per 100 pts.",
+                    "Universal: +0.2 max Spirit and +1/600 Spirit regen per point.",
+                ),
+                formulas = listOf(
+                    "Max HP:\n(500 + Level×10 + END×6) × HP Multiplier × Hath HP Bonus (1.10 or 1)",
+                    "Physical Mitigation:\n1 - (1 - Gear Mit) × (900 / (900 + END + AGI/2))",
+                    "Magical Mitigation:\n1 - (1 - Gear Mit) × (900 / (900 + END + WIS/2))",
+                    "Note: Potions, Gems, and Cure scale off Base HP before HP Multiplier.",
+                ),
+            )
+            "int" -> PrimaryAttributeGuide(
+                enName = "Intelligence",
+                summaryBullets = listOf(
+                    "Core mage offense stat: greatly increases base magical damage (+2 magical base damage input per point).",
+                    "Staff style: +1% Coalesced Mana trigger per 100 pts.",
+                    "Early physical builds can skip INT until transitioning to mage around Lv.310.",
+                    "Universal: +0.2 max Spirit and +1/600 Spirit regen per point.",
+                ),
+                formulas = listOf(
+                    "Base Magical Damage:\n(log(3330 + INT×2 + WIS, 1.0003) - 27039.81) + Staff Prof×0.5 + Gear Magic Damage",
+                    "Total EXP to allocate a stat from 0 to N:\n(N + 1) ^ (2.5475566751265 ^ (1 + N / 950))",
+                ),
+            )
+            else -> PrimaryAttributeGuide(
+                enName = "Wisdom",
+                summaryBullets = listOf(
+                    "All-around magic & resistance stat: boosts Max MP, MP Regen, Magic Accuracy, Resist, Magical Mitigation, and Magic Damage.",
+                    "Per point: +1 Max MP, +0.04 MP regen, +1 magical base damage input.",
+                    "Per point: +0.5 magical mitigation input, +0.5 Magic Accuracy, +0.4 Resist.",
+                    "Staff style: +1% Coalesced Mana per 100 pts; universal +0.2 max Spirit & +1/600 Spirit regen.",
+                ),
+                formulas = listOf(
+                    "Max MP:\n(10 + Level + WIS) × MP Multiplier × Hath MP Bonus (1.10 or 1)",
+                    "MP Regen per tick:\n5 + (WIS / 25) × Bonus Multiplier (Resplendent/Venus=1.5, Both=2)",
+                    "Magic Accuracy / Resist:\nMagic Accuracy = WIS × 0.05 + Prof + Gear Bonus\nResist = WIS × 0.4 + Gear Resist",
+                    "Magical Mitigation:\n1 - (1 - Gear Mit) × (900 / (900 + END + WIS/2))",
+                ),
+            )
+        }
+    }
+    return when (key.lowercase(Locale.ROOT)) {
+        "str" -> PrimaryAttributeGuide(
+            enName = "Strength",
+            summaryBullets = listOf(
+                "主要提升物理攻击的基础伤害（每 1 点提供 +2 物理基础伤害代入值）。",
+                "单手风格：每 100 点 +1% 压制打击触发率，每 50 点 +1% 反击触发率。",
+                "双手 / 二天风格：每 50 点 +1% 骨牌连锁攻击触发率。",
+                "通用效果：任意属性每投入 1 点，提供 +0.2 灵力上限与 +1/600 灵力再生。",
+            ),
+            formulas = listOf(
+                "基础物理伤害：\n(log(3330 + 力量×2 + 灵巧, 1.0003) - 27029.81) + 武器熟练度×类型系数 + 装备攻击伤害奖励",
+                "类型系数（满级武器技能）：双持=5，单手=4，其余=3；徒手固定 +10。",
+                "灵力上限：\n(1 + 六维总和 / 5) × 灵力槽倍率 × Hath 加成",
+                "每嘀嗒灵力再生：\n1 + (六维总和 / 600) × 奖励倍率",
+            ),
+        )
+        "dex" -> PrimaryAttributeGuide(
+            enName = "Dexterity",
+            summaryBullets = listOf(
+                "提升物理命中、招架率，并提供一半权重的物理基础伤害（每点 +1 代入值）。",
+                "每 1 点：+0.5 物理攻击准确度、+0.4 招架率。",
+                "单手风格每 50 点 +1% 反击触发率；双手 / 二天风格每 50 点 +1% 骨牌连锁触发率。",
+                "通用效果：每投入 1 点提供 +0.2 灵力上限与 +1/600 灵力再生。",
+            ),
+            formulas = listOf(
+                "基础物理伤害：\n(log(3330 + 力量×2 + 灵巧, 1.0003) - 27029.81) + 熟练度加成 + 装备奖励",
+                "物理攻击准确度：\n灵巧 × 0.05 + 熟练度奖励 + 装备攻击准确度加成",
+                "招架率（Parry）：\n灵巧 × 0.4 + 主手招架 + (副手招架 × 副手系数) + 熟练度奖励\n（副手系数：匕首/胁差=1.5，短剑=1.2，其余=1）",
+            ),
+        )
+        "agi" -> PrimaryAttributeGuide(
+            enName = "Agility",
+            summaryBullets = listOf(
+                "核心生存与速度属性：提升回避率、物理减伤与物理攻击速度。",
+                "每 1 点：+0.4 回避率、+0.5 物理减伤代入值。",
+                "超出当前人物等级的部分每 1 点提供 +(10% / 等级) 攻击速度，敏捷达到等级 2 倍时吃满 +10% 上限。",
+                "通用效果：每投入 1 点提供 +0.2 灵力上限与 +1/600 灵力再生。",
+            ),
+            formulas = listOf(
+                "回避率（Evade）：\n(敏捷 × 0.4 + 装备回避总和 + 称号奖励) × f(负重)",
+                "物理减伤（Physical Mitigation）：\n1 - (1 - 装备减伤) × (900 / (900 + 体质 + 敏捷/2))\n（来自主属性的减伤上限为 80%，不同来源按乘法叠加）",
+                "攻击速度（Attack Speed）：\n(1 - (1 - min(0.1, max((敏捷 - 等级) / 等级, 0) × 0.1)) × (1 - 熟练度) × ∏(1 - 装备攻速)) × f(负重)",
+            ),
+        )
+        "end" -> PrimaryAttributeGuide(
+            enName = "Endurance",
+            summaryBullets = listOf(
+                "最直接的坦度属性：大幅提高最大生命值，并同时提供物理与魔法双减伤。",
+                "每 1 点：+6 基础生命值、+1 物理减伤代入值、+1 魔法减伤代入值。",
+                "单手风格：每 100 点 +1% 压制打击触发率。",
+                "通用效果：每投入 1 点提供 +0.2 灵力上限与 +1/600 灵力再生。",
+            ),
+            formulas = listOf(
+                "最大生命值（HP）：\n(500 + 等级×10 + 体质×6) × 生命槽倍率 × Hath 生命加成（1.10 或 1）",
+                "物理减伤：\n1 - (1 - 装备减伤) × (900 / (900 + 体质 + 敏捷/2))",
+                "魔法减伤：\n1 - (1 - 装备减伤) × (900 / (900 + 体质 + 智慧/2))",
+                "注：药水/宝石/治疗术按未乘生命槽倍率前的「基础生命值」计算。",
+            ),
+        )
+        "int" -> PrimaryAttributeGuide(
+            enName = "Intelligence",
+            summaryBullets = listOf(
+                "法师核心输出属性：大幅提升魔法基础伤害（每 1 点提供 +2 魔法基础伤害代入值）。",
+                "法杖风格：每 100 点 +1% 魔力合流（Coalesced Mana）触发率。",
+                "前期物理过渡时可暂不加点，310 级左右转法师后再重点投入。",
+                "通用效果：每投入 1 点提供 +0.2 灵力上限与 +1/600 灵力再生。",
+            ),
+            formulas = listOf(
+                "基础魔法伤害：\n(log(3330 + 智力×2 + 智慧, 1.0003) - 27039.81) + 法杖熟练度×0.5 + 装备魔法伤害奖励",
+                "属性分配所需总 EXP（从 0 到目标值 N）：\n(N + 1) ^ (2.5475566751265 ^ (1 + N / 950))",
+            ),
+        )
+        else -> PrimaryAttributeGuide(
+            enName = "Wisdom",
+            summaryBullets = listOf(
+                "法系综合与魔抗属性：提升魔力上限、魔力再生、魔法命中、魔法抵抗、魔法减伤及法伤。",
+                "每 1 点：+1 魔力上限、+0.04 魔力再生、+1 魔法基础伤害代入值。",
+                "每 1 点：+0.5 魔法减伤代入值、+0.5 魔法准确度、+0.4 魔法抵抗率。",
+                "法杖风格每 100 点 +1% 魔力合流触发率；通用每点 +0.2 灵力上限与 +1/600 灵力再生。",
+            ),
+            formulas = listOf(
+                "最大魔力值（MP）：\n(10 + 等级 + 智慧) × 魔力槽倍率 × Hath 魔力加成（1.10 或 1）",
+                "每嘀嗒魔力再生：\n5 + (智慧 / 25) × 奖励倍率（辉煌再起/金星=1.5，双持=2）",
+                "魔法准确度 / 抵抗率：\n魔法准确度 = 智慧 × 0.05 + 熟练度 + 装备加成\n抵抗率（Resist） = 智慧 × 0.4 + 装备抵抗总和",
+                "魔法减伤：\n1 - (1 - 装备减伤) × (900 / (900 + 体质 + 智慧/2))",
+            ),
+        )
+    }
 }
 
 @Composable
@@ -1809,7 +1912,8 @@ private fun PrimaryAttributeInfoDialog(
     nameLabel: String,
     onDismiss: () -> Unit,
 ) {
-    val guide = remember(attrKey) { primaryAttributeGuideFor(attrKey) }
+    val isZh = LocalConfiguration.current.locales[0]?.language?.startsWith("zh", ignoreCase = true) == true
+    val guide = remember(attrKey, isZh) { primaryAttributeGuideFor(attrKey, isZh) }
     var showFormulas by remember(attrKey) { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
 
@@ -1821,11 +1925,13 @@ private fun PrimaryAttributeInfoDialog(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(nameLabel, fontWeight = FontWeight.Bold)
-                Text(
-                    text = "(${guide.enName})",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (!nameLabel.equals(guide.enName, ignoreCase = true)) {
+                    Text(
+                        text = "(${guide.enName})",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         },
         text = {
@@ -1861,7 +1967,7 @@ private fun PrimaryAttributeInfoDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "详细计算公式（来自 EHWiki）",
+                            text = stringResource(R.string.stat_info_formulas_header),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary,
@@ -1898,13 +2004,18 @@ private fun PrimaryAttributeInfoDialog(
                             )
                         }
                         Text(
-                            text = "查看 EHWiki 中文完整公式 →",
+                            text = stringResource(R.string.stat_info_open_wiki),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.clickable {
                                 runCatching {
-                                    uriHandler.openUri("https://ehwiki.org/wiki/Character_Stats/Chinese")
+                                    val wikiUrl = if (isZh) {
+                                        "https://ehwiki.org/wiki/Character_Stats/Chinese"
+                                    } else {
+                                        "https://ehwiki.org/wiki/Character_Stats"
+                                    }
+                                    uriHandler.openUri(wikiUrl)
                                 }
                             },
                         )
@@ -2075,6 +2186,7 @@ private fun StatRow(
 @Composable
 private fun NewsAndEncounterCard(
     newsState: NewsMonitorState,
+    dailyEncounterCount: Int = 0,
     isEnteringEncounter: Boolean,
     dawnHomeSessionId: String,
     onDawnSeen: (String) -> Unit,
@@ -2089,7 +2201,11 @@ private fun NewsAndEncounterCard(
             LaunchedEffect(dawn.utcDate) { onDawnSeen(dawn.utcDate) }
             DawnRewardCard(dawn, onDismiss = { onDawnDismiss(dawn.utcDate) })
         }
-        EncounterCheckControls(newsState, onCheck)
+        EncounterCheckControls(
+            state = newsState,
+            dailyEncounterCount = dailyEncounterCount,
+            onCheck = onCheck,
+        )
         // 2. Random Encounter Card (active or invalidated — preserved until a new URL arrives)
         newsState.currentEncounter?.let { encounter ->
             val isInvalid = encounter.status == EncounterStatus.INVALIDATED

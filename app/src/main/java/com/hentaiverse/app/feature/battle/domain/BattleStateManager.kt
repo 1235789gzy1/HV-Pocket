@@ -39,6 +39,32 @@ class BattleStateManager @Inject constructor(
     private val _inBattle = MutableStateFlow(false)
     val inBattle: StateFlow<Boolean> = _inBattle.asStateFlow()
 
+    /** 记录进入战斗前的页面路由（如竞技场/塔楼/浴血擂台/压榨界/道具界），战斗结束后自动返回原处。 */
+    @Volatile
+    private var returnRoute: String? = null
+
+    /** 当前进行中战斗的战局类型（入场 URL/路由 或 战斗日志自动识别）。 */
+    @Volatile
+    private var currentBattleType: BattleType = BattleType.UNKNOWN
+
+    fun currentBattleType(): BattleType = currentBattleType
+
+    fun setBattleType(type: BattleType) {
+        if (type != BattleType.UNKNOWN) currentBattleType = type
+    }
+
+    fun recordReturnRoute(route: String?) {
+        val candidate = route?.takeIf { it.isNotBlank() } ?: return
+        if (candidate in IGNORED_RETURN_ROUTES || candidate.startsWith("settings/")) return
+        returnRoute = candidate
+    }
+
+    fun consumeReturnRoute(): String? {
+        val r = returnRoute
+        returnRoute = null
+        return r
+    }
+
     /**
      * 抓取首页并判定当前是否为战斗界面。
      * 未登录、网络失败、非战斗页面均视为「不在战斗中」。
@@ -67,6 +93,7 @@ class BattleStateManager @Inject constructor(
 
     fun markEnded() {
         _inBattle.value = false
+        currentBattleType = BattleType.UNKNOWN
     }
 
     /** 仅检测主世界是否已处于战斗中（不改写当前异世界战斗会话锁）。 */
@@ -91,11 +118,15 @@ class BattleStateManager @Inject constructor(
             val parsed = parser.parse(res.body, res.finalUrl)
             if (parsed.isInBattle) {
                 battleWorldSession.enter(parsed.isIsekaiWorld)
+                BattleType.fromUrl(action.actionUrl)?.let { currentBattleType = it }
+                    ?: BattleType.fromRoute(returnRoute)?.let { currentBattleType = it }
                 _inBattle.value = true
                 return BattleEntryResult.EnteredBattle
             }
             // 二次确认是否已在服务端进入战斗
             if (refresh()) {
+                BattleType.fromUrl(action.actionUrl)?.let { currentBattleType = it }
+                    ?: BattleType.fromRoute(returnRoute)?.let { currentBattleType = it }
                 return BattleEntryResult.EnteredBattle
             }
             val serverErr = BattleLobbyParser.extractErrorMessage(Jsoup.parse(res.body, res.finalUrl))
@@ -109,5 +140,15 @@ class BattleStateManager @Inject constructor(
 
     companion object {
         const val BATTLE_URL = "https://hentaiverse.org/"
+        private val IGNORED_RETURN_ROUTES = setOf(
+            "battle",
+            "start",
+            "onboarding",
+            "auth_graph",
+            "auth/login",
+            "auth/proxy",
+            "battle/debug_test",
+            "battle/debug_riddle_test",
+        )
     }
 }

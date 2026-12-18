@@ -35,6 +35,7 @@ internal data class BattleSettlement(
     val proficiency: Map<String, BigDecimal>,
     val loot: Map<BattleLoot, Long>,
     val lines: List<BattleLogLine>,
+    val peakSpeed: Double? = null,
 )
 
 /** 只统计服务器日志中有证据的事件；分析始终基于原始英文而不是显示文案。 */
@@ -49,7 +50,7 @@ internal object BattleSettlementStats {
     private val stack = rx("""\b(\d+)x-crit\b""")
     private val cast = rx("""^You cast (.+?)[.!]?$""")
     private val use = rx("""^You uses?d?\s+(?:an?\s+|1x\s+)?(.+?)[.!]?$""")
-    private val zeroTurn = rx("""\b(?:Gem|Draught|Potion|Elixir|Drink|Candy|Infusion|Scroll|Vase|Bubble|Gum)\b""")
+    private val zeroTurn = rx("""\b(?:Gem|Draught|Potion|Elixir|Drink|Candy|Infusion|Scroll|Vase|Bubble|Gum|Soul Stone)\b""")
     private val init = rx("""^Initializing (.+?)\s*\.{2,}""")
     private val expGain = rx("""\bgain(?:ed)?\s+($amount)\s+EXP\b""")
     private val creditGain = rx("""\bgain(?:ed)?\s+($amount)\s+Credits?\b""")
@@ -104,7 +105,14 @@ internal object BattleSettlementStats {
                 val raw = line.text
                 if (battleName == null) battleName = init.find(raw)?.groupValues?.get(1)
                 cast.find(raw)?.groupValues?.get(1)?.let { skills.add(it) }
-                use.find(raw)?.groupValues?.get(1)?.let { items.add(it) }
+                use.find(raw)?.groupValues?.get(1)?.let { used ->
+                    if (zeroTurn.containsMatchIn(used)) {
+                        items.add(used)
+                    } else {
+                        // HV 中战技（如 Shield Bash / Vital Strike / Merciful Blow）日志也使用 "You use ..."，归入技能而非消耗品
+                        skills.add(used)
+                    }
+                }
                 if (raw.startsWith("You counter ", true)) basic.add("counter")
                 if (raw.contains("You gain the effect Blessing of the RiddleMaster.", true)) riddles++
                 if (raw.contains("You gain the effect Cloak of the Fallen.", true)) sparks++

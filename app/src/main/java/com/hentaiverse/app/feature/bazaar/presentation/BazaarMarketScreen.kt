@@ -222,6 +222,7 @@ fun BazaarMarketScreen(navController: NavController) {
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             MarketCategoryChipsRow(
+                                categories = state.availableCategories,
                                 selected = state.selectedCategory,
                                 onSelect = { viewModel.selectCategory(it) },
                             )
@@ -506,6 +507,7 @@ private fun ReferencePriceToolbarCard(
 
 @Composable
 private fun MarketCategoryChipsRow(
+    categories: List<MarketCategory>,
     selected: MarketCategory,
     onSelect: (MarketCategory) -> Unit,
 ) {
@@ -516,7 +518,7 @@ private fun MarketCategoryChipsRow(
         contentPadding = PaddingValues(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(MarketCategory.entries) { cat ->
+        items(categories) { cat ->
             FilterChip(
                 selected = cat == selected,
                 onClick = { onSelect(cat) },

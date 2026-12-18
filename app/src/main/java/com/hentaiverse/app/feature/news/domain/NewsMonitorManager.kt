@@ -267,7 +267,15 @@ class NewsMonitorManager @Inject constructor(
 
     suspend fun setAutoCheckEnabled(enabled: Boolean) {
         repository.setAutoCheckEnabled(enabled)
-        if (enabled) scheduleNextBackgroundCheck()
+        if (enabled) scheduleNextBackgroundCheck(repository.state.first().checkIntervalMinutes.toLong())
+    }
+
+    suspend fun setCheckIntervalMinutes(minutes: Int) {
+        val safe = minutes.coerceIn(1, 180)
+        repository.setCheckIntervalMinutes(safe)
+        if (repository.state.first().autoCheckEnabled) {
+            scheduleNextBackgroundCheck(safe.toLong())
+        }
     }
 
     /** 清除当前遭遇战提醒（点击进入后调用，无论成功失败）。 */

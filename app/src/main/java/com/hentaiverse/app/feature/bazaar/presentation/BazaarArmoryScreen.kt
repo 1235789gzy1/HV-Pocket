@@ -199,7 +199,7 @@ fun BazaarArmoryScreen(navController: NavController) {
 
     val allFilters = listOf(
         // 「全部」始终放在最前：不附加 filter 参数，一次列出整个军械库
-        ArmoryFilter.ALL to "全部",
+        ArmoryFilter.ALL to stringResource(R.string.armory_type_all),
         ArmoryFilter.EQUIPPED to stringResource(R.string.eqa_armory_type_equipped),
         ArmoryFilter.NEW to stringResource(R.string.armory_type_new),
         ArmoryFilter.WEAPON_1H to stringResource(R.string.armory_type_onehanded),

@@ -230,7 +230,7 @@ class BattleLobbyParserTest {
         val page = lobbyParser.parseRingOfBlood(html)
         assertTrue(page.isLoggedIn)
         assertTrue(page.challenges.isEmpty())
-        assertTrue(page.errorMessage?.contains("当前等级暂无可挑战") == true)
+        assertTrue(page.errorMessage?.contains("no challenges available at your level", ignoreCase = true) == true)
     }
 
     @Test
@@ -257,5 +257,43 @@ class BattleLobbyParserTest {
         assertTrue(page.isLoggedIn)
         assertTrue(page.challenges.isEmpty())
         assertTrue(page.needsCustomFont)
+    }
+
+    @Test
+    fun `parses item world eqids array field, postoken, and world seeds from real dom`() {
+        val html = """
+            <html><body>
+              <div id="navbar"></div>
+              <form id="equipform" method="post">
+                <input type="hidden" name="postoken" value="bmor07uatg92k424vj5">
+                <div id="equiplist">
+                  <table><tbody>
+                    <tr onmouseover="hover_equip(317890125)" onclick="return select_equip(317890125,event,this)">
+                      <td><label class="lc"><input name="eqids[]" type="checkbox" id="e317890125" value="317890125"><span></span> Legendary Shocking Dagger of Swiftness</label></td>
+                      <td>0 / 6 / 25</td>
+                    </tr>
+                  </tbody></table>
+                </div>
+                <div id="equipaction">
+                  <input id="equipsubmit" type="submit" value="Enter Item World" disabled="disabled">
+                </div>
+              </form>
+              <script>
+                const eqitems={"317890125":{"t":"Legendary Shocking Dagger of Swiftness","m":{"65001":3},"p":{"iwlvl":7,"rounds":11,"req_worldseeds":3,"has_worldseeds":74}}};
+                const itemdata={"65001":{"n":"World Seed","c":74}};
+              </script>
+            </body></html>
+        """.trimIndent()
+
+        val page = lobbyParser.parseItemWorld(html)
+        assertTrue(page.isLoggedIn)
+        assertEquals("74", page.availableSeeds)
+        assertEquals(1, page.items.size)
+        val item = page.items[0]
+        assertEquals("317890125", item.eid)
+        assertEquals("11 Rounds · 3 World Seeds", item.seedCost)
+        assertEquals("bmor07uatg92k424vj5", item.entryAction?.params?.get("postoken"))
+        assertEquals("317890125", item.entryAction?.params?.get("eqids[]"))
+        assertEquals(null, item.entryAction?.params?.get("select_equip"))
     }
 }

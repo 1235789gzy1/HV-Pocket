@@ -15,6 +15,7 @@ import com.hentaiverse.app.feature.battle.data.BattleEffect
 import com.hentaiverse.app.feature.battle.data.BattleEnemy
 import com.hentaiverse.app.feature.battle.data.BattleHitEffectParser
 import com.hentaiverse.app.feature.battle.data.BattleWorldSession
+import com.hentaiverse.app.feature.battle.data.BattleHistoryRepository
 import com.hentaiverse.app.feature.battle.data.BattleItem
 import com.hentaiverse.app.feature.battle.data.BattleLogEntry
 import com.hentaiverse.app.feature.battle.data.BattleLogLedger
@@ -39,6 +40,7 @@ import com.hentaiverse.app.feature.battle.domain.BattleMacroDecision
 import com.hentaiverse.app.feature.battle.domain.BattleMacroEngine
 import com.hentaiverse.app.feature.battle.domain.BattleRule
 import com.hentaiverse.app.feature.battle.domain.MacroTriggerMode
+import com.hentaiverse.app.feature.battle.domain.BattleType
 import com.hentaiverse.app.feature.battle.domain.BattleRuleContext
 import com.hentaiverse.app.feature.battle.domain.BattleRuleDecision
 import com.hentaiverse.app.feature.battle.domain.BattleRuleEngine
@@ -115,6 +117,7 @@ class BattleViewModel @Inject constructor(
     private val equippedBattleItemsCache: EquippedBattleItemsCache,
     private val battleWorldSession: BattleWorldSession,
     private val alertFeedbackPlayer: com.hentaiverse.app.core.system.AlertFeedbackPlayer,
+    private val battleHistoryRepository: BattleHistoryRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BattleUiState())
@@ -344,6 +347,8 @@ class BattleViewModel @Inject constructor(
     }
 
     fun dismissRuleAlert() { _uiState.value = _uiState.value.copy(ruleAlert = null) }
+    fun consumeBattleReturnRoute(): String? = battleStateManager.consumeReturnRoute()
+
     fun dismissRuleToast() { _uiState.value = _uiState.value.copy(ruleToast = null) }
 
     /**
@@ -373,6 +378,7 @@ class BattleViewModel @Inject constructor(
             spells = page.spells,
             items = page.items,
             roundNumber = ledger.round?.current ?: 1,
+            battleType = resolveCurrentBattleType(),
         )
 
         val decisions = BattleRuleEngine.evaluateAll(battleRules.value, context)
@@ -479,6 +485,13 @@ class BattleViewModel @Inject constructor(
     }
 
     private var ledger = BattleLogLedger()
+    private var detectedBattleType: BattleType = BattleType.UNKNOWN
+    private var settlementRecorded: Boolean = false
+
+    private fun resolveCurrentBattleType(): BattleType {
+        if (detectedBattleType != BattleType.UNKNOWN) return detectedBattleType
+        return battleStateManager.currentBattleType()
+    }
     private val actionTimestamps = mutableListOf<Long>()
     private var battleSeen = false
     private var startedAtMillis: Long? = null
@@ -505,6 +518,9 @@ class BattleViewModel @Inject constructor(
         hitPopupClearJob?.cancel()
         hitPopupClearJob = null
         ledger = BattleLogLedger()
+        detectedBattleType = battleStateManager.currentBattleType()
+        settlementRecorded = false
+        peakActionsPerSecond = 0.0
         actionTimestamps.clear()
         battleSeen = false
         startedAtMillis = null
@@ -518,6 +534,7 @@ class BattleViewModel @Inject constructor(
         totalActionCounter = 0
         skillLastUsedTurn.clear()
         itemLastUsedAction.clear()
+        itemLastUsedBySlot.clear()
         trackedItemsUsed.clear()
         _uiState.value = BattleUiState(isLoading = true)
         viewModelScope.launch { doFetchBattle() }
@@ -616,6 +633,7 @@ class BattleViewModel @Inject constructor(
     private var totalActionCounter = 0
     private val skillLastUsedTurn = mutableMapOf<String, Int>()
     private val itemLastUsedAction = mutableMapOf<String, Int>()
+    private val itemLastUsedBySlot = mutableMapOf<String, Int>()
     private val trackedItemsUsed = linkedMapOf<String, Int>()
 
     fun dismissSparkAlert() {
@@ -769,10 +787,14 @@ class BattleViewModel @Inject constructor(
         actionTimestamps.removeAll { it < cutoff }
     }
 
+    private var peakActionsPerSecond: Double = 0.0
+
     private fun currentRate(): Float {
         val cutoff = System.currentTimeMillis() - RATE_WINDOW_MS
         val recent = actionTimestamps.count { it >= cutoff }
-        return recent / (RATE_WINDOW_MS / 1000f)
+        val rate = recent / (RATE_WINDOW_MS / 1000f)
+        if (rate.toDouble() > peakActionsPerSecond) peakActionsPerSecond = rate.toDouble()
+        return rate
     }
 
     fun fetchBattle() {
@@ -919,6 +941,17 @@ class BattleViewModel @Inject constructor(
             actionSnapshot != null -> ledger.mergeAction(actionSnapshot, snapshot)
             else -> ledger.merge(snapshot)
         }
+        // 从战斗日志或 URL 自动识别当前战局类型（遭遇战 / 竞技场 / 浴血擂台 / 压榨界 / 塔楼 / 道具界）
+        if (detectedBattleType == BattleType.UNKNOWN) {
+            val fromLog = BattleType.detectFromLogs(ledger.turns.asSequence().flatMap { it.lines.asSequence() }.map { it.text }.asIterable())
+                ?: BattleType.detectFromLogs(page.log.map { it.raw })
+                ?: BattleType.fromUrl(finalUrl)
+                ?: battleStateManager.currentBattleType().takeIf { it != BattleType.UNKNOWN }
+            if (fromLog != null) {
+                detectedBattleType = fromLog
+                battleStateManager.setBattleType(fromLog)
+            }
+        }
         val isRiddlePage = snapshot.isRiddle || page.riddle != null
         val active = page.isInBattle || isRiddlePage || snapshot.nextRound
         if (active || snapshot.isFinal) {
@@ -971,24 +1004,24 @@ class BattleViewModel @Inject constructor(
                         skill.copy(cooldownTurns = cd)
                     } else skill
                 },
-                items = mergeItemsWithLastKnown(
-                    page.items.map { item ->
-                        if (item.isBattleGem) {
+                // 先合并历史槽位（冷却中被 HV 隐藏的物品仍保留在对应槽位），再统一计算 MB 41 行动倒计时
+                items = mergeItemsWithLastKnown(page.items).map { item ->
+                    if (item.isBattleGem) {
+                        item.copy(cooldownTurns = null)
+                    } else {
+                        val slotKey = item.ikey.lowercase(java.util.Locale.ROOT)
+                        val nameKey = item.name.trim().lowercase(java.util.Locale.ROOT)
+                        if (item.isAvailable) {
+                            itemLastUsedBySlot.remove(slotKey)
                             item.copy(cooldownTurns = null)
                         } else {
-                            val key = item.name.trim().lowercase(java.util.Locale.ROOT)
-                            if (item.isAvailable) {
-                                itemLastUsedAction.remove(key)
-                                item.copy(cooldownTurns = null)
-                            } else {
-                                // 对齐 Monsterbation：物品冷却 = 41 - timelog.action + used
-                                val lastUsed = itemLastUsedAction[key]
-                                val cd = lastUsed?.let { (ITEM_COOLDOWN_ACTIONS - (totalActionCounter - it)).takeIf { rem -> rem > 0 } }
-                                item.copy(cooldownTurns = cd)
-                            }
+                            // 对齐 Monsterbation：物品冷却 = 41 - timelog.action + used
+                            val lastUsed = itemLastUsedBySlot[slotKey] ?: itemLastUsedAction[nameKey]
+                            val cd = lastUsed?.let { (ITEM_COOLDOWN_ACTIONS - (totalActionCounter - it)).takeIf { rem -> rem > 0 } }
+                            item.copy(cooldownTurns = cd)
                         }
-                    },
-                ),
+                    }
+                },
             )
             val newlySparked = enrichedPage.sparkTriggered && !wasSparkTriggered
             wasSparkTriggered = enrichedPage.sparkTriggered
@@ -1027,6 +1060,13 @@ class BattleViewModel @Inject constructor(
             } else {
                 _uiState.value.latestHitPopups
             }
+            val spiritInsufficient = actionSnapshot != null && (
+                actionSnapshot.turns.lastOrNull()?.lines.orEmpty().any {
+                    it.text.contains("Insufficient overcharge or spirit", ignoreCase = true)
+                } || snapshot.turns.lastOrNull()?.lines.orEmpty().any {
+                    it.text.contains("Insufficient overcharge or spirit", ignoreCase = true)
+                }
+            )
             _uiState.value = _uiState.value.copy(
                 page = if (enrichedPage.isInBattle) enrichedPage else (_uiState.value.page ?: enrichedPage),
                 isLoading = false,
@@ -1042,6 +1082,7 @@ class BattleViewModel @Inject constructor(
                 // 所有动作入口都会在弹窗关闭前拒绝执行。
                 pauseHoldSignal = if (newlySparked) System.currentTimeMillis() else _uiState.value.pauseHoldSignal,
                 latestHitPopups = nextHitPopups,
+                ruleToast = if (spiritInsufficient) "斗气或灵力不足，无法开启灵动架势" else _uiState.value.ruleToast,
             )
             // 爆火花是必须立刻处理的危险事件：除了弹窗，再给一段明显的长振动提醒
             if (newlySparked) alertFeedbackPlayer.vibrateLong()
@@ -1057,7 +1098,26 @@ class BattleViewModel @Inject constructor(
             val existingKey = mergedItems.keys.firstOrNull { it.equals(name, ignoreCase = true) } ?: name
             mergedItems[existingKey] = maxOf(mergedItems[existingKey] ?: 0, trackedCount)
         }
-        val stats = if (mergedItems == rawStats.items) rawStats else rawStats.copy(items = mergedItems.toMap())
+        val baseStats = if (mergedItems == rawStats.items) rawStats else rawStats.copy(items = mergedItems.toMap())
+        val avgSpeed = if (elapsed != null && elapsed >= 500L && baseStats.turns > 0) baseStats.turns * 1000.0 / elapsed else 0.0
+        val resolvedPeak = maxOf(peakActionsPerSecond, avgSpeed).takeIf { it > 0.0 }
+        val stats = baseStats.copy(peakSpeed = resolvedPeak)
+        val isDebugBattle = _uiState.value.page?.battleToken == "debug_token"
+        if (!settlementRecorded && !isDebugBattle && stats.lines.isNotEmpty()) {
+            settlementRecorded = true
+            val isIsekai = battleWorldSession.isekai ?: _uiState.value.page?.isIsekaiWorld ?: appPrefs.value.isekaiMode
+            val resolvedType = resolveCurrentBattleType()
+            viewModelScope.launch {
+                battleHistoryRepository.recordSettlement(
+                    isIsekai = isIsekai,
+                    battleType = resolvedType,
+                    settlement = stats,
+                )
+                if (resolvedType == BattleType.RANDOM_ENCOUNTER) {
+                    appPreferencesRepository.incrementEncounterDailyCount()
+                }
+            }
+        }
         _uiState.value = _uiState.value.copy(
             isLoading = false, settlement = stats, canAdvanceRound = false, log = visibleLog(),
         )
@@ -1131,6 +1191,21 @@ class BattleViewModel @Inject constructor(
 
     /** spirit / defend / focus 等无需目标的动作。 */
     fun doAction(action: String) {
+        if (action == "spirit") {
+            val vitals = _uiState.value.page?.vitals
+            if (vitals != null && !vitals.spiritStanceActive) {
+                val spNum = vitalToLong(vitals.sp)
+                val noSp = (spNum != null && spNum <= 0L) || (spNum == null && vitals.spPercent <= 0)
+                if (vitals.overchargePercent < 50) {
+                    _uiState.value = _uiState.value.copy(ruleToast = "斗气不足 50%，无法开启灵动架势")
+                    return
+                }
+                if (noSp) {
+                    _uiState.value = _uiState.value.copy(ruleToast = "灵力不足（需至少 1 点 SP），无法开启灵动架势")
+                    return
+                }
+            }
+        }
         submitAction(mode = action, target = 0, skillInt = 0)
     }
 
@@ -1173,9 +1248,10 @@ class BattleViewModel @Inject constructor(
                     ?: page.spells.firstOrNull { it.skillId == skillInt }?.name
                     ?: skillInt?.let { com.hentaiverse.app.feature.battle.data.SKILL_NAMES[it] }
             } else null
-            val submittedItemName = if (mode == "items") {
-                page.items.firstOrNull { it.skillId.toString() == skillStr }?.name
+            val submittedItem = if (mode == "items") {
+                page.items.firstOrNull { it.skillId.toString() == skillStr }
             } else null
+            val submittedItemName = submittedItem?.name
             recordAction()
             val reqStart = android.os.SystemClock.elapsedRealtime()
             val res = httpClient.postJsonInWorld(JSON_URL, body.toString(), currentBattleWorld())
@@ -1189,6 +1265,9 @@ class BattleViewModel @Inject constructor(
                 ) {
                     val cleanName = submittedItemName.trim()
                     itemLastUsedAction[cleanName.lowercase(java.util.Locale.ROOT)] = totalActionCounter
+                    submittedItem?.ikey?.takeIf { it.isNotBlank() }?.let { slotKey ->
+                        itemLastUsedBySlot[slotKey.lowercase(java.util.Locale.ROOT)] = totalActionCounter
+                    }
                     trackedItemsUsed[cleanName] = (trackedItemsUsed[cleanName] ?: 0) + 1
                 }
                 if (mode == "attack" || mode == "defend" || mode == "focus" || mode == "magic" || mode == "skill") {

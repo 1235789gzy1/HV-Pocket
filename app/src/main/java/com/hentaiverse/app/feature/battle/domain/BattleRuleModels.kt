@@ -11,9 +11,90 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
+ * 当前战斗的战局类型（遭遇战 / 竞技场 / 浴血擂台 / 压榨界 / 塔楼 / 道具界），供条件判断引擎按战局区分策略。
+ */
+@Serializable
+enum class BattleType(
+    val zhLabel: String,
+    val enLabel: String,
+) {
+    RANDOM_ENCOUNTER("遭遇战", "Random Encounter"),
+    ARENA("竞技场", "Arena"),
+    RING_OF_BLOOD("浴血擂台", "Ring of Blood"),
+    GRINDFEST("压榨界", "Grindfest"),
+    TOWER("塔楼", "The Tower"),
+    ITEM_WORLD("道具界", "Item World"),
+    UNKNOWN("未知", "Unknown"),
+    ;
+
+    fun label(isZh: Boolean = true): String = if (isZh) zhLabel else enLabel
+
+    companion object {
+        val SELECTABLE: List<BattleType> = listOf(
+            RANDOM_ENCOUNTER, ARENA, RING_OF_BLOOD, GRINDFEST, TOWER, ITEM_WORLD,
+        )
+
+        fun fromQuery(query: String): BattleType? {
+            val q = query.trim().lowercase()
+            if (q.isEmpty()) return null
+            return when (q) {
+                "random_encounter", "random encounter", "encounter", "re", "遭遇战", "遭遇" -> RANDOM_ENCOUNTER
+                "arena", "ar", "竞技场" -> ARENA
+                "ring_of_blood", "ring of blood", "rob", "rb", "浴血擂台", "擂台" -> RING_OF_BLOOD
+                "grindfest", "gf", "gr", "压榨界" -> GRINDFEST
+                "tower", "the tower", "to", "塔楼", "爬塔" -> TOWER
+                "item_world", "item world", "iw", "道具界" -> ITEM_WORLD
+                else -> entries.firstOrNull {
+                    it != UNKNOWN && (it.name.equals(q, true) || it.zhLabel == query.trim() || it.enLabel.equals(q, true))
+                }
+            }
+        }
+
+        fun detectFromLogs(lines: Iterable<String>): BattleType? {
+            for (raw in lines) {
+                val lower = raw.lowercase()
+                if (!lower.contains("initializing")) continue
+                when {
+                    lower.contains("random encounter") -> return RANDOM_ENCOUNTER
+                    lower.contains("arena") -> return ARENA
+                    lower.contains("ring of blood") -> return RING_OF_BLOOD
+                    lower.contains("grindfest") -> return GRINDFEST
+                    lower.contains("tower") -> return TOWER
+                    lower.contains("item world") -> return ITEM_WORLD
+                }
+            }
+            return null
+        }
+
+        fun fromUrl(url: String?): BattleType? {
+            val u = url?.lowercase().orEmpty()
+            if (u.isBlank()) return null
+            return when {
+                u.contains("encounter=") -> RANDOM_ENCOUNTER
+                u.contains("ss=ar") -> ARENA
+                u.contains("ss=rb") -> RING_OF_BLOOD
+                u.contains("ss=gr") -> GRINDFEST
+                u.contains("ss=to") -> TOWER
+                u.contains("ss=iw") -> ITEM_WORLD
+                else -> null
+            }
+        }
+
+        fun fromRoute(route: String?): BattleType? = when (route?.lowercase()) {
+            "battle/arena" -> ARENA
+            "battle/rob" -> RING_OF_BLOOD
+            "battle/grindfest" -> GRINDFEST
+            "battle/tower" -> TOWER
+            "battle/itemworld" -> ITEM_WORLD
+            else -> null
+        }
+    }
+}
+
+/**
  * 战斗条件判断引擎的统一信息接口（可扩展）。
  *
- * 涵盖了当前装备、玩家三围/Buff/火花、选中怪物状态/血量/精英、战场存活数、可用技能与道具。
+ * 涵盖了当前装备、玩家三围/Buff/火花、选中怪物状态/血量/精英、战场存活数、当前战局类型、可用技能与道具。
  */
 data class BattleRuleContext(
     val equippedWeapon: EquippedWeaponSnapshot = EquippedWeaponSnapshot(),
@@ -27,6 +108,7 @@ data class BattleRuleContext(
     val spells: List<Spell> = emptyList(),
     val items: List<BattleItem> = emptyList(),
     val roundNumber: Int = 1,
+    val battleType: BattleType = BattleType.UNKNOWN,
 )
 
 @Serializable
@@ -240,6 +322,14 @@ sealed interface RuleCondition {
     @SerialName("target_name")
     data class TargetNameMatches(
         val nameQuery: String,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 当前战斗战局类型 是/否（如 遭遇战 / 竞技场 / 浴血擂台 / 压榨界 / 塔楼 / 道具界） */
+    @Serializable
+    @SerialName("battle_type")
+    data class BattleTypeIs(
+        val battleType: String,
         override val negated: Boolean = false,
     ) : RuleCondition
 }

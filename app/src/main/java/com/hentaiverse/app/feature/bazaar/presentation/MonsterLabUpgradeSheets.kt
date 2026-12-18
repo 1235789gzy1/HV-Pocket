@@ -729,7 +729,7 @@ internal fun MonsterDetailFullScreen(
                     Tab(
                         selected = portraitTab == 0,
                         onClick = { portraitTab = 0 },
-                        text = { Text("概览与礼物") },
+                        text = { Text(stringResource(R.string.mlc_tab_overview_gifts)) },
                     )
                     Tab(
                         selected = portraitTab == 1,

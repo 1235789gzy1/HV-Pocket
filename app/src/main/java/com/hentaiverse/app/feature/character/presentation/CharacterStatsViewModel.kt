@@ -3,12 +3,15 @@ package com.hentaiverse.app.feature.character.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.data.preferences.AppPreferences
 import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
 import com.hentaiverse.app.core.data.preferences.UiLayoutRepository
 import com.hentaiverse.app.core.network.HvHttpClient
 import com.hentaiverse.app.feature.bazaar.data.BazaarLotteryPage
 import com.hentaiverse.app.feature.bazaar.data.BazaarSubPagesParser
 import com.hentaiverse.app.feature.bazaar.data.LotteryAutoRefresher
+import com.hentaiverse.app.feature.bazaar.domain.MailMonitorManager
+import com.hentaiverse.app.feature.bazaar.domain.MailMonitorState
 import com.hentaiverse.app.feature.battle.data.PreBattleCheckRepository
 import com.hentaiverse.app.feature.battle.data.PreBattleCheckState
 import com.hentaiverse.app.feature.battle.domain.BattleStateManager
@@ -81,6 +84,7 @@ class CharacterStatsViewModel @Inject constructor(
     private val homeCacheStore: HomeCacheStore,
     private val uiLayoutRepository: UiLayoutRepository,
     private val lotteryAutoRefresher: LotteryAutoRefresher,
+    private val mailMonitorManager: MailMonitorManager,
     private val customFontHelper: HvCustomFontHelper,
 ) : ViewModel() {
 
@@ -89,6 +93,7 @@ class CharacterStatsViewModel @Inject constructor(
     }
 
     val newsState: StateFlow<NewsMonitorState> = newsMonitorManager.state
+    val mailMonitorState: StateFlow<MailMonitorState> = mailMonitorManager.state
     val uiState: StateFlow<CharacterOverviewUiState> = repository.state
     val preBattleCheck: StateFlow<PreBattleCheckState> = preBattleCheckRepository.state
 
@@ -99,6 +104,9 @@ class CharacterStatsViewModel @Inject constructor(
     fun quickRepairEquipped(forcePersistent: Boolean = false) {
         viewModelScope.launch { preBattleCheckRepository.quickRepairEquipped(forcePersistent = forcePersistent) }
     }
+
+    val appPrefs: StateFlow<AppPreferences> = preferencesRepository.prefs
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppPreferences())
 
     val isIsekaiMode: StateFlow<Boolean> = preferencesRepository.prefs
         .map { it.isekaiMode }

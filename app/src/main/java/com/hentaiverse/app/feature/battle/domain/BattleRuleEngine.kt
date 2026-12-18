@@ -262,6 +262,10 @@ object BattleRuleEngine {
                 val q = condition.nameQuery.trim()
                 q.isNotEmpty() && (context.selectedEnemy?.name?.contains(q, ignoreCase = true) == true)
             }
+            is RuleCondition.BattleTypeIs -> {
+                val expected = BattleType.fromQuery(condition.battleType)
+                expected != null && context.battleType == expected
+            }
         }
         return if (condition.negated) !raw else raw
     }

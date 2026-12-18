@@ -1,0 +1,242 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- SettingsHomeScreen -->
+    <string name="settings_landscape_mode_title">Landscape Rotation Mode</string>
+    <string name="settings_landscape_mode_camera_desc">Lock portrait frame; icons &amp; text rotate in place with 2-column content</string>
+    <string name="settings_landscape_mode_off_desc">Disable 2-column landscape layout and keep single-column view</string>
+    <string name="settings_landscape_mode_native_desc">Native Landscape (Recommended): standard system bars &amp; gestures, dual sidebars + 2-column content</string>
+    <string name="settings_landscape_opt_native">Native</string>
+    <string name="settings_landscape_opt_camera">Camera</string>
+    <string name="settings_landscape_opt_off">Off</string>
+    <string name="settings_ui_layout_title">Customize UI Layout</string>
+    <string name="settings_ui_layout_subtitle">Reorder Home modules, hide cards, and customize sub-tab order per world</string>
+    <string name="settings_backup_title">Backup &amp; WebDAV Sync</string>
+    <string name="settings_backup_subtitle">Export/import local JSON backup or sync full config via WebDAV</string>
+    <string name="settings_hv_endpoint_title">HV Endpoint URL</string>
+    <string name="settings_hv_endpoint_subtitle">Supports official site, alt.hentaiverse.org, or custom reverse proxy</string>
+    <string name="settings_ping_btn">Ping</string>
+    <string name="settings_ping_failed">Connection failed: %1$s</string>
+    <string name="settings_ping_fast">Latency %1$d ms · HTTP %2$d (Smooth)</string>
+    <string name="settings_ping_medium">Latency %1$d ms · HTTP %2$d (Moderate)</string>
+    <string name="settings_ping_slow">Latency %1$d ms · HTTP %2$d (High)</string>
+
+    <!-- ProxySettingsScreen -->
+    <string name="proxy_advanced_title">Advanced Settings</string>
+    <string name="proxy_scope_title">Proxy Scope</string>
+    <string name="proxy_scope_hv_desc">Proxy HV game traffic only (Battle/Market/Character); E-Hentai News/Hath/Exchange connect directly</string>
+    <string name="proxy_scope_eh_desc">Proxy E-Hentai traffic only (News/Encounter/Hath/Exchange); HV game connects directly (ideal for alt acceleration)</string>
+    <string name="proxy_scope_both_desc">Route both HV game and E-Hentai traffic through proxy</string>
+    <string name="proxy_scope_opt_both">Both (HV+EH)</string>
+    <string name="proxy_scope_opt_hv">HV Only</string>
+    <string name="proxy_scope_opt_eh">EH Only</string>
+    <string name="proxy_eh_endpoint_title">EH Endpoint URL</string>
+    <string name="proxy_restore_default">Reset</string>
+    <string name="proxy_eh_endpoint_subtitle">Used for Encounter/Dawn news, Hath Perks, and Currency Exchange; supports custom reverse proxy.</string>
+    <string name="proxy_eh_ping_ok">EH Ping #%1$d: %2$d ms · HTTP %3$d</string>
+    <string name="proxy_eh_ping_fail">EH Ping #%1$d failed: %2$s</string>
+
+    <!-- BackupSettingsScreen -->
+    <string name="backup_screen_title">Backup &amp; WebDAV Sync</string>
+    <string name="backup_local_card_title">Local File Backup (JSON)</string>
+    <string name="backup_local_card_desc">Includes appearance &amp; network settings, UI layout, battle rules &amp; macros, MoogleMail archive, Monster Lab gift logs &amp; presets, and Shrine history (tagged with account UID, excludes login password hash).</string>
+    <string name="backup_current_uid">Signed-in account UID: %1$s</string>
+    <string name="backup_export_btn">Export Backup</string>
+    <string name="backup_import_btn">Import &amp; Restore</string>
+    <string name="backup_webdav_card_title">WebDAV Cloud Sync</string>
+    <string name="backup_webdav_card_desc">Supports standard WebDAV directories (Jianguoyun, Alist, Nextcloud, Synology, etc.) for one-tap upload and restore.</string>
+    <string name="backup_webdav_url_label">WebDAV Directory URL</string>
+    <string name="backup_webdav_user_label">Username</string>
+    <string name="backup_webdav_filename_label">Backup Filename</string>
+    <string name="backup_webdav_pass_label">Password / App Password</string>
+    <string name="backup_pass_show">Show</string>
+    <string name="backup_pass_hide">Hide</string>
+    <string name="backup_save_config_btn">Save Config</string>
+    <string name="backup_test_conn_btn">Test Connection</string>
+    <string name="backup_upload_btn">Upload to Cloud</string>
+    <string name="backup_download_btn">Restore from Cloud</string>
+    <string name="backup_close_btn">Close</string>
+    <string name="backup_uid_mismatch_title">Account UID Mismatch</string>
+    <string name="backup_uid_mismatch_body">This backup belongs to UID %1$s, while the current signed-in account is UID %2$s.\n\nContinuing will overwrite your settings, MoogleMail archive, Monster Lab, and Shrine history. Proceed?</string>
+    <string name="backup_uid_mismatch_confirm">Overwrite &amp; Import</string>
+    <string name="backup_err_open_out">Unable to open output file</string>
+    <string name="backup_err_read_file">Unable to read backup file</string>
+    <string name="backup_exported_ok">Local backup exported (%1$s KB)</string>
+    <string name="backup_export_failed">Export failed: %1$s</string>
+    <string name="backup_read_failed">Read failed: %1$s</string>
+    <string name="backup_generate_failed">Failed to generate backup: %1$s</string>
+    <string name="backup_source_local">Local Restore</string>
+    <string name="backup_source_webdav">WebDAV Restore</string>
+    <string name="backup_restore_ok">%1$s succeeded: %2$s</string>
+    <string name="backup_restore_fail">%1$s failed: %2$s</string>
+    <string name="backup_webdav_saved">WebDAV configuration saved</string>
+    <string name="backup_webdav_conn_fail">Connection failed</string>
+    <string name="backup_webdav_upload_fail">Upload failed</string>
+    <string name="backup_webdav_download_fail">WebDAV download failed: %1$s</string>
+    <string name="backup_summary_prefix">Restored %1$s</string>
+    <string name="backup_summary_prefs">Core Settings</string>
+    <string name="backup_summary_layout">UI Layout</string>
+    <string name="backup_summary_rules">%1$d rule(s)</string>
+    <string name="backup_summary_macros">%1$d macro(s)</string>
+    <string name="backup_summary_mails">%1$d mail(s)</string>
+    <string name="backup_summary_monster_logs">%1$d monster gift(s)</string>
+    <string name="backup_summary_shrine">%1$d shrine record(s)</string>
+    <string name="backup_summary_fallback">configuration</string>
+
+    <!-- SettingsUiLayoutScreen -->
+    <string name="ui_layout_title_persistent">Customize UI · Persistent</string>
+    <string name="ui_layout_title_isekai">Customize UI · Isekai</string>
+    <string name="ui_layout_reset_desc">Reset to Default</string>
+    <string name="ui_layout_tab_home">Home Modules</string>
+    <string name="ui_layout_tab_sub">Sub-Menus</string>
+    <string name="ui_layout_tab_third">3rd-Level Menus</string>
+    <string name="ui_layout_home_hint">Drag or tap arrows to reorder Home modules; toggle switches to show/hide cards (top status bar is fixed; collapsible state is saved automatically).</string>
+    <string name="ui_layout_sub_hint">Bottom navigation tabs are fixed; reorder sub-tabs under Character, Bazaar, and Battle below. Changes apply immediately.</string>
+    <string name="ui_layout_sub_character">Character · Sub-Menus</string>
+    <string name="ui_layout_sub_bazaar">Bazaar · Sub-Menus</string>
+    <string name="ui_layout_sub_battle">Battle · Sub-Menus</string>
+    <string name="ui_layout_third_hint">Customize 3rd-level menu order inside The Armory, The Market, and MoogleMail. Changes apply immediately and persist.</string>
+    <string name="ui_layout_third_armory">The Armory · Menus</string>
+    <string name="ui_layout_third_market">The Market · Menus</string>
+    <string name="ui_layout_third_mail">MoogleMail · Menus</string>
+    <string name="ui_layout_reset_dialog_title">Reset Default UI Layout</string>
+    <string name="ui_layout_reset_dialog_body">Reset Home module order/visibility, collapse memory, and all sub-menu orders for the current world? The other world\'s layout will remain unchanged.</string>
+    <string name="ui_layout_mod_news">Encounters &amp; Daily News</string>
+    <string name="ui_layout_mod_currencies">Currency Balances</string>
+    <string name="ui_layout_mod_lotteries">Active Lotteries</string>
+    <string name="ui_layout_mod_persona">Persona Switch &amp; Management</string>
+    <string name="ui_layout_mod_attributes">Primary Attributes &amp; Allocation</string>
+    <string name="ui_layout_mod_proficiencies">Equipment &amp; Magic Proficiencies</string>
+    <string name="ui_layout_mod_combat_stats">Combat Stats Panel</string>
+
+    <!-- CharacterStatsScreen: Custom Font & Persona & Stat Info -->
+    <string name="custom_font_dialog_title">Enable HV Custom Font Recommended</string>
+    <string name="custom_font_dialog_body1">This account does not have \"Use Custom Font\" enabled. HV\'s default bitmap font breaks Arena and Ring of Blood parsing.</string>
+    <string name="custom_font_dialog_body2">Tap \"Enable &amp; Refresh\" to automatically check Use Custom Font (set to sans-serif) while keeping all other game settings untouched.</string>
+    <string name="custom_font_dialog_confirm">Enable &amp; Refresh</string>
+    <string name="custom_font_dialog_later">Later</string>
+    <string name="persona_rename_title">Rename Current Persona</string>
+    <string name="persona_rename_label">New Persona Name (ASCII only)</string>
+    <string name="persona_rename_err_non_ascii">HV does not support Chinese or non-ASCII characters; please use English letters, digits, spaces, or basic symbols only.</string>
+    <string name="persona_rename_err_too_long">Name is too long; please keep it within 24 characters.</string>
+    <string name="persona_rename_hint">English letters, digits, spaces, and basic ASCII symbols only.</string>
+    <string name="persona_clone_title">Clone Current Persona</string>
+    <string name="persona_blank_title">Create Blank Persona</string>
+    <string name="persona_clone_confirm">Clone \"%1$s\"\'s attribute allocation, equipment sets, and ability slots into a new persona? This action is irreversible and personas cannot be deleted.</string>
+    <string name="persona_blank_confirm">Create a new blank persona? This action is irreversible and personas cannot be deleted.</string>
+    <string name="persona_rename_cd">Rename Persona</string>
+    <string name="persona_clone_btn">Clone Persona</string>
+    <string name="persona_blank_btn">New Blank Persona</string>
+    <string name="stat_info_formulas_header">Detailed Formulas (from EHWiki)</string>
+    <string name="stat_info_open_wiki">View full formulas on EHWiki →</string>
+
+    <!-- Armory & Equipment Filter -->
+    <string name="armory_type_all">All</string>
+    <string name="eqa_filter_type">Type</string>
+    <string name="eqa_filter_keyword">Keywords</string>
+    <string name="eqa_filter_keyword_active">Keywords: %1$s</string>
+    <string name="eqa_filter_keyword_title">Name Keywords</string>
+    <string name="eqa_filter_keyword_label">Keywords (comma-separated, all must match)</string>
+    <string name="eqa_filter_keyword_placeholder">e.g. cotton, phase</string>
+    <string name="eqa_filter_keyword_hint">Case-insensitive match on equipment name; multiple keywords are combined with AND. Pair with Prefix/Suffix filters to pinpoint specific gear.</string>
+
+    <!-- Ring of Blood & Riddlemaster -->
+    <string name="battle_rob_no_challenges_at_level">There are no challenges available at your level. Level up and come back later.</string>
+    <string name="battle_riddle_debug_contains"> (Shown: %1$s)</string>
+
+    <!-- Currency Exchange -->
+    <string name="exchange_recent_trades">Recent Trades</string>
+    <string name="exchange_avail_credits">Available Credits</string>
+    <string name="exchange_avail_asset">Available %1$s</string>
+    <string name="exchange_side_buy">Buy Order (Buy %1$s)</string>
+    <string name="exchange_side_sell">Sell Order (Sell %1$s)</string>
+    <string name="exchange_field_count">Amount (%1$s)</string>
+    <string name="exchange_field_price">Unit Price (Credits)</string>
+    <string name="exchange_est_total">Est. Total: %1$s C</string>
+    <string name="exchange_max_buy">Max Buy: %1$s %2$s</string>
+    <string name="exchange_max_sell">Max Sell: %1$s %2$s</string>
+    <string name="exchange_err_insufficient_credits">Insufficient Credits; at this price you can buy at most %1$s %2$s</string>
+    <string name="exchange_err_insufficient_asset">Insufficient %1$s; you can sell at most %2$s %1$s</string>
+    <string name="exchange_submit_buy">Place Buy Order (Buy %1$s)</string>
+    <string name="exchange_submit_sell">Place Sell Order (Sell %1$s)</string>
+    <string name="exchange_my_orders">My Active Orders (%1$d)</string>
+    <string name="exchange_order_buy">Bid</string>
+    <string name="exchange_order_sell">Ask</string>
+    <string name="exchange_order_total">Total: %1$s</string>
+    <string name="exchange_order_cancel">Cancel</string>
+    <string name="exchange_order_book_title">Order Book (tap a row to fill price &amp; amount)</string>
+    <string name="exchange_ask_header">Sell Orders (Ask)</string>
+    <string name="exchange_ask_empty">No sell orders</string>
+    <string name="exchange_bid_header">Buy Orders (Bid)</string>
+    <string name="exchange_bid_empty">No buy orders</string>
+    <string name="exchange_err_load">Failed to load</string>
+    <string name="exchange_err_no_form">Order form not found on page; please refresh and retry</string>
+    <string name="exchange_err_invalid_input">Please enter valid positive integers for amount and price</string>
+    <string name="exchange_status_buy_ok">Buy order submitted</string>
+    <string name="exchange_status_sell_ok">Sell order submitted</string>
+    <string name="exchange_err_place_failed">Failed to place order</string>
+    <string name="exchange_err_no_cancel">Cancel endpoint not found</string>
+    <string name="exchange_status_cancelled">Order cancelled</string>
+    <string name="exchange_err_cancel_failed">Failed to cancel order</string>
+
+    <!-- Battle Quickbar Pager -->
+    <string name="battle_pager_scrolls_infusions">Scrolls / Inf.</string>
+    <string name="battle_pager_quick_skills">Quick Skills</string>
+    <string name="battle_pager_consumables">Consumables</string>
+    <string name="battle_pager_gem_slot">Gem</string>
+
+    <!-- Battle History & Analytics -->
+    <string name="battle_history_title">Battle History</string>
+    <string name="battle_history_empty">No recorded battles yet. Completed battles will be saved automatically.</string>
+    <string name="battle_history_filter_all">All</string>
+    <string name="battle_history_range_all">All Time</string>
+    <string name="battle_history_range_today">Today</string>
+    <string name="battle_history_range_7d">7 Days</string>
+    <string name="battle_history_summary_battles">Battles</string>
+    <string name="battle_history_summary_survival">Survival</string>
+    <string name="battle_history_summary_speed">Speed</string>
+    <string name="battle_history_summary_exp">Total EXP</string>
+    <string name="battle_history_summary_credits">Total Credits</string>
+    <string name="battle_history_summary_drops">Drops</string>
+    <string name="battle_history_rounds_per_hr">%1$s rds/h</string>
+    <string name="battle_history_turns_per_min">%1$s t/m</string>
+    <string name="battle_history_speed_aps">%1$s act/s</string>
+    <string name="battle_history_fastest_aps">Peak %1$s/s</string>
+    <string name="settlement_peak_speed">Peak Speed</string>
+    <string name="battle_history_sort_time">Latest</string>
+    <string name="battle_history_sort_turns">Turns</string>
+    <string name="battle_history_sort_damage">Damage</string>
+    <string name="battle_history_sort_reward">Rewards</string>
+    <string name="battle_history_sort_speed">Speed</string>
+    <string name="battle_history_retention_label">Raw Log Retention</string>
+    <string name="battle_history_retention_days">%1$d d</string>
+    <string name="battle_history_export_log">Export Raw Log</string>
+    <string name="battle_history_share_image">Share Report Image</string>
+    <string name="battle_history_log_pruned">Raw log pruned (retention policy); full stats preserved.</string>
+    <string name="battle_history_detail_skills">Skills &amp; Items</string>
+    <string name="battle_history_detail_prof">Proficiency</string>
+    <string name="battle_history_outcome_victory">Victory</string>
+    <string name="battle_history_outcome_defeat">Defeat</string>
+    <string name="battle_history_outcome_fled">Fled</string>
+    <string name="battle_history_outcome_unknown">Ended</string>
+    <string name="battle_history_detail_title">Battle Log Detail</string>
+    <string name="battle_history_detail_damage">Damage &amp; Combat</string>
+    <string name="battle_history_detail_dealt">Dealt</string>
+    <string name="battle_history_detail_taken">Taken</string>
+    <string name="battle_history_detail_sparks">Sparks</string>
+    <string name="battle_history_detail_riddles">Riddles</string>
+    <string name="battle_history_detail_drops">Loot Drops</string>
+    <string name="battle_history_detail_logs">Full Battle Log (%1$d lines)</string>
+    <string name="battle_history_clear_title">Clear Battle History</string>
+    <string name="battle_history_clear_body">Delete all saved battle logs for the current world? This cannot be undone.</string>
+    <string name="battle_history_clear_btn">Clear All</string>
+
+    <!-- App Icon Dynamic Shortcuts -->
+    <string name="shortcut_persistent_short">Main World</string>
+    <string name="shortcut_persistent_long">Switch to Main World</string>
+    <string name="shortcut_isekai_short">Isekai</string>
+    <string name="shortcut_isekai_long">Switch to Isekai</string>
+
+    <!-- Daily Encounter Counter -->
+    <string name="encounter_check_with_count">Check Encounter Now (%1$d/24)</string>
+    <string name="encounter_daily_full">Daily Encounters Full (%1$d/24)</string>
+</resources>

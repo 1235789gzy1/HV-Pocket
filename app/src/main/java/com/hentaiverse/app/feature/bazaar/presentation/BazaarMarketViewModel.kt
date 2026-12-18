@@ -37,6 +37,7 @@ sealed interface MarketStatusMessage {
 data class MarketUiState(
     val selectedTab: MarketScreenTab = MarketScreenTab.BROWSE,
     val selectedCategory: MarketCategory = MarketCategory.CONSUMABLES,
+    val availableCategories: List<MarketCategory> = MarketCategory.entries,
     val balances: MarketBalances = MarketBalances(),
     val isLoading: Boolean = false,
     val isFetchingAllCategories: Boolean = false,
@@ -79,6 +80,7 @@ data class MarketUiState(
 private data class MarketInternalState(
     val selectedTab: MarketScreenTab = MarketScreenTab.BROWSE,
     val selectedCategory: MarketCategory = MarketCategory.CONSUMABLES,
+    val availableCategories: List<MarketCategory> = MarketCategory.entries,
     val balances: MarketBalances = MarketBalances(),
     val isLoading: Boolean = false,
     val isFetchingAllCategories: Boolean = false,
@@ -113,6 +115,7 @@ class BazaarMarketViewModel @Inject constructor(
         MarketUiState(
             selectedTab = state.selectedTab,
             selectedCategory = state.selectedCategory,
+            availableCategories = state.availableCategories,
             balances = state.balances,
             isLoading = state.isLoading,
             isFetchingAllCategories = state.isFetchingAllCategories,
@@ -229,8 +232,12 @@ class BazaarMarketViewModel @Inject constructor(
         }
 
         internalState.update { cur ->
+            val nextCats = parsed.availableCategories.ifEmpty { cur.availableCategories }
+            val nextSelected = if (cur.selectedCategory in nextCats) cur.selectedCategory else nextCats.first()
             cur.copy(
                 balances = parsed.balances,
+                availableCategories = nextCats,
+                selectedCategory = nextSelected,
                 browseCache = cur.browseCache + (filterCode to parsed.items),
                 statusMessage = parsed.statusMessage?.let { MarketStatusMessage.Plain(it) } ?: cur.statusMessage,
             )
@@ -254,8 +261,12 @@ class BazaarMarketViewModel @Inject constructor(
             return
         }
         internalState.update { cur ->
+            val nextCats = parsed.availableCategories.ifEmpty { cur.availableCategories }
+            val nextSelected = if (cur.selectedCategory in nextCats) cur.selectedCategory else nextCats.first()
             cur.copy(
                 balances = parsed.balances,
+                availableCategories = nextCats,
+                selectedCategory = nextSelected,
                 buyOrdersCache = if (isBuyOrders) cur.buyOrdersCache + (filterCode to parsed) else cur.buyOrdersCache,
                 sellOrdersCache = if (!isBuyOrders) cur.sellOrdersCache + (filterCode to parsed) else cur.sellOrdersCache,
                 statusMessage = parsed.statusMessage?.let { MarketStatusMessage.Plain(it) } ?: cur.statusMessage,
@@ -306,7 +317,7 @@ class BazaarMarketViewModel @Inject constructor(
     fun fetchAllCategoriesAndUpdateRefPrices(source: PriceSource) {
         if (internalState.value.isFetchingAllCategories) return
         viewModelScope.launch {
-            val categories = MarketCategory.entries
+            val categories = internalState.value.availableCategories.ifEmpty { MarketCategory.entries }
             internalState.update {
                 it.copy(
                     isFetchingAllCategories = true,

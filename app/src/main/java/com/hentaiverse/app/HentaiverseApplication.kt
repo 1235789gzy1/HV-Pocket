@@ -1,11 +1,18 @@
 ﻿package com.hentaiverse.app
 
 import android.app.Application
+import android.content.Intent
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.drawable.Icon
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
 import com.hentaiverse.app.core.notification.HvNotificationManager
 import com.hentaiverse.app.core.service.KeepAliveController
+import com.hentaiverse.app.core.ui.localizedContext
+import com.hentaiverse.app.feature.bazaar.domain.MailMonitorManager
+import com.hentaiverse.app.feature.bazaar.domain.PendingMailQueueManager
 import com.hentaiverse.app.feature.news.domain.NewsMonitorManager
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -35,6 +42,12 @@ class HentaiverseApplication : Application(), Configuration.Provider {
     lateinit var newsMonitorManager: NewsMonitorManager
 
     @Inject
+    lateinit var mailMonitorManager: MailMonitorManager
+
+    @Inject
+    lateinit var pendingMailQueueManager: PendingMailQueueManager
+
+    @Inject
     lateinit var imageLoader: ImageLoader
 
     override val workManagerConfiguration: Configuration
@@ -48,8 +61,9 @@ class HentaiverseApplication : Application(), Configuration.Provider {
             Timber.plant(Timber.DebugTree())
         }
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            preferencesRepository.prefs.map { it.language }.distinctUntilChanged().collect {
-                notificationManager.createChannels(it)
+            preferencesRepository.prefs.map { it.language }.distinctUntilChanged().collect { lang ->
+                notificationManager.createChannels(lang)
+                updateDynamicShortcuts(lang)
             }
         }
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
@@ -62,6 +76,56 @@ class HentaiverseApplication : Application(), Configuration.Provider {
             }
         }
         newsMonitorManager.startMonitoring()
+        mailMonitorManager.startMonitoring()
         SingletonImageLoader.setSafe { imageLoader }
+    }
+
+    /**
+     * 使用动态快捷方式注册桌面长按入口（莫古力邮局 / 主世界 / 异世界），使快捷方式名称实时跟随 APP 内语言设置切换。
+     */
+    private fun updateDynamicShortcuts(language: String) {
+        runCatching {
+            val sm = getSystemService(ShortcutManager::class.java) ?: return
+            val localized = localizedContext(language)
+            val mailIntent = Intent(this, MainActivity::class.java).apply {
+                action = HvNotificationManager.ACTION_OPEN_MAIL
+                putExtra(HvNotificationManager.EXTRA_OPEN_MAIL, true)
+            }
+            val mailShortcut = ShortcutInfo.Builder(this, "open_moogle_mail")
+                .setShortLabel(localized.getString(R.string.shortcut_mail_short))
+                .setLongLabel(localized.getString(R.string.shortcut_mail_long))
+                .setIcon(Icon.createWithResource(this, R.drawable.ic_hv_favicon))
+                .setIntent(mailIntent)
+                .build()
+
+            val persistentIntent = Intent(this, MainActivity::class.java).apply {
+                action = ACTION_SWITCH_WORLD
+                putExtra(EXTRA_TARGET_ISEKAI, false)
+            }
+            val persistentShortcut = ShortcutInfo.Builder(this, "switch_world_persistent")
+                .setShortLabel(localized.getString(R.string.shortcut_persistent_short))
+                .setLongLabel(localized.getString(R.string.shortcut_persistent_long))
+                .setIcon(Icon.createWithResource(this, R.drawable.ic_hv_favicon))
+                .setIntent(persistentIntent)
+                .build()
+
+            val isekaiIntent = Intent(this, MainActivity::class.java).apply {
+                action = ACTION_SWITCH_WORLD
+                putExtra(EXTRA_TARGET_ISEKAI, true)
+            }
+            val isekaiShortcut = ShortcutInfo.Builder(this, "switch_world_isekai")
+                .setShortLabel(localized.getString(R.string.shortcut_isekai_short))
+                .setLongLabel(localized.getString(R.string.shortcut_isekai_long))
+                .setIcon(Icon.createWithResource(this, R.drawable.ic_hv_favicon))
+                .setIntent(isekaiIntent)
+                .build()
+
+            sm.dynamicShortcuts = listOf(mailShortcut, persistentShortcut, isekaiShortcut)
+        }.onFailure { Timber.w(it, "Failed to update dynamic shortcuts") }
+    }
+
+    companion object {
+        const val ACTION_SWITCH_WORLD = "com.hentaiverse.app.action.SWITCH_WORLD"
+        const val EXTRA_TARGET_ISEKAI = "extra_target_isekai"
     }
 }

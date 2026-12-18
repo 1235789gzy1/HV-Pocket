@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -101,6 +102,11 @@ fun BattleArenaScreen(
                 expandedHeight = 44.dp,
                 title = { Text(stringResource(R.string.nav_battle)) },
                 actions = {
+                    IconButton(
+                        onClick = { navController.navigate(Screen.BattleHistory.route) },
+                    ) {
+                        Icon(Icons.Default.History, contentDescription = stringResource(R.string.battle_history_title))
+                    }
                     IconButton(
                         onClick = { viewModel.fetchArena() },
                         enabled = !uiState.isLoading && !uiState.isEntering,

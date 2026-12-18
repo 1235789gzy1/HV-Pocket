@@ -18,14 +18,16 @@
     <section class="section wrap">
       <div class="wiki-callout">
         <div class="wiki-callout-text">
-          <h3 data-zh="📚 官方中文 Wiki（查机制、公式与词缀首选）" data-en="📚 Official Chinese Wiki (Mechanics, Formulas &amp; Affixes)">📚 官方中文 Wiki（查机制、公式与词缀首选）</h3>
+          <h3 data-zh="📚 官方中文 Wiki（查机制、公式与词缀首选）" data-en="📚 Official EHWiki (Mechanics, Formulas &amp; Affixes)">📚 官方中文 Wiki（查机制、公式与词缀首选）</h3>
           <p data-zh="本页只提炼新手最核心的避坑要点；完整技能树、装备词缀表、伤害公式和流派配装，强烈建议配合中文 Wiki 一起看。"
-             data-en="This page covers the core beginner essentials. For full formulas, affixes, skill trees, and builds, check the Chinese Wiki.">
+             data-en="This page covers the core beginner essentials. For full formulas, affixes, skill trees, and builds, check the official EHWiki.">
             本页只提炼新手最核心的避坑要点；完整技能树、装备词缀表、伤害公式和流派配装，强烈建议配合中文 Wiki 一起看。
           </p>
         </div>
         <a class="btn primary" href="https://ehwiki.org/wiki/HentaiVerse/Chinese"
-           data-zh="前往 HV 中文 Wiki ↗" data-en="Open HV Chinese Wiki ↗">
+           data-href-zh="https://ehwiki.org/wiki/HentaiVerse/Chinese"
+           data-href-en="https://ehwiki.org/wiki/HentaiVerse"
+           data-zh="前往 HV 中文 Wiki ↗" data-en="Open HV Wiki ↗">
           前往 HV 中文 Wiki ↗
         </a>
       </div>
@@ -158,7 +160,7 @@
           </article>
 
           <article class="guide-block" id="modes">
-            <h2 data-zh="6. 日常玩法速览与中文 Wiki" data-en="6. Daily Modes &amp; Chinese Wiki">6. 日常玩法速览与中文 Wiki</h2>
+            <h2 data-zh="6. 日常玩法速览与中文 Wiki" data-en="6. Daily Modes &amp; EHWiki">6. 日常玩法速览与中文 Wiki</h2>
             <ul>
               <li data-zh="竞技场（Arena）：固定波次，最稳定的经验与 C 币来源，每天随 UTC 0 点刷新。"
                   data-en="Arena: fixed-wave challenges and the most consistent source of EXP and Credits.">
@@ -180,7 +182,9 @@
 
             <div class="actions" style="margin-top:18px">
               <a class="btn primary" href="https://ehwiki.org/wiki/HentaiVerse/Chinese"
-                 data-zh="📖 打开 HentaiVerse 中文 Wiki" data-en="📖 Open HentaiVerse Chinese Wiki">
+                 data-href-zh="https://ehwiki.org/wiki/HentaiVerse/Chinese"
+                 data-href-en="https://ehwiki.org/wiki/HentaiVerse"
+                 data-zh="📖 打开 HentaiVerse 中文 Wiki" data-en="📖 Open HentaiVerse Wiki">
                 📖 打开 HentaiVerse 中文 Wiki
               </a>
               <a class="btn" href="https://tieba.baidu.com/f?kw=hv%E7%BD%91%E9%A1%B5%E6%B8%B8%E6%88%8F"
@@ -209,6 +213,9 @@
       document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
       document.querySelectorAll('[data-zh][data-en]').forEach((el) => {
         el.textContent = el.getAttribute(lang === 'en' ? 'data-en' : 'data-zh');
+      });
+      document.querySelectorAll('[data-href-zh][data-href-en]').forEach((el) => {
+        el.setAttribute('href', el.getAttribute(lang === 'en' ? 'data-href-en' : 'data-href-zh'));
       });
     })();
   </script>

@@ -41,6 +41,10 @@ class AppUpdateCheckerTest {
                   {
                     "name": "app-debug.apk",
                     "browser_download_url": "https://example.com/app-debug.apk"
+                  },
+                  {
+                    "name": "app-release.apk",
+                    "browser_download_url": "https://example.com/app-release.apk"
                   }
                 ]
               }
@@ -51,6 +55,6 @@ class AppUpdateCheckerTest {
         assertNotNull(release)
         assertEquals("v0.3.0-beta1", release!!.tagName)
         assertTrue(release.isPrerelease)
-        assertEquals("https://example.com/app-debug.apk", release.apkDownloadUrl)
+        assertEquals("https://example.com/app-release.apk", release.apkDownloadUrl)
     }
 }

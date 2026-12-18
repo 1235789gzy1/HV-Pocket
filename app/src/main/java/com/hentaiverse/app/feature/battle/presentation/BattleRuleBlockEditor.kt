@@ -87,6 +87,7 @@ import com.hentaiverse.app.feature.battle.data.RuleSkillCatalogEntry
 import com.hentaiverse.app.feature.battle.domain.BattleMacroEngine
 import com.hentaiverse.app.feature.battle.domain.BattleRule
 import com.hentaiverse.app.feature.battle.domain.CompareOp
+import com.hentaiverse.app.feature.battle.domain.BattleType
 import com.hentaiverse.app.feature.battle.domain.ConditionLogic
 import com.hentaiverse.app.feature.battle.domain.GuiAlertSeverity
 import com.hentaiverse.app.feature.battle.domain.RuleAction
@@ -1341,7 +1342,8 @@ private fun ConditionReporterBlock(
         is RuleCondition.PlayerSpiritActive -> CondPlayerColor
         is RuleCondition.EnemyCountCompare,
         is RuleCondition.SkillReady,
-        is RuleCondition.RoundCompare -> CondFieldColor
+        is RuleCondition.RoundCompare,
+        is RuleCondition.BattleTypeIs -> CondFieldColor
     }
     val iconUrl = when (condition) {
         is RuleCondition.TargetHasEffect -> resolveEffectIconUrl(condition.effectName)
@@ -1376,6 +1378,10 @@ private fun ConditionReporterBlock(
         is RuleCondition.PlayerSpiritActive -> "灵动架势" to "已开启"
         is RuleCondition.RoundCompare -> "当前轮次 ${condition.op.symbol}" to "第${condition.round}轮"
         is RuleCondition.TargetNameMatches -> "怪物名称" to condition.nameQuery
+        is RuleCondition.BattleTypeIs -> {
+            val label = BattleType.fromQuery(condition.battleType)?.zhLabel ?: condition.battleType
+            "战局类型" to label
+        }
     }
 
     Surface(
@@ -1787,10 +1793,10 @@ private fun ConditionToolboxSheet(
     onAddCondition: (RuleCondition) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    // 合并后的八大条件分类（底层仍产出完全兼容的 RuleCondition 序列化对象）：
+    // 合并后的九大条件分类（底层仍产出完全兼容的 RuleCondition 序列化对象）：
     // 0=装备条件(主/副手 × 种类/前缀/后缀), 1=状态效果(怪物/自身/所有怪 × 拥有/剩余回合),
-    // 2=自身资源, 3=怪物血量, 4=存活怪数, 5=灵动架势, 6=当前轮次, 7=怪物名称
-    val condCategories = listOf("装备条件", "状态效果", "自身资源", "怪物血量", "存活怪数", "灵动架势", "当前轮次", "怪物名称")
+    // 2=自身资源, 3=怪物血量, 4=存活怪数, 5=灵动架势, 6=当前轮次, 7=怪物名称, 8=战局类型
+    val condCategories = listOf("装备条件", "状态效果", "自身资源", "怪物血量", "存活怪数", "灵动架势", "当前轮次", "怪物名称", "战局类型")
     var categoryIdx by remember { mutableIntStateOf(0) }
     var equipHand by remember { mutableIntStateOf(0) } // 0=主手, 1=副手
     var equipAttr by remember { mutableIntStateOf(0) } // 0=种类, 1=前缀, 2=后缀
@@ -1825,7 +1831,8 @@ private fun ConditionToolboxSheet(
         4 -> "2"
         5 -> ""
         6 -> "10"
-        else -> "Yggdrasil"
+        7 -> "Yggdrasil"
+        else -> "遭遇战"
     }
 
     val prefixPresets = remember {
@@ -1965,7 +1972,8 @@ private fun ConditionToolboxSheet(
                         4 -> listOf("1", "2", "3", "4", "5")
                         5 -> emptyList()
                         6 -> listOf("1", "5", "10", "15", "20")
-                        else -> listOf("Yggdrasil", "Konata", "Ryouko")
+                        7 -> listOf("Yggdrasil", "Konata", "Ryouko")
+                        else -> BattleType.SELECTABLE.map { it.zhLabel }
                     }
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
@@ -2111,7 +2119,8 @@ private fun ConditionToolboxSheet(
                         4 -> RuleCondition.EnemyCountCompare(enemyCountOp, v.toIntOrNull() ?: 2, condNegated)
                         5 -> RuleCondition.PlayerSpiritActive(condNegated)
                         6 -> RuleCondition.RoundCompare(roundOp, v.toIntOrNull() ?: 10, condNegated)
-                        else -> RuleCondition.TargetNameMatches(v, condNegated)
+                        7 -> RuleCondition.TargetNameMatches(v, condNegated)
+                        else -> RuleCondition.BattleTypeIs(v, condNegated)
                     }
                     onAddCondition(cond)
                 },
@@ -2643,4 +2652,5 @@ private fun negateCondition(c: RuleCondition): RuleCondition = when (c) {
     is RuleCondition.PlayerSpiritActive -> c.copy(negated = !c.negated)
     is RuleCondition.RoundCompare -> c.copy(negated = !c.negated)
     is RuleCondition.TargetNameMatches -> c.copy(negated = !c.negated)
+    is RuleCondition.BattleTypeIs -> c.copy(negated = !c.negated)
 }

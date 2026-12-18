@@ -208,7 +208,7 @@ fun ProxySettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Icon(Icons.Outlined.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                            Text("高级设置", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Text(stringResource(R.string.proxy_advanced_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         }
                         Icon(
                             imageVector = if (advancedExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -226,13 +226,15 @@ fun ProxySettingsScreen(
 
                             // 代理范围选择（HV / EH / 两者）
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("代理生效范围", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                Text(stringResource(R.string.proxy_scope_title), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                                 Text(
-                                    text = when (scope) {
-                                        "hv" -> "仅代理 HV 游戏请求（战斗/市场/角色），E-Hentai 新闻/Hath/货币交易直连"
-                                        "eh" -> "仅代理 E-Hentai 请求（新闻/遭遇战/Hath/货币交易），HV 游戏直连（适合 alt 直连加速）"
-                                        else -> "HV 游戏与 E-Hentai 全部流量均走代理"
-                                    },
+                                    text = stringResource(
+                                        when (scope) {
+                                            "hv" -> R.string.proxy_scope_hv_desc
+                                            "eh" -> R.string.proxy_scope_eh_desc
+                                            else -> R.string.proxy_scope_both_desc
+                                        },
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -241,9 +243,9 @@ fun ProxySettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     listOf(
-                                        "both" to "两者 (HV+EH)",
-                                        "hv" to "仅 HV",
-                                        "eh" to "仅 EH",
+                                        "both" to stringResource(R.string.proxy_scope_opt_both),
+                                        "hv" to stringResource(R.string.proxy_scope_opt_hv),
+                                        "eh" to stringResource(R.string.proxy_scope_opt_eh),
                                     ).forEach { (code, label) ->
                                         FilterChip(
                                             selected = scope == code,
@@ -264,19 +266,19 @@ fun ProxySettingsScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text("EH 通讯地址", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                    Text(stringResource(R.string.proxy_eh_endpoint_title), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                                     if (!normalizedEh.equals(AppPreferences.DEFAULT_EH_BASE_URL, ignoreCase = true)) {
                                         TextButton(
                                             onClick = { ehBaseUrl = AppPreferences.DEFAULT_EH_BASE_URL; saved = false },
                                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                                             modifier = Modifier.height(26.dp),
                                         ) {
-                                            Text("恢复默认", style = MaterialTheme.typography.labelSmall)
+                                            Text(stringResource(R.string.proxy_restore_default), style = MaterialTheme.typography.labelSmall)
                                         }
                                     }
                                 }
                                 Text(
-                                    text = "用于遭遇战/每日新闻、Hath 能力与货币交易请求，支持填写自定义反代地址。",
+                                    text = stringResource(R.string.proxy_eh_endpoint_subtitle),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -305,16 +307,25 @@ fun ProxySettingsScreen(
                                         } else {
                                             Icon(Icons.Outlined.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
-                                            Text("测速", style = MaterialTheme.typography.labelMedium)
+                                            Text(stringResource(R.string.settings_ping_btn), style = MaterialTheme.typography.labelMedium)
                                         }
                                     }
                                 }
                                 pingState.lastResult?.takeIf { it.url.equals(normalizedEh, ignoreCase = true) }?.let { res ->
                                     Text(
                                         text = if (res.success) {
-                                            "EH 测速 #${pingState.testCount}：${res.latencyMs} ms · HTTP ${res.statusCode}"
+                                            stringResource(
+                                                R.string.proxy_eh_ping_ok,
+                                                pingState.testCount,
+                                                res.latencyMs ?: 0L,
+                                                res.statusCode ?: 0,
+                                            )
                                         } else {
-                                            "EH 测速 #${pingState.testCount} 失败：${res.error ?: "HTTP ${res.statusCode}"}"
+                                            stringResource(
+                                                R.string.proxy_eh_ping_fail,
+                                                pingState.testCount,
+                                                res.error ?: "HTTP ${res.statusCode}",
+                                            )
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (res.success) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,

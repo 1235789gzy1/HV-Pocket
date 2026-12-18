@@ -367,11 +367,13 @@ class BazaarSubPagesParser @Inject constructor() {
                 ?: tds.firstNotNullOfOrNull { td -> locationHrefRegex.find(td.attr("onclick"))?.groupValues?.getOrNull(1) }
                 ?: ""
             val mailId = midRegex.find(linkHref)?.groupValues?.getOrNull(1) ?: ""
-            val sender = tds[0].text().trim()
-            val subject = tds[1].text().trim()
+            // HV 服务端在邮件列表会按字节截断非 ASCII 用户名，产生末尾 UTF-8 替换字符 '\uFFFD'（），统一替换为省略号
+            val sender = tds[0].text().trim().replace(Regex("""\uFFFD+$"""), "…")
+            val subject = tds[1].text().trim().replace(Regex("""\uFFFD+$"""), "…")
             val sent = tds[2].text().trim()
             val read = tds.getOrNull(3)?.text()?.trim().orEmpty()
-            val isUnread = read.equals("No", ignoreCase = true) ||
+            val isUnread = read.equals("Never", ignoreCase = true) ||
+                read.equals("No", ignoreCase = true) ||
                 read.equals("Unread", ignoreCase = true) ||
                 tr.hasClass("unread")
             messages += MoogleMailSummary(

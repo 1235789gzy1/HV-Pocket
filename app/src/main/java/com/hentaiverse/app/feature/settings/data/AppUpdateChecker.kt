@@ -80,7 +80,18 @@ class AppUpdateChecker @Inject constructor(
                 val url = a["browser_download_url"]?.jsonPrimitive?.contentOrNull
                 if (name.endsWith(".apk", ignoreCase = true) && !url.isNullOrBlank()) name to url else null
             }
-            val preferredApk = apkUrls.firstOrNull { !it.first.contains("unsigned", ignoreCase = true) }?.second
+            val preferredApk = apkUrls.firstOrNull { (name, _) ->
+                name.contains("release", ignoreCase = true) &&
+                    !name.contains("unsigned", ignoreCase = true) &&
+                    !name.contains("debug", ignoreCase = true)
+            }?.second
+                ?: apkUrls.firstOrNull { (name, _) ->
+                    !name.contains("debug", ignoreCase = true) &&
+                        !name.contains("unsigned", ignoreCase = true)
+                }?.second
+                ?: apkUrls.firstOrNull { (name, _) ->
+                    name.contains("release", ignoreCase = true)
+                }?.second
                 ?: apkUrls.firstOrNull()?.second
 
             return AppReleaseInfo(

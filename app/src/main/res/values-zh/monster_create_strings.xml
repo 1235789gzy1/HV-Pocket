@@ -27,6 +27,7 @@
     <string name="mlc_quick_pl25_btn">一键计划 PL 25</string>
     <string name="mlc_rename_section">重命名怪物</string>
     <string name="mlc_rename_btn">确认改名</string>
+    <string name="mlc_tab_overview_gifts">概览与礼物</string>
     <string name="mlc_tab_crystal">水晶加点</string>
     <string name="mlc_tab_chaos">混沌令牌加点</string>
     <string name="mlc_primary_attrs_title">主属性强化（上限 25）</string>

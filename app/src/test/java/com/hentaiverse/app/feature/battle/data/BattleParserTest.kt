@@ -57,9 +57,8 @@ class BattleParserTest {
 
         val page = parser.parse(html)
         assertTrue(page.isInBattle)
-        // spirit_a 图标只代表「斗气已够、可以开启」，并不代表已经进入灵动架势：
-        // 这正是「OC 快满时按钮亮起但其实没开」的误判来源，激活状态改由效果/日志判断。
-        assertFalse(page.vitals.spiritStanceActive)
+        // HV 官方图标：spirit_a.png = 灵动架势已开启（Active），spirit_s.png / spirit_n.png = 未开启
+        assertTrue(page.vitals.spiritStanceActive)
         assertEquals(4.5f, page.vitals.overchargeOrbs, 0.01f)
         assertEquals(112, page.vitals.overchargePercent)
 

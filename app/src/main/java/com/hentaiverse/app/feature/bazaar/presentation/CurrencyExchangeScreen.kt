@@ -291,7 +291,7 @@ fun CurrencyExchangeScreen(
                                     modifier = Modifier.padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Text("最近成交", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.exchange_recent_trades), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                     page.recentTrades.take(15).forEach { row ->
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -365,7 +365,7 @@ fun CurrencyExchangeScreen(
                                     modifier = Modifier.padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Text("最近成交", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.exchange_recent_trades), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                     page.recentTrades.take(15).forEach { row ->
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -404,11 +404,11 @@ private fun ExchangeBalanceCard(page: CurrencyExchangePage) {
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column {
-                    Text("可用 Credits", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.exchange_avail_credits), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("${page.availableCredits} C", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("可用 ${page.marketType.assetUnit}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.exchange_avail_asset, page.marketType.assetUnit), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(page.availableAsset, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
             }
@@ -465,13 +465,13 @@ private fun ExchangePlaceOrderCard(
                 FilterChip(
                     selected = isBuy,
                     onClick = { onSideChange(true) },
-                    label = { Text("挂买单（买入 ${market.assetUnit}）", fontWeight = FontWeight.SemiBold) },
+                    label = { Text(stringResource(R.string.exchange_side_buy, market.assetUnit), fontWeight = FontWeight.SemiBold) },
                     modifier = Modifier.weight(1f),
                 )
                 FilterChip(
                     selected = !isBuy,
                     onClick = { onSideChange(false) },
-                    label = { Text("挂卖单（卖出 ${market.assetUnit}）", fontWeight = FontWeight.SemiBold) },
+                    label = { Text(stringResource(R.string.exchange_side_sell, market.assetUnit), fontWeight = FontWeight.SemiBold) },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -480,7 +480,7 @@ private fun ExchangePlaceOrderCard(
                 OutlinedTextField(
                     value = countInput,
                     onValueChange = { onCountChange(it.filter { ch -> ch.isDigit() }) },
-                    label = { Text("数量 (${market.assetUnit})") },
+                    label = { Text(stringResource(R.string.exchange_field_count, market.assetUnit)) },
                     isError = isInsufficientFunds,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -489,7 +489,7 @@ private fun ExchangePlaceOrderCard(
                 OutlinedTextField(
                     value = priceInput,
                     onValueChange = { onPriceChange(it.filter { ch -> ch.isDigit() }) },
-                    label = { Text("单价 (Credits)") },
+                    label = { Text(stringResource(R.string.exchange_field_price)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f),
@@ -504,7 +504,7 @@ private fun ExchangePlaceOrderCard(
             ) {
                 if (totalCredits > 0L) {
                     Text(
-                        text = "预计总额：${formatter.format(totalCredits)} C",
+                        text = stringResource(R.string.exchange_est_total, formatter.format(totalCredits)),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                         color = if (isInsufficientFunds) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
@@ -519,7 +519,7 @@ private fun ExchangePlaceOrderCard(
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     ) {
                         Text(
-                            text = "最大可买：${formatter.format(maxBuyCount)} ${market.assetUnit}",
+                            text = stringResource(R.string.exchange_max_buy, formatter.format(maxBuyCount), market.assetUnit),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -531,7 +531,7 @@ private fun ExchangePlaceOrderCard(
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     ) {
                         Text(
-                            text = "最大可卖：${formatter.format(availableAsset)} ${market.assetUnit}",
+                            text = stringResource(R.string.exchange_max_sell, formatter.format(availableAsset), market.assetUnit),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -542,9 +542,9 @@ private fun ExchangePlaceOrderCard(
             if (isInsufficientFunds) {
                 Text(
                     text = if (isBuy) {
-                        "Credits 余额不足，当前单价下最多可买入 ${formatter.format(maxBuyCount ?: 0L)} ${market.assetUnit}"
+                        stringResource(R.string.exchange_err_insufficient_credits, formatter.format(maxBuyCount ?: 0L), market.assetUnit)
                     } else {
-                        "${market.assetUnit} 余额不足，当前最多可卖出 ${formatter.format(availableAsset ?: 0L)} ${market.assetUnit}"
+                        stringResource(R.string.exchange_err_insufficient_asset, market.assetUnit, formatter.format(availableAsset ?: 0L))
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error,
@@ -560,7 +560,7 @@ private fun ExchangePlaceOrderCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = if (isBuy) "提交买单（买入 ${market.assetUnit}）" else "提交卖单（卖出 ${market.assetUnit}）",
+                    text = stringResource(if (isBuy) R.string.exchange_submit_buy else R.string.exchange_submit_sell, market.assetUnit),
                     fontWeight = FontWeight.Bold,
                 )
             }
@@ -580,8 +580,9 @@ private fun MyExchangeOrdersCard(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("我的活跃挂单 (${orders.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.exchange_my_orders, orders.size), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             orders.forEach { order ->
+                val sideLabel = stringResource(if (order.isBuy) R.string.exchange_order_buy else R.string.exchange_order_sell)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -589,13 +590,13 @@ private fun MyExchangeOrdersCard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${if (order.isBuy) "买单" else "卖单"} · ${order.count} $unitLabel @ ${order.price} C",
+                            text = "$sideLabel · ${order.count} $unitLabel @ ${order.price} C",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = if (order.isBuy) BID_COLOR else ASK_COLOR,
                         )
                         if (order.total.isNotBlank()) {
-                            Text("总额：${order.total}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.exchange_order_total, order.total), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     OutlinedButton(
@@ -603,7 +604,7 @@ private fun MyExchangeOrdersCard(
                         enabled = !isSubmitting,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                     ) {
-                        Text("撤单", style = MaterialTheme.typography.labelSmall)
+                        Text(stringResource(R.string.exchange_order_cancel), style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -623,16 +624,16 @@ private fun ExchangeOrderBookCard(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("买卖盘口（点按任意档位自动填入单价与可成交数量）", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.exchange_order_book_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 // 卖单簿（Ask）
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("卖单 (Ask)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = ASK_COLOR)
+                    Text(stringResource(R.string.exchange_ask_header), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = ASK_COLOR)
                     if (sellBook.isEmpty()) {
-                        Text("暂无卖单", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.exchange_ask_empty), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         sellBook.take(12).forEach { row ->
                             Row(
@@ -653,9 +654,9 @@ private fun ExchangeOrderBookCard(
 
                 // 买单簿（Bid）
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("买单 (Bid)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = BID_COLOR)
+                    Text(stringResource(R.string.exchange_bid_header), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = BID_COLOR)
                     if (buyBook.isEmpty()) {
-                        Text("暂无买单", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.exchange_bid_empty), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         buyBook.take(12).forEach { row ->
                             Row(

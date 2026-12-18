@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -60,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.hentaiverse.app.R
 import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -99,12 +101,17 @@ fun BackupSettingsScreen(
         runCatching {
             context.contentResolver.openOutputStream(uri)?.use { out ->
                 out.write(json.toByteArray(Charsets.UTF_8))
-            } ?: error("无法打开输出文件")
+            } ?: error(context.getString(R.string.backup_err_open_out))
         }.onSuccess {
             val kb = json.toByteArray(Charsets.UTF_8).size / 1024.0
-            viewModel.notifyLocalBackupMessage("已导出本地备份 (${String.format(Locale.US, "%.1f", kb)} KB)")
+            viewModel.notifyLocalBackupMessage(
+                context.getString(R.string.backup_exported_ok, String.format(Locale.US, "%.1f", kb)),
+            )
         }.onFailure { e ->
-            viewModel.notifyLocalBackupMessage("导出失败：${e.localizedMessage ?: e.javaClass.simpleName}", isError = true)
+            viewModel.notifyLocalBackupMessage(
+                context.getString(R.string.backup_export_failed, e.localizedMessage ?: e.javaClass.simpleName),
+                isError = true,
+            )
         }
     }
 
@@ -115,11 +122,14 @@ fun BackupSettingsScreen(
         runCatching {
             context.contentResolver.openInputStream(uri)?.use { input ->
                 input.bufferedReader(Charsets.UTF_8).readText()
-            } ?: error("无法读取备份文件")
+            } ?: error(context.getString(R.string.backup_err_read_file))
         }.onSuccess { raw ->
             viewModel.importBackupJson(raw)
         }.onFailure { e ->
-            viewModel.notifyLocalBackupMessage("读取失败：${e.localizedMessage ?: e.javaClass.simpleName}", isError = true)
+            viewModel.notifyLocalBackupMessage(
+                context.getString(R.string.backup_read_failed, e.localizedMessage ?: e.javaClass.simpleName),
+                isError = true,
+            )
         }
     }
 
@@ -137,16 +147,16 @@ fun BackupSettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(Icons.Outlined.Save, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Text("本地文件备份 (JSON)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.backup_local_card_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 }
                 Text(
-                    text = "包含全部外观与网络设置、自定义布局、战斗规则与快捷宏、莫古力邮件存档、怪物实验室送礼记录与预设、祭坛献祭历史（数据头附带当前账号 UID，不含登录密码哈希）。",
+                    text = stringResource(R.string.backup_local_card_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (!currentUid.isNullOrBlank()) {
                     Text(
-                        text = "当前登录账号标识：UID $currentUid",
+                        text = stringResource(R.string.backup_current_uid, currentUid),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
@@ -165,7 +175,10 @@ fun BackupSettingsScreen(
                                     val uidPart = currentUid?.let { "-uid$it" }.orEmpty()
                                     createDocLauncher.launch("HentaiverseAPP$uidPart-backup-$stamp.json")
                                 }.onFailure { e ->
-                                    viewModel.notifyLocalBackupMessage("生成备份失败：${e.localizedMessage}", isError = true)
+                                    viewModel.notifyLocalBackupMessage(
+                                        context.getString(R.string.backup_generate_failed, e.localizedMessage ?: ""),
+                                        isError = true,
+                                    )
                                 }
                             }
                         },
@@ -174,7 +187,7 @@ fun BackupSettingsScreen(
                     ) {
                         Icon(Icons.Outlined.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("导出备份")
+                        Text(stringResource(R.string.backup_export_btn))
                     }
                     OutlinedButton(
                         onClick = {
@@ -185,7 +198,7 @@ fun BackupSettingsScreen(
                     ) {
                         Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("导入恢复")
+                        Text(stringResource(R.string.backup_import_btn))
                     }
                 }
             }
@@ -209,10 +222,10 @@ fun BackupSettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(Icons.Outlined.CloudSync, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Text("WebDAV 云端同步", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.backup_webdav_card_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 }
                 Text(
-                    text = "支持坚果云、Alist、Nextcloud、群晖等标准 WebDAV 目录地址，一键上传或拉取恢复全量配置。",
+                    text = stringResource(R.string.backup_webdav_card_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -220,7 +233,7 @@ fun BackupSettingsScreen(
                 OutlinedTextField(
                     value = webdavUrl,
                     onValueChange = { webdavUrl = it },
-                    label = { Text("WebDAV 目录地址") },
+                    label = { Text(stringResource(R.string.backup_webdav_url_label)) },
                     placeholder = { Text("https://dav.jianguoyun.com/dav/HentaiverseAPP") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -233,14 +246,14 @@ fun BackupSettingsScreen(
                     OutlinedTextField(
                         value = webdavUser,
                         onValueChange = { webdavUser = it },
-                        label = { Text("用户名") },
+                        label = { Text(stringResource(R.string.backup_webdav_user_label)) },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
                     OutlinedTextField(
                         value = webdavFileName,
                         onValueChange = { webdavFileName = it },
-                        label = { Text("备份文件名") },
+                        label = { Text(stringResource(R.string.backup_webdav_filename_label)) },
                         placeholder = { Text("hentaiverse_backup.json") },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
@@ -249,12 +262,12 @@ fun BackupSettingsScreen(
                 OutlinedTextField(
                     value = webdavPass,
                     onValueChange = { webdavPass = it },
-                    label = { Text("密码 / 应用专用密码") },
+                    label = { Text(stringResource(R.string.backup_webdav_pass_label)) },
                     singleLine = true,
                     visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
                         TextButton(onClick = { showPass = !showPass }) {
-                            Text(if (showPass) "隐藏" else "显示")
+                            Text(stringResource(if (showPass) R.string.backup_pass_hide else R.string.backup_pass_show))
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -269,7 +282,7 @@ fun BackupSettingsScreen(
                         enabled = !backupState.isBusy && urlValid,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("保存配置")
+                        Text(stringResource(R.string.backup_save_config_btn))
                     }
                     FilledTonalButton(
                         onClick = { viewModel.testWebDav(webdavUrl, webdavUser, webdavPass, webdavFileName) },
@@ -278,7 +291,7 @@ fun BackupSettingsScreen(
                     ) {
                         Icon(Icons.Outlined.Link, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("测试连接")
+                        Text(stringResource(R.string.backup_test_conn_btn))
                     }
                 }
 
@@ -293,7 +306,7 @@ fun BackupSettingsScreen(
                     ) {
                         Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("上传到云端")
+                        Text(stringResource(R.string.backup_upload_btn))
                     }
                     OutlinedButton(
                         onClick = { viewModel.downloadFromWebDav(webdavUrl, webdavUser, webdavPass, webdavFileName) },
@@ -302,7 +315,7 @@ fun BackupSettingsScreen(
                     ) {
                         Icon(Icons.Outlined.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("从云端恢复")
+                        Text(stringResource(R.string.backup_download_btn))
                     }
                 }
             }
@@ -313,7 +326,7 @@ fun BackupSettingsScreen(
         topBar = {
             TopAppBar(
                 expandedHeight = 44.dp,
-                title = { Text("数据备份与 WebDAV 同步") },
+                title = { Text(stringResource(R.string.backup_screen_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
@@ -351,7 +364,7 @@ fun BackupSettingsScreen(
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(onClick = { viewModel.clearBackupMessage() }) {
-                            Text("关闭")
+                            Text(stringResource(R.string.backup_close_btn))
                         }
                     }
                 }
@@ -402,21 +415,25 @@ fun BackupSettingsScreen(
     backupState.pendingMismatch?.let { mismatch ->
         AlertDialog(
             onDismissRequest = { viewModel.dismissUidMismatch() },
-            title = { Text("账号 UID 不一致") },
+            title = { Text(stringResource(R.string.backup_uid_mismatch_title)) },
             text = {
                 Text(
-                    "该备份文件归属账号为 UID ${mismatch.backupMemberId}，而当前登录账号为 UID ${mismatch.currentMemberId}。\n\n继续导入将覆盖当前账号的设置、莫古力邮件、怪物实验室与献祭历史，是否确认继续？",
+                    stringResource(
+                        R.string.backup_uid_mismatch_body,
+                        mismatch.backupMemberId,
+                        mismatch.currentMemberId,
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
             confirmButton = {
                 Button(onClick = { viewModel.confirmUidMismatchImport() }) {
-                    Text("确认覆盖导入")
+                    Text(stringResource(R.string.backup_uid_mismatch_confirm))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { viewModel.dismissUidMismatch() }) {
-                    Text("取消")
+                    Text(stringResource(R.string.common_cancel))
                 }
             },
         )

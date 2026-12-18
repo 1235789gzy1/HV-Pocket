@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
@@ -113,7 +114,12 @@ internal fun OfficialBattleLobbyButton(battlefield: Battlefield) {
 
 @Composable
 private fun LobbyErrorBanner(errorMessage: String?, fallbackMessage: BattleMessage?) {
-    val text = errorMessage ?: fallbackMessage?.localizedText() ?: return
+    val raw = errorMessage ?: fallbackMessage?.localizedText() ?: return
+    val text = if (raw.contains("no challenges available at your level", ignoreCase = true)) {
+        stringResource(R.string.battle_rob_no_challenges_at_level)
+    } else {
+        raw
+    }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
         Text(
             text = text,
@@ -175,6 +181,9 @@ fun BattleRingOfBloodScreen(
                 expandedHeight = 44.dp,
                 title = { Text(stringResource(R.string.nav_battle)) },
                 actions = {
+                    IconButton(onClick = { navController.navigate(Screen.BattleHistory.route) }) {
+                        Icon(Icons.Default.History, contentDescription = stringResource(R.string.battle_history_title))
+                    }
                     IconButton(
                         onClick = { viewModel.loadRingOfBlood() },
                         enabled = !uiState.isLoading && !uiState.isEntering,
@@ -274,6 +283,9 @@ fun BattleGrindFestScreen(
                 expandedHeight = 44.dp,
                 title = { Text(stringResource(R.string.nav_battle)) },
                 actions = {
+                    IconButton(onClick = { navController.navigate(Screen.BattleHistory.route) }) {
+                        Icon(Icons.Default.History, contentDescription = stringResource(R.string.battle_history_title))
+                    }
                     IconButton(
                         onClick = { viewModel.loadGrindFest() },
                         enabled = !uiState.isLoading && !uiState.isEntering,
@@ -388,6 +400,9 @@ fun BattleTowerScreen(
                 expandedHeight = 44.dp,
                 title = { Text(stringResource(R.string.nav_battle)) },
                 actions = {
+                    IconButton(onClick = { navController.navigate(Screen.BattleHistory.route) }) {
+                        Icon(Icons.Default.History, contentDescription = stringResource(R.string.battle_history_title))
+                    }
                     IconButton(
                         onClick = { viewModel.loadTower() },
                         enabled = !uiState.isLoading && !uiState.isEntering,
@@ -819,6 +834,9 @@ fun BattleItemWorldScreen(
                 expandedHeight = 44.dp,
                 title = { Text(stringResource(R.string.nav_battle)) },
                 actions = {
+                    IconButton(onClick = { navController.navigate(Screen.BattleHistory.route) }) {
+                        Icon(Icons.Default.History, contentDescription = stringResource(R.string.battle_history_title))
+                    }
                     IconButton(
                         onClick = { viewModel.loadItemWorld() },
                         enabled = !uiState.isLoading && !uiState.isEntering,

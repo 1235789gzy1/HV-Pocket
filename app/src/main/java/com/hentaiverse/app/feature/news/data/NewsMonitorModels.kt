@@ -110,6 +110,10 @@ class NewsMonitorRepository @Inject constructor(
         context.newsMonitorDataStore.edit { it[Keys.AUTO_CHECK_ENABLED] = enabled }
     }
 
+    suspend fun setCheckIntervalMinutes(minutes: Int) {
+        context.newsMonitorDataStore.edit { it[Keys.CHECK_INTERVAL_MIN] = minutes.coerceIn(1, 180) }
+    }
+
     suspend fun updateCheckMeta(timestampMillis: Long, status: NewsCheckStatus) {
         context.newsMonitorDataStore.edit { p ->
             p[Keys.LAST_CHECKED_AT] = timestampMillis

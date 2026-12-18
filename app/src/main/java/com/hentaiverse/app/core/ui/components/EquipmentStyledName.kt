@@ -61,52 +61,14 @@ fun formatCompactEquipLevel(levelOrTier: String?, tradeStatus: String? = null, i
     return raw
 }
 
-private val ONE_HAND_REGEX = Regex("""\b(?:Dagger|Shortsword|Wakizashi|Axe|Club|Rapier)\b""", RegexOption.IGNORE_CASE)
-private val TWO_HAND_REGEX = Regex("""\b(?:Longsword|Scythe|Katana|Mace|Estoc|Battleaxe|Greatsword|Halberd)\b""", RegexOption.IGNORE_CASE)
-private val STAFF_REGEX = Regex("""\bStaff\b""", RegexOption.IGNORE_CASE)
-private val SHIELD_REGEX = Regex("""\b(?:Buckler|Kite Shield|Tower Shield|Force Shield|Shield)\b""", RegexOption.IGNORE_CASE)
-private val CLOTH_REGEX = Regex("""\b(?:Cotton|Gossamer|Phase|Silk)\b""", RegexOption.IGNORE_CASE)
-private val LIGHT_REGEX = Regex("""\b(?:Leather|Kevlar|Shade|Dragonhide)\b""", RegexOption.IGNORE_CASE)
-private val HEAVY_REGEX = Regex("""\b(?:Plate|Power|Chainmail)\b""", RegexOption.IGNORE_CASE)
-
 /** 从 `detail.category` 或装备英文原名提取紧凑装备类型标签（单手/双手/法杖/盾牌/布甲/轻甲/重甲）。 */
 fun formatCompactEquipCategory(
     category: String?,
     rawName: String,
     isZh: Boolean = true,
 ): String? {
-    val cat = category?.trim().orEmpty()
-    if (cat.isNotEmpty()) {
-        return when {
-            cat.contains("One-handed", ignoreCase = true) || cat.contains("1H", ignoreCase = true) ->
-                if (isZh) "单手" else "1H"
-            cat.contains("Two-handed", ignoreCase = true) || cat.contains("2H", ignoreCase = true) ->
-                if (isZh) "双手" else "2H"
-            cat.contains("Staff", ignoreCase = true) ->
-                if (isZh) "法杖" else "Staff"
-            cat.contains("Shield", ignoreCase = true) ->
-                if (isZh) "盾牌" else "Shield"
-            cat.contains("Cloth", ignoreCase = true) ->
-                if (isZh) "布甲" else "Cloth"
-            cat.contains("Light", ignoreCase = true) ->
-                if (isZh) "轻甲" else "Light"
-            cat.contains("Heavy", ignoreCase = true) ->
-                if (isZh) "重甲" else "Heavy"
-            else -> null
-        }
-    }
-    val name = rawName.trim()
-    if (name.isEmpty()) return null
-    return when {
-        STAFF_REGEX.containsMatchIn(name) -> if (isZh) "法杖" else "Staff"
-        SHIELD_REGEX.containsMatchIn(name) -> if (isZh) "盾牌" else "Shield"
-        TWO_HAND_REGEX.containsMatchIn(name) -> if (isZh) "双手" else "2H"
-        ONE_HAND_REGEX.containsMatchIn(name) -> if (isZh) "单手" else "1H"
-        CLOTH_REGEX.containsMatchIn(name) -> if (isZh) "布甲" else "Cloth"
-        LIGHT_REGEX.containsMatchIn(name) -> if (isZh) "轻甲" else "Light"
-        HEAVY_REGEX.containsMatchIn(name) -> if (isZh) "重甲" else "Heavy"
-        else -> null
-    }
+    val detected = com.hentaiverse.app.feature.character.data.EquipCategoryType.detect(category, rawName)
+    return if (detected == com.hentaiverse.app.feature.character.data.EquipCategoryType.OTHER) null else detected.label(isZh)
 }
 
 /** 词缀语义配色（深/浅色主题自适应，与品质徽章互不干扰）。 */

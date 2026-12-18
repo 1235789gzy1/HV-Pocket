@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -754,6 +755,7 @@ private fun RiddleOptionCard(
     enabled: Boolean,
     onToggle: () -> Unit,
 ) {
+    val isZh = LocalConfiguration.current.locales[0]?.language?.startsWith("zh", ignoreCase = true) == true
     val pony = remember(option.ponyNameEn, option.label) {
         PonyCatalog.find(option.ponyNameEn) ?: PonyCatalog.find(option.label)
     }
@@ -799,7 +801,7 @@ private fun RiddleOptionCard(
                 ) {
                     Image(
                         painter = painterResource(pony.drawableRes),
-                        contentDescription = "${pony.zhName} (${pony.enName})",
+                        contentDescription = if (isZh) "${pony.zhName} (${pony.enName})" else pony.enName,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxSize()
@@ -829,21 +831,28 @@ private fun RiddleOptionCard(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                         )
                     }
+                    val primaryName = if (isZh) {
+                        pony?.zhName ?: option.label
+                    } else {
+                        pony?.enName ?: option.ponyNameEn.ifBlank { option.label }
+                    }
                     Text(
-                        text = pony?.zhName ?: option.label,
+                        text = primaryName,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Text(
-                    text = pony?.enName ?: option.ponyNameEn.ifBlank { option.label },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (isZh) {
+                    Text(
+                        text = pony?.enName ?: option.ponyNameEn.ifBlank { option.label },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
@@ -949,10 +958,12 @@ fun DebugRiddleTestScreen(navController: NavController) {
         )
     }
 
+    val isZh = LocalConfiguration.current.locales[0]?.language?.startsWith("zh", ignoreCase = true) == true
     var feedback by remember { mutableStateOf<String?>(null) }
     val remainingSec = rememberRiddleCountdown(question.riddle)
     val correctTemplate = stringResource(R.string.debug_riddle_correct)
     val wrongTemplate = stringResource(R.string.debug_riddle_wrong)
+    val containsTemplate = stringResource(R.string.battle_riddle_debug_contains)
 
     Scaffold(
         topBar = {
@@ -982,23 +993,25 @@ fun DebugRiddleTestScreen(navController: NavController) {
             isSubmitting = false,
             feedbackBanner = feedback,
             onSubmit = { selectedVals ->
+                val sep = if (isZh) "、" else ", "
                 val chosenText = question.riddle.options
                     .filter { it.value in selectedVals }
-                    .joinToString("、") { opt ->
+                    .joinToString(sep) { opt ->
                         val p = PonyCatalog.find(opt.ponyNameEn)
-                        if (p != null) "${opt.value}.${p.zhName}" else opt.value
+                        if (p != null) "${opt.value}.${if (isZh) p.zhName else p.enName}" else opt.value
                     }
                 val answerText = question.riddle.options
                     .filter { it.value in question.answerValues }
-                    .joinToString("、") { opt ->
+                    .joinToString(sep) { opt ->
                         val p = PonyCatalog.find(opt.ponyNameEn)
-                        if (p != null) "${opt.value}.${p.zhName}" else opt.value
+                        if (p != null) "${opt.value}.${if (isZh) p.zhName else p.enName}" else opt.value
                     }
-                val shownSummary = question.shownPonies.joinToString(" + ") { it.zhName }
+                val shownSummary = question.shownPonies.joinToString(" + ") { if (isZh) it.zhName else it.enName }
+                val containsSuffix = String.format(containsTemplate, shownSummary)
                 feedback = if (selectedVals == question.answerValues) {
-                    String.format(correctTemplate, "$chosenText（图含：$shownSummary）")
+                    String.format(correctTemplate, "$chosenText$containsSuffix")
                 } else {
-                    String.format(wrongTemplate, chosenText, "$answerText（图含：$shownSummary）")
+                    String.format(wrongTemplate, chosenText, "$answerText$containsSuffix")
                 }
             },
             modifier = Modifier

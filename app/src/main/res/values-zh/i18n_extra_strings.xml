@@ -1,0 +1,242 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- SettingsHomeScreen -->
+    <string name="settings_landscape_mode_title">横屏旋转模式</string>
+    <string name="settings_landscape_mode_camera_desc">锁定竖屏框架，图标/文字原地自转，中间双列</string>
+    <string name="settings_landscape_mode_off_desc">关闭横屏双列，保持传统单列排版</string>
+    <string name="settings_landscape_mode_native_desc">原生横屏（推荐）：系统状态栏与返回手势正向，双侧栏 + 中间双列</string>
+    <string name="settings_landscape_opt_native">原生横屏</string>
+    <string name="settings_landscape_opt_camera">相机式旋转</string>
+    <string name="settings_landscape_opt_off">关闭</string>
+    <string name="settings_ui_layout_title">自定义界面</string>
+    <string name="settings_ui_layout_subtitle">调整首页模块顺序与显隐、定制二三级菜单排列（分世界独立保存）</string>
+    <string name="settings_backup_title">数据备份与 WebDAV</string>
+    <string name="settings_backup_subtitle">导出/导入本地 JSON 备份，或通过 WebDAV 云端同步全量配置</string>
+    <string name="settings_hv_endpoint_title">HV 通讯地址</string>
+    <string name="settings_hv_endpoint_subtitle">支持官方主站、alt.hentaiverse.org 或自定义反代地址</string>
+    <string name="settings_ping_btn">测速</string>
+    <string name="settings_ping_failed">连接失败：%1$s</string>
+    <string name="settings_ping_fast">延迟 %1$d ms · HTTP %2$d（流畅）</string>
+    <string name="settings_ping_medium">延迟 %1$d ms · HTTP %2$d（一般）</string>
+    <string name="settings_ping_slow">延迟 %1$d ms · HTTP %2$d（偏高）</string>
+
+    <!-- ProxySettingsScreen -->
+    <string name="proxy_advanced_title">高级设置</string>
+    <string name="proxy_scope_title">代理生效范围</string>
+    <string name="proxy_scope_hv_desc">仅代理 HV 游戏请求（战斗/市场/角色），E-Hentai 新闻/Hath/货币交易直连</string>
+    <string name="proxy_scope_eh_desc">仅代理 E-Hentai 请求（新闻/遭遇战/Hath/货币交易），HV 游戏直连（适合 alt 直连加速）</string>
+    <string name="proxy_scope_both_desc">HV 游戏与 E-Hentai 全部流量均走代理</string>
+    <string name="proxy_scope_opt_both">两者 (HV+EH)</string>
+    <string name="proxy_scope_opt_hv">仅 HV</string>
+    <string name="proxy_scope_opt_eh">仅 EH</string>
+    <string name="proxy_eh_endpoint_title">EH 通讯地址</string>
+    <string name="proxy_restore_default">恢复默认</string>
+    <string name="proxy_eh_endpoint_subtitle">用于遭遇战/每日新闻、Hath 能力与货币交易请求，支持填写自定义反代地址。</string>
+    <string name="proxy_eh_ping_ok">EH 测速 #%1$d：%2$d ms · HTTP %3$d</string>
+    <string name="proxy_eh_ping_fail">EH 测速 #%1$d 失败：%2$s</string>
+
+    <!-- BackupSettingsScreen -->
+    <string name="backup_screen_title">数据备份与 WebDAV 同步</string>
+    <string name="backup_local_card_title">本地文件备份 (JSON)</string>
+    <string name="backup_local_card_desc">包含全部外观与网络设置、自定义布局、战斗规则与快捷宏、莫古力邮件存档、怪物实验室送礼记录与预设、祭坛献祭历史（数据头附带当前账号 UID，不含登录密码哈希）。</string>
+    <string name="backup_current_uid">当前登录账号标识：UID %1$s</string>
+    <string name="backup_export_btn">导出备份</string>
+    <string name="backup_import_btn">导入恢复</string>
+    <string name="backup_webdav_card_title">WebDAV 云端同步</string>
+    <string name="backup_webdav_card_desc">支持坚果云、Alist、Nextcloud、群晖等标准 WebDAV 目录地址，一键上传或拉取恢复全量配置。</string>
+    <string name="backup_webdav_url_label">WebDAV 目录地址</string>
+    <string name="backup_webdav_user_label">用户名</string>
+    <string name="backup_webdav_filename_label">备份文件名</string>
+    <string name="backup_webdav_pass_label">密码 / 应用专用密码</string>
+    <string name="backup_pass_show">显示</string>
+    <string name="backup_pass_hide">隐藏</string>
+    <string name="backup_save_config_btn">保存配置</string>
+    <string name="backup_test_conn_btn">测试连接</string>
+    <string name="backup_upload_btn">上传到云端</string>
+    <string name="backup_download_btn">从云端恢复</string>
+    <string name="backup_close_btn">关闭</string>
+    <string name="backup_uid_mismatch_title">账号 UID 不一致</string>
+    <string name="backup_uid_mismatch_body">该备份文件归属账号为 UID %1$s，而当前登录账号为 UID %2$s。\n\n继续导入将覆盖当前账号的设置、莫古力邮件、怪物实验室与献祭历史，是否确认继续？</string>
+    <string name="backup_uid_mismatch_confirm">确认覆盖导入</string>
+    <string name="backup_err_open_out">无法打开输出文件</string>
+    <string name="backup_err_read_file">无法读取备份文件</string>
+    <string name="backup_exported_ok">已导出本地备份 (%1$s KB)</string>
+    <string name="backup_export_failed">导出失败：%1$s</string>
+    <string name="backup_read_failed">读取失败：%1$s</string>
+    <string name="backup_generate_failed">生成备份失败：%1$s</string>
+    <string name="backup_source_local">本地恢复</string>
+    <string name="backup_source_webdav">WebDAV 恢复</string>
+    <string name="backup_restore_ok">%1$s 成功：%2$s</string>
+    <string name="backup_restore_fail">%1$s 失败：%2$s</string>
+    <string name="backup_webdav_saved">WebDAV 配置已保存</string>
+    <string name="backup_webdav_conn_fail">连接失败</string>
+    <string name="backup_webdav_upload_fail">上传失败</string>
+    <string name="backup_webdav_download_fail">WebDAV 下载失败：%1$s</string>
+    <string name="backup_summary_prefix">已恢复 %1$s</string>
+    <string name="backup_summary_prefs">基础设置</string>
+    <string name="backup_summary_layout">界面布局</string>
+    <string name="backup_summary_rules">%1$d 条规则</string>
+    <string name="backup_summary_macros">%1$d 个快捷宏</string>
+    <string name="backup_summary_mails">%1$d 封邮寄记录</string>
+    <string name="backup_summary_monster_logs">%1$d 条怪物送礼</string>
+    <string name="backup_summary_shrine">%1$d 条献祭历史</string>
+    <string name="backup_summary_fallback">配置</string>
+
+    <!-- SettingsUiLayoutScreen -->
+    <string name="ui_layout_title_persistent">自定义界面 · 主世界</string>
+    <string name="ui_layout_title_isekai">自定义界面 · 异世界</string>
+    <string name="ui_layout_reset_desc">恢复默认</string>
+    <string name="ui_layout_tab_home">首页模块</string>
+    <string name="ui_layout_tab_sub">二级菜单</string>
+    <string name="ui_layout_tab_third">三级菜单</string>
+    <string name="ui_layout_home_hint">长按拖动或点击上下箭头调整首页各模块顺序，开关可控制显示或隐藏（顶部状态栏固定不可关闭；信息面板折叠状态自动记忆）。</string>
+    <string name="ui_layout_sub_hint">底部导航栏为一级菜单固定不动；下方可自由调整角色、市场、战斗三个大类下的二级菜单顺序，长按拖动或点击上下箭头立即生效。</string>
+    <string name="ui_layout_sub_character">角色 · 二级菜单</string>
+    <string name="ui_layout_sub_bazaar">市场 · 二级菜单</string>
+    <string name="ui_layout_sub_battle">战斗 · 二级菜单</string>
+    <string name="ui_layout_third_hint">自定义军械库、交易市场、莫古力邮局内部的三级菜单顺序，改动实时生效并持久化保存。</string>
+    <string name="ui_layout_third_armory">军械库 · 三级菜单</string>
+    <string name="ui_layout_third_market">交易市场 · 三级菜单</string>
+    <string name="ui_layout_third_mail">莫古力邮局 · 三级菜单</string>
+    <string name="ui_layout_reset_dialog_title">恢复默认界面布局</string>
+    <string name="ui_layout_reset_dialog_body">确定将当前世界的首页模块顺序/开关、折叠记忆以及全部二三级菜单顺序恢复为默认设置吗？另一世界的布局保持不变。</string>
+    <string name="ui_layout_mod_news">遭遇战与每日新闻</string>
+    <string name="ui_layout_mod_currencies">货币余额</string>
+    <string name="ui_layout_mod_lotteries">当期彩票展示</string>
+    <string name="ui_layout_mod_persona">人格切换与管理</string>
+    <string name="ui_layout_mod_attributes">基础属性与加点</string>
+    <string name="ui_layout_mod_proficiencies">装备与魔法熟练度</string>
+    <string name="ui_layout_mod_combat_stats">战斗属性信息面板</string>
+
+    <!-- CharacterStatsScreen: Custom Font & Persona & Stat Info -->
+    <string name="custom_font_dialog_title">建议开启 HV 自定义字体</string>
+    <string name="custom_font_dialog_body1">检测到当前账号尚未开启「Use Custom Font（自定义字体）」，HV 原版位图字体会导致竞技场、浴血擂台等页面无法解析。</string>
+    <string name="custom_font_dialog_body2">点击「一键开启」将自动勾选 Use Custom Font（字体设为 sans-serif），其余所有游戏设置保持不变。</string>
+    <string name="custom_font_dialog_confirm">一键开启并刷新</string>
+    <string name="custom_font_dialog_later">稍后再说</string>
+    <string name="persona_rename_title">重命名当前人格</string>
+    <string name="persona_rename_label">新人格名称（仅限英文/数字）</string>
+    <string name="persona_rename_err_non_ascii">网页不支持中文或特殊非 ASCII 字符，提交会报错，请仅使用英文、数字、空格或常用符号。</string>
+    <string name="persona_rename_err_too_long">名称过长，请控制在 24 个字符以内。</string>
+    <string name="persona_rename_hint">仅支持英文、数字、空格与基本符号（网页不支持中文）。</string>
+    <string name="persona_clone_title">克隆当前人格</string>
+    <string name="persona_blank_title">新建空白人格</string>
+    <string name="persona_clone_confirm">确定要克隆「%1$s」的属性加点、装备套装与技能配置来创建新人格吗？此操作不可逆，创建后的人格无法删除。</string>
+    <string name="persona_blank_confirm">确定要创建一个空白人格吗？此操作不可逆，创建后的人格无法删除。</string>
+    <string name="persona_rename_cd">重命名人格</string>
+    <string name="persona_clone_btn">克隆新建人格</string>
+    <string name="persona_blank_btn">新建空白人格</string>
+    <string name="stat_info_formulas_header">详细计算公式（来自 EHWiki）</string>
+    <string name="stat_info_open_wiki">查看 EHWiki 中文完整公式 →</string>
+
+    <!-- Armory & Equipment Filter -->
+    <string name="armory_type_all">全部</string>
+    <string name="eqa_filter_type">类型</string>
+    <string name="eqa_filter_keyword">关键词</string>
+    <string name="eqa_filter_keyword_active">关键词: %1$s</string>
+    <string name="eqa_filter_keyword_title">名称关键词</string>
+    <string name="eqa_filter_keyword_label">关键词（逗号分隔，需全部命中）</string>
+    <string name="eqa_filter_keyword_placeholder">例如：cotton, phase</string>
+    <string name="eqa_filter_keyword_hint">按装备名称匹配，不区分大小写；多个关键词按「且」组合，配合前缀/后缀筛选即可定位「风暴 棉布+相位甲」这类目标。</string>
+
+    <!-- Ring of Blood & Riddlemaster -->
+    <string name="battle_rob_no_challenges_at_level">当前等级暂无可挑战的关卡，请提升等级后再来。</string>
+    <string name="battle_riddle_debug_contains">（图含：%1$s）</string>
+
+    <!-- Currency Exchange -->
+    <string name="exchange_recent_trades">最近成交</string>
+    <string name="exchange_avail_credits">可用 Credits</string>
+    <string name="exchange_avail_asset">可用 %1$s</string>
+    <string name="exchange_side_buy">挂买单（买入 %1$s）</string>
+    <string name="exchange_side_sell">挂卖单（卖出 %1$s）</string>
+    <string name="exchange_field_count">数量 (%1$s)</string>
+    <string name="exchange_field_price">单价 (Credits)</string>
+    <string name="exchange_est_total">预计总额：%1$s C</string>
+    <string name="exchange_max_buy">最大可买：%1$s %2$s</string>
+    <string name="exchange_max_sell">最大可卖：%1$s %2$s</string>
+    <string name="exchange_err_insufficient_credits">Credits 余额不足，当前单价下最多可买入 %1$s %2$s</string>
+    <string name="exchange_err_insufficient_asset">%1$s 余额不足，当前最多可卖出 %2$s %1$s</string>
+    <string name="exchange_submit_buy">提交买单（买入 %1$s）</string>
+    <string name="exchange_submit_sell">提交卖单（卖出 %1$s）</string>
+    <string name="exchange_my_orders">我的活跃挂单 (%1$d)</string>
+    <string name="exchange_order_buy">买单</string>
+    <string name="exchange_order_sell">卖单</string>
+    <string name="exchange_order_total">总额：%1$s</string>
+    <string name="exchange_order_cancel">撤单</string>
+    <string name="exchange_order_book_title">买卖盘口（点按任意档位自动填入单价与可成交数量）</string>
+    <string name="exchange_ask_header">卖单 (Ask)</string>
+    <string name="exchange_ask_empty">暂无卖单</string>
+    <string name="exchange_bid_header">买单 (Bid)</string>
+    <string name="exchange_bid_empty">暂无买单</string>
+    <string name="exchange_err_load">加载失败</string>
+    <string name="exchange_err_no_form">当前页面未解析到下单表单，请刷新后重试</string>
+    <string name="exchange_err_invalid_input">请输入有效的正整数数量与单价</string>
+    <string name="exchange_status_buy_ok">买单已提交</string>
+    <string name="exchange_status_sell_ok">卖单已提交</string>
+    <string name="exchange_err_place_failed">下单失败</string>
+    <string name="exchange_err_no_cancel">未找到撤单接口</string>
+    <string name="exchange_status_cancelled">已撤单</string>
+    <string name="exchange_err_cancel_failed">撤单失败</string>
+
+    <!-- Battle Quickbar Pager -->
+    <string name="battle_pager_scrolls_infusions">卷轴/魔药</string>
+    <string name="battle_pager_quick_skills">快捷技能</string>
+    <string name="battle_pager_consumables">消耗品</string>
+    <string name="battle_pager_gem_slot">宝石</string>
+
+    <!-- Battle History & Analytics -->
+    <string name="battle_history_title">战斗记录与统计</string>
+    <string name="battle_history_empty">暂无战斗记录，完成战斗后将自动本地留存。</string>
+    <string name="battle_history_filter_all">全部</string>
+    <string name="battle_history_range_all">全部时间</string>
+    <string name="battle_history_range_today">今日</string>
+    <string name="battle_history_range_7d">近7天</string>
+    <string name="battle_history_summary_battles">总场次</string>
+    <string name="battle_history_summary_survival">存活率</string>
+    <string name="battle_history_summary_speed">总刷速</string>
+    <string name="battle_history_summary_exp">总经验</string>
+    <string name="battle_history_summary_credits">总 Credits</string>
+    <string name="battle_history_summary_drops">掉落总数</string>
+    <string name="battle_history_rounds_per_hr">%1$s 轮/时</string>
+    <string name="battle_history_turns_per_min">%1$s 回合/分</string>
+    <string name="battle_history_speed_aps">%1$s 次/秒</string>
+    <string name="battle_history_fastest_aps">最快 %1$s/秒</string>
+    <string name="settlement_peak_speed">最高刷速</string>
+    <string name="battle_history_sort_time">最新</string>
+    <string name="battle_history_sort_turns">回合数</string>
+    <string name="battle_history_sort_damage">输出伤害</string>
+    <string name="battle_history_sort_reward">收益</string>
+    <string name="battle_history_sort_speed">刷速</string>
+    <string name="battle_history_retention_label">原始日志保留</string>
+    <string name="battle_history_retention_days">%1$d 天</string>
+    <string name="battle_history_export_log">导出原始日志</string>
+    <string name="battle_history_share_image">分享战报图</string>
+    <string name="battle_history_log_pruned">原始日志已按保留周期自动清理，统计数据永久保留。</string>
+    <string name="battle_history_detail_skills">技能与道具</string>
+    <string name="battle_history_detail_prof">熟练度</string>
+    <string name="battle_history_outcome_victory">胜利</string>
+    <string name="battle_history_outcome_defeat">战败</string>
+    <string name="battle_history_outcome_fled">撤退</string>
+    <string name="battle_history_outcome_unknown">已结束</string>
+    <string name="battle_history_detail_title">战斗详情与日志</string>
+    <string name="battle_history_detail_damage">伤害与战斗统计</string>
+    <string name="battle_history_detail_dealt">总输出</string>
+    <string name="battle_history_detail_taken">总承伤</string>
+    <string name="battle_history_detail_sparks">火花触发</string>
+    <string name="battle_history_detail_riddles">小马题</string>
+    <string name="battle_history_detail_drops">战利品掉落</string>
+    <string name="battle_history_detail_logs">完整战斗日志（%1$d 行）</string>
+    <string name="battle_history_clear_title">清空战斗记录</string>
+    <string name="battle_history_clear_body">确定要清空当前世界已保存的所有战斗日志与统计数据吗？此操作不可撤销。</string>
+    <string name="battle_history_clear_btn">清空</string>
+
+    <!-- App Icon Dynamic Shortcuts -->
+    <string name="shortcut_persistent_short">主世界</string>
+    <string name="shortcut_persistent_long">切换到主世界</string>
+    <string name="shortcut_isekai_short">异世界</string>
+    <string name="shortcut_isekai_long">切换到异世界</string>
+
+    <!-- Daily Encounter Counter -->
+    <string name="encounter_check_with_count">立即检测遭遇战 (%1$d/24)</string>
+    <string name="encounter_daily_full">今日遭遇战已满 (%1$d/24)</string>
+</resources>

@@ -25,7 +25,7 @@ object PrefKeys {
     val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
 
     // ── Language ──────────────────────────────────────────────────────────────
-    /** "zh" (default) or "en" */
+    /** "system" (default) | "zh" | "en" */
     val LANGUAGE = stringPreferencesKey("language")
 
     // ── Theme ─────────────────────────────────────────────────────────────────
@@ -70,8 +70,19 @@ object PrefKeys {
     val LAST_OFF_HAND_NAME_ISEKAI = stringPreferencesKey("last_off_hand_name_isekai")
     val LAST_OFF_HAND_CATEGORY_ISEKAI = stringPreferencesKey("last_off_hand_category_isekai")
 
-    // ── Background Keep-Alive ────────────────────────────────────────────────
+    // ── Background Keep-Alive & Daemon Monitor ───────────────────────────────
     val KEEP_ALIVE_ENABLED = booleanPreferencesKey("keep_alive_enabled")
+    val DAEMON_ENCOUNTER_INTERVAL_MIN = intPreferencesKey("daemon_encounter_interval_min")
+    val DAEMON_TRAINING_ENABLED = booleanPreferencesKey("daemon_training_enabled")
+    val DAEMON_TRAINING_INTERVAL_MIN = intPreferencesKey("daemon_training_interval_min")
+    val DAEMON_LOTTERY_ENABLED = booleanPreferencesKey("daemon_lottery_enabled")
+    val DAEMON_LOTTERY_UTC_HOURS = stringPreferencesKey("daemon_lottery_utc_hours")
+    val DAEMON_MAIL_ENABLED = booleanPreferencesKey("daemon_mail_enabled")
+    val DAEMON_MAIL_INTERVAL_MIN = intPreferencesKey("daemon_mail_interval_min")
+    val DAEMON_MAIL_IN_APP_POPUP = booleanPreferencesKey("daemon_mail_in_app_popup")
+    val ENCOUNTER_DAILY_COUNT = intPreferencesKey("encounter_daily_count")
+    val ENCOUNTER_UTC_DATE = stringPreferencesKey("encounter_utc_date")
+    val BATTLE_LOG_RETENTION_DAYS = intPreferencesKey("battle_log_retention_days")
 
     // ── World (Persistent vs Isekai) ─────────────────────────────────────────
     val ISEKAI_MODE = booleanPreferencesKey("isekai_mode")
@@ -130,7 +141,7 @@ enum class BattleModuleSlot(val key: String) {
 /** Typed snapshot of all app preferences. */
 data class AppPreferences(
     val onboardingCompleted: Boolean = false,
-    val language: String    = "zh",
+    val language: String    = "system",
     val themeMode: String   = "system",
     val dynamicColor: Boolean = true,
     val themeStyle: String  = "material",
@@ -161,6 +172,18 @@ data class AppPreferences(
     val lastOffHandNameIsekai: String = "",
     val lastOffHandCategoryIsekai: String = "",
     val keepAliveEnabled: Boolean = false,
+    val daemonEncounterIntervalMin: Int = 10,
+    val daemonTrainingEnabled: Boolean = true,
+    /** 0 = 自动模式（按训练倒计时自动划分 3 次校准时机）；>0 = 固定抓取间隔（分钟，不走自动划分管线） */
+    val daemonTrainingIntervalMin: Int = 0,
+    val daemonLotteryEnabled: Boolean = true,
+    val daemonLotteryUtcHours: String = "0,12",
+    val daemonMailEnabled: Boolean = true,
+    val daemonMailIntervalMin: Int = 30,
+    val daemonMailInAppPopup: Boolean = true,
+    val encounterDailyCount: Int = 0,
+    val encounterUtcDate: String = "",
+    val battleLogRetentionDays: Int = 7,
     val isekaiMode: Boolean = false,
     /** 上次见到的异世界赛季文本（如 "2026 Season 2"），用于识别赛季重置并清理旧赛季缓存。 */
     val lastIsekaiSeasonText: String = "",
@@ -179,8 +202,16 @@ data class AppPreferences(
     val webdavPass: String  = "",
     val webdavFileName: String = "hentaiverse_backup.json",
 ) {
+    /** 按 UTC 日期返回当日有效遭遇战计数（跨 UTC 0 点自动归零）。 */
+    fun effectiveEncounterDailyCount(nowUtcDate: String = currentUtcDateString()): Int =
+        if (encounterUtcDate == nowUtcDate) encounterDailyCount.coerceAtLeast(0) else 0
+
     companion object {
+        const val MAX_DAILY_ENCOUNTERS = 24
         const val DEFAULT_HV_BASE_URL = "https://hentaiverse.org"
+
+        fun currentUtcDateString(): String =
+            java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()
         const val ALT_HV_BASE_URL = "https://alt.hentaiverse.org"
         const val DEFAULT_EH_BASE_URL = "https://e-hentai.org"
 
@@ -224,7 +255,7 @@ class AppPreferencesRepository @Inject constructor(
         .map { p ->
         AppPreferences(
             onboardingCompleted = p[PrefKeys.ONBOARDING_COMPLETED] ?: false,
-            language     = p[PrefKeys.LANGUAGE]      ?: "zh",
+            language     = p[PrefKeys.LANGUAGE]      ?: "system",
             themeMode    = p[PrefKeys.THEME_MODE]    ?: "system",
             dynamicColor = p[PrefKeys.DYNAMIC_COLOR] ?: true,
             themeStyle   = p[PrefKeys.THEME_STYLE]   ?: "material",
@@ -252,6 +283,19 @@ class AppPreferencesRepository @Inject constructor(
             lastOffHandNameIsekai = p[PrefKeys.LAST_OFF_HAND_NAME_ISEKAI] ?: "",
             lastOffHandCategoryIsekai = p[PrefKeys.LAST_OFF_HAND_CATEGORY_ISEKAI] ?: "",
             keepAliveEnabled = p[PrefKeys.KEEP_ALIVE_ENABLED] ?: false,
+            daemonEncounterIntervalMin = (p[PrefKeys.DAEMON_ENCOUNTER_INTERVAL_MIN] ?: 10).coerceIn(1, 180),
+            daemonTrainingEnabled = p[PrefKeys.DAEMON_TRAINING_ENABLED] ?: true,
+            daemonTrainingIntervalMin = (p[PrefKeys.DAEMON_TRAINING_INTERVAL_MIN] ?: 0).coerceIn(0, 180),
+            daemonLotteryEnabled = p[PrefKeys.DAEMON_LOTTERY_ENABLED] ?: true,
+            daemonLotteryUtcHours = (p[PrefKeys.DAEMON_LOTTERY_UTC_HOURS] ?: "0,12").ifBlank { "0,12" },
+            daemonMailEnabled = p[PrefKeys.DAEMON_MAIL_ENABLED] ?: true,
+            daemonMailIntervalMin = (p[PrefKeys.DAEMON_MAIL_INTERVAL_MIN] ?: 30).coerceIn(1, 180),
+            daemonMailInAppPopup = p[PrefKeys.DAEMON_MAIL_IN_APP_POPUP] ?: true,
+            encounterDailyCount = (p[PrefKeys.ENCOUNTER_DAILY_COUNT] ?: 0).coerceAtLeast(0),
+            encounterUtcDate = p[PrefKeys.ENCOUNTER_UTC_DATE] ?: "",
+            battleLogRetentionDays = (p[PrefKeys.BATTLE_LOG_RETENTION_DAYS] ?: 7).let {
+                if (it in setOf(1, 3, 7, 30)) it else 7
+            },
             isekaiMode   = p[PrefKeys.ISEKAI_MODE]   ?: false,
             lastIsekaiSeasonText = p[PrefKeys.LAST_ISEKAI_SEASON_TEXT] ?: "",
             hvBaseUrl    = AppPreferences.normalizeHvBaseUrl(p[PrefKeys.HV_BASE_URL]),
@@ -330,6 +374,39 @@ class AppPreferencesRepository @Inject constructor(
             }
         }
     suspend fun setKeepAliveEnabled(enabled: Boolean) = context.dataStore.edit { it[PrefKeys.KEEP_ALIVE_ENABLED] = enabled }
+    suspend fun setDaemonEncounterIntervalMin(minutes: Int) =
+        context.dataStore.edit { it[PrefKeys.DAEMON_ENCOUNTER_INTERVAL_MIN] = minutes.coerceIn(1, 180) }
+    suspend fun setDaemonTrainingEnabled(enabled: Boolean) =
+        context.dataStore.edit { it[PrefKeys.DAEMON_TRAINING_ENABLED] = enabled }
+    suspend fun setDaemonTrainingIntervalMin(minutes: Int) =
+        context.dataStore.edit { it[PrefKeys.DAEMON_TRAINING_INTERVAL_MIN] = minutes.coerceIn(0, 180) }
+    suspend fun setDaemonLotteryEnabled(enabled: Boolean) =
+        context.dataStore.edit { it[PrefKeys.DAEMON_LOTTERY_ENABLED] = enabled }
+    suspend fun setDaemonLotteryUtcHours(hoursCsv: String) =
+        context.dataStore.edit { it[PrefKeys.DAEMON_LOTTERY_UTC_HOURS] = hoursCsv.ifBlank { "0,12" } }
+    suspend fun setDaemonMailEnabled(enabled: Boolean) =
+        context.dataStore.edit { it[PrefKeys.DAEMON_MAIL_ENABLED] = enabled }
+    suspend fun setDaemonMailIntervalMin(minutes: Int) =
+        context.dataStore.edit { it[PrefKeys.DAEMON_MAIL_INTERVAL_MIN] = minutes.coerceIn(1, 180) }
+    suspend fun setDaemonMailInAppPopup(enabled: Boolean) =
+        context.dataStore.edit { it[PrefKeys.DAEMON_MAIL_IN_APP_POPUP] = enabled }
+
+    /** 设置战斗原始日志本地保留天数（1 / 3 / 7 / 30 天），超期自动清理原始日志但永久保留统计数据。 */
+    suspend fun setBattleLogRetentionDays(days: Int) {
+        val safe = if (days in setOf(1, 3, 7, 30)) days else 7
+        context.dataStore.edit { it[PrefKeys.BATTLE_LOG_RETENTION_DAYS] = safe }
+    }
+
+    /** 遭遇战结算（含胜利/战败/逃跑）时按 UTC 日期 +1；若跨 UTC 0 点则重置为 1。 */
+    suspend fun incrementEncounterDailyCount() {
+        val today = AppPreferences.currentUtcDateString()
+        context.dataStore.edit { prefs ->
+            val prevDate = prefs[PrefKeys.ENCOUNTER_UTC_DATE] ?: ""
+            val prevCount = if (prevDate == today) (prefs[PrefKeys.ENCOUNTER_DAILY_COUNT] ?: 0).coerceAtLeast(0) else 0
+            prefs[PrefKeys.ENCOUNTER_UTC_DATE] = today
+            prefs[PrefKeys.ENCOUNTER_DAILY_COUNT] = prevCount + 1
+        }
+    }
     suspend fun setIsekaiMode(enabled: Boolean) = context.dataStore.edit { it[PrefKeys.ISEKAI_MODE] = enabled }
     suspend fun setLastIsekaiSeasonText(text: String) =
         context.dataStore.edit { it[PrefKeys.LAST_ISEKAI_SEASON_TEXT] = text }

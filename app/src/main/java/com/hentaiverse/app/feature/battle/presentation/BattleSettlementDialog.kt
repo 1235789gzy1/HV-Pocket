@@ -16,16 +16,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -179,7 +187,13 @@ internal fun BattleSettlementDialog(
     stats: BattleSettlement,
     itemPrices: Map<String, Double> = emptyMap(),
     onConfirm: () -> Unit,
+    onDelete: (() -> Unit)? = null,
+    forShareCapture: Boolean = false,
+    captureModifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val colorScheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
     val configuration = LocalConfiguration.current
     val locale = configuration.locales[0] ?: Locale.getDefault()
     val language = locale.language
@@ -264,152 +278,95 @@ internal fun BattleSettlementDialog(
         BattleOutcome.Unknown -> MaterialTheme.colorScheme.primaryContainer
     }
 
-    BackHandler(enabled = true) {
-        onConfirm()
+    if (!forShareCapture) {
+        BackHandler(enabled = true) {
+            onConfirm()
+        }
     }
 
-    // 直接作为全屏覆盖层绘制在主窗口内（避免 Android Dialog 独立窗口导致底栏按钮被系统栏挤出屏幕）
-    // 横握时通过 rotateViewportWithDevice 旋转为宽屏视口，并采用经典双列布局（左：伤害+已使用 / 右：收益与掉落）
-    val isLandscape = LocalIsLandscape.current
-    Surface(
-        modifier = Modifier
-            .fillMaxSize()
-            .zIndex(30f)
-            .rotateViewportWithDevice(),
-        color = MaterialTheme.colorScheme.background,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
+    // ── 1. 顶部战斗概览卡片（供屏幕显示与双列分享截图共用） ──────────────────
+    val overviewSection: @Composable () -> Unit = {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
         ) {
-            TopAppBar(
-                expandedHeight = 48.dp,
-                windowInsets = WindowInsets(0, 0, 0, 0),
-                title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stats.battleName?.let { translateBattleName(it, language) }
+                            ?: stringResource(stats.outcome.label()),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    stats.round?.let { r ->
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
                         ) {
                             Text(
-                                text = stringResource(R.string.battle_summary_title),
-                                style = MaterialTheme.typography.titleMedium,
+                                text = stringResource(R.string.settlement_round_values, r.current, r.total),
+                                style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                             )
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = outcomeBg,
-                            ) {
-                                Text(
-                                    text = stringResource(stats.outcome.label()),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = outcomeAccent,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
-                    },
-                    actions = {
-                        if (stats.lines.isNotEmpty()) {
-                            TextButton(onClick = { showLog = !showLog }) {
-                                Text(
-                                    stringResource(
-                                        if (showLog) R.string.settlement_hide_log else R.string.settlement_show_log,
-                                    ),
-                                )
-                            }
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                    ),
-                )
-
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                // ── 1. 顶部战斗概览卡片 ─────────────────────────────────────
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stats.battleName?.let { translateBattleName(it, language) }
-                                        ?: stringResource(stats.outcome.label()),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                stats.round?.let { r ->
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = MaterialTheme.colorScheme.primaryContainer,
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.settlement_round_values, r.current, r.total),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                        )
-                                    }
-                                }
-                            }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                OverviewMetricChip(stringResource(R.string.settlement_turns), numbers.format(stats.turns))
-                                OverviewMetricChip(stringResource(R.string.settlement_actions), numbers.format(stats.actions))
-                                stats.elapsedMillis?.let { millis ->
-                                    val secs = millis / 1000
-                                    OverviewMetricChip(
-                                        stringResource(R.string.settlement_elapsed),
-                                        stringResource(R.string.settlement_elapsed_value, secs / 60, secs % 60),
-                                    )
-                                    if (millis > 0 && stats.turns > 0) {
-                                        OverviewMetricChip(
-                                            stringResource(R.string.settlement_speed),
-                                            String.format(locale, "%.2f", stats.turns * 1000.0 / millis),
-                                        )
-                                    }
-                                }
-                                if (stats.riddles > 0) {
-                                    OverviewMetricChip(
-                                        stringResource(R.string.settlement_riddle),
-                                        numbers.format(stats.riddles),
-                                        accent = SettlementAmberText,
-                                    )
-                                }
-                                if (stats.sparks > 0) {
-                                    OverviewMetricChip(
-                                        stringResource(R.string.settlement_spark),
-                                        numbers.format(stats.sparks),
-                                        accent = SettlementCyanText,
-                                    )
-                                }
-                            }
                         }
                     }
                 }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OverviewMetricChip(stringResource(R.string.settlement_turns), numbers.format(stats.turns))
+                    OverviewMetricChip(stringResource(R.string.settlement_actions), numbers.format(stats.actions))
+                    stats.elapsedMillis?.let { millis ->
+                        val secs = millis / 1000
+                        OverviewMetricChip(
+                            stringResource(R.string.settlement_elapsed),
+                            stringResource(R.string.settlement_elapsed_value, secs / 60, secs % 60),
+                        )
+                        if (millis > 0 && stats.turns > 0) {
+                            OverviewMetricChip(
+                                stringResource(R.string.settlement_speed),
+                                String.format(locale, "%.2f/s", stats.turns * 1000.0 / millis),
+                            )
+                        }
+                    }
+                    stats.peakSpeed?.takeIf { it > 0.0 }?.let { peak ->
+                        OverviewMetricChip(
+                            stringResource(R.string.settlement_peak_speed),
+                            String.format(locale, "%.2f/s", peak),
+                            accent = SettlementCyanText,
+                        )
+                    }
+                    if (stats.riddles > 0) {
+                        OverviewMetricChip(
+                            stringResource(R.string.settlement_riddle),
+                            numbers.format(stats.riddles),
+                            accent = SettlementAmberText,
+                        )
+                    }
+                    if (stats.sparks > 0) {
+                        OverviewMetricChip(
+                            stringResource(R.string.settlement_spark),
+                            numbers.format(stats.sparks),
+                            accent = SettlementCyanText,
+                        )
+                    }
+                }
+            }
+        }
+    }
 
                 // ── 2. 收益板块（经验 / 熟练度 / 信用点 / 装备 / 物品收支表） ──
                 val rewardsSection: @Composable () -> Unit = {
@@ -904,6 +861,179 @@ internal fun BattleSettlementDialog(
                             }
                         }
                     }
+
+    // 分享截图模式：直接按横屏两列布局离屏渲染原版战后结算界面，100% 一致
+    if (forShareCapture) {
+        Surface(
+            modifier = captureModifier,
+            color = MaterialTheme.colorScheme.background,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.battle_summary_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = outcomeBg,
+                        ) {
+                            Text(
+                                text = stringResource(stats.outcome.label()),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = outcomeAccent,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = "HentaiverseAPP",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                overviewSection()
+                // 自适应平衡左右两列高度：奖励/掉落条目较少时把「已使用」放到右列，避免左长右空
+                val rewardsWeight = equipmentDrops.size + itemBalanceRows.size + stats.proficiency.size
+                val putUsedOnRight = rewardsWeight <= 10
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        damageSection()
+                        if (hasUsed && !putUsedOnRight) usedSection()
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        rewardsSection()
+                        if (hasUsed && putUsedOnRight) usedSection()
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    // 直接作为全屏覆盖层绘制在主窗口内（避免 Android Dialog 独立窗口导致底栏按钮被系统栏挤出屏幕）
+    // 横握时通过 rotateViewportWithDevice 旋转为宽屏视口，并采用经典双列布局（左：伤害+已使用 / 右：收益与掉落）
+    val isLandscape = LocalIsLandscape.current
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(30f)
+            .rotateViewportWithDevice(),
+        color = MaterialTheme.colorScheme.background,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+        ) {
+            TopAppBar(
+                expandedHeight = 48.dp,
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.battle_summary_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = outcomeBg,
+                        ) {
+                            Text(
+                                text = stringResource(stats.outcome.label()),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = outcomeAccent,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    val shareTitle = stringResource(R.string.battle_history_share_image)
+                    val exportTitle = stringResource(R.string.battle_history_export_log)
+                    IconButton(
+                        onClick = {
+                            BattleReportShareHelper.shareSettlementImage(
+                                context = context,
+                                stats = stats,
+                                itemPrices = itemPrices,
+                                colorScheme = colorScheme,
+                                typography = typography,
+                                chooserTitle = shareTitle,
+                            )
+                        },
+                    ) {
+                        Icon(Icons.Outlined.Share, contentDescription = shareTitle, modifier = Modifier.size(20.dp))
+                    }
+                    if (stats.lines.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                BattleReportShareHelper.shareRawLog(
+                                    context = context,
+                                    stats = stats,
+                                    chooserTitle = exportTitle,
+                                )
+                            },
+                        ) {
+                            Icon(Icons.Outlined.Description, contentDescription = exportTitle, modifier = Modifier.size(20.dp))
+                        }
+                        TextButton(onClick = { showLog = !showLog }) {
+                            Text(
+                                stringResource(
+                                    if (showLog) R.string.settlement_hide_log else R.string.settlement_show_log,
+                                ),
+                            )
+                        }
+                    }
+                    if (onDelete != null) {
+                        IconButton(onClick = onDelete) {
+                            Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
+            )
+
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item { overviewSection() }
 
                 if (isLandscape) {
                     item(key = "settlement_two_columns") {

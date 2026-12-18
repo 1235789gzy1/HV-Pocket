@@ -106,8 +106,31 @@ class BattleLobbyParser @Inject constructor() {
         if (!isLoggedInDom(doc)) return ItemWorldPage(isLoggedIn = false)
 
         val bodyText = doc.body()?.text().orEmpty()
+        val rawScripts = doc.select("script").joinToString("\n") { it.data() }
         val availableSeeds = Regex("""Available World Seeds\s*:?\s*([\d,]+)""", RegexOption.IGNORE_CASE)
-            .find(bodyText)?.groupValues?.getOrNull(1).orEmpty()
+            .find(bodyText)?.groupValues?.getOrNull(1)
+            ?: Regex(""""has_worldseeds"\s*:\s*(\d+)""").find(rawScripts)?.groupValues?.getOrNull(1)
+            ?: Regex(""""65001"\s*:\s*\{\s*"n"\s*:\s*"World Seed"\s*,\s*"c"\s*:\s*(\d+)""")
+                .find(rawScripts)?.groupValues?.getOrNull(1)
+            ?: ""
+
+        // 从内联 eqitems JSON 中提取每件装备所需的 World Seeds 数量与关卡回合数
+        val seedCostByEid = mutableMapOf<String, String>()
+        Regex(""""(\d+)"\s*:\s*\{[^{}]*"m"\s*:\s*\{[^{}]*\}\s*,\s*"p"\s*:\s*\{([^}]*)\}""")
+            .findAll(rawScripts)
+            .forEach { m ->
+                val itemEid = m.groupValues[1]
+                val pBody = m.groupValues[2]
+                val reqSeeds = Regex(""""req_worldseeds"\s*:\s*(\d+)""").find(pBody)?.groupValues?.getOrNull(1)
+                val rounds = Regex(""""rounds"\s*:\s*(\d+)""").find(pBody)?.groupValues?.getOrNull(1)
+                val parts = buildList {
+                    if (!rounds.isNullOrBlank()) add("$rounds Rounds")
+                    if (!reqSeeds.isNullOrBlank()) add("$reqSeeds World Seeds")
+                }
+                if (parts.isNotEmpty()) {
+                    seedCostByEid[itemEid] = parts.joinToString(" · ")
+                }
+            }
 
         // Filter links (?s=Battle&ss=iw&screen=itemworld&filter=...)
         val filters = doc.select("a[href*=filter=]")
@@ -152,7 +175,8 @@ class BattleLobbyParser @Inject constructor() {
 
             val upgradeText = tds.getOrNull(1)?.text()?.trim().orEmpty()
             val seedCost = Regex("""(\d[\d,]*)\s*(?:World )?Seeds?""", RegexOption.IGNORE_CASE)
-                .find(row.text())?.groupValues?.getOrNull(1).orEmpty()
+                .find(row.text())?.groupValues?.getOrNull(1)
+                ?: seedCostByEid[eid].orEmpty()
 
             val itemAction = baseAction?.let { act ->
                 val merged = act.params.toMutableMap()
@@ -184,21 +208,22 @@ class BattleLobbyParser @Inject constructor() {
 
     private fun resolveEquipFieldName(form: Element?, trigger: Element?, html: String): String {
         val inputs = form?.select("input").orEmpty()
+        // HV 道具界真实表单字段是 <input name="eqids[]" type="checkbox" value="<eid>">
         val candidate = inputs.firstOrNull { inp ->
             val n = inp.attr("name").lowercase()
-            n.contains("select_equip") || n == "eid" || n == "eqid" || n.contains("equip")
+            n == "eqids[]" || n.startsWith("eqid") || n.contains("select_equip") || n == "eid" || n.contains("equip")
         }?.attr("name")
         if (!candidate.isNullOrBlank()) return candidate
 
         val onclickText = trigger?.attr("onclick").orEmpty() + "\n" + html
-        val idFromScript = Regex("""(?:getElementById|\be)\(\s*['"]([^'"]*(?:equip|eid)[^'"]*)['"]\s*\)\.value""")
+        val idFromScript = Regex("""(?:getElementById|\be)\(\s*['"]([^'"]*(?:equip|eid|eqid)[^'"]*)['"]\s*\)\.value""")
             .find(onclickText)?.groupValues?.getOrNull(1)
         if (!idFromScript.isNullOrBlank()) {
             val matchedInputName = inputs.firstOrNull { it.id() == idFromScript }?.attr("name")
             if (!matchedInputName.isNullOrBlank()) return matchedInputName
             return idFromScript
         }
-        return "select_equip"
+        return "eqids[]"
     }
 
     companion object {
@@ -296,13 +321,7 @@ class BattleLobbyParser @Inject constructor() {
                 .find(doc.body()?.text().orEmpty())
             val tokens = tokensMatch?.groupValues?.getOrNull(1).orEmpty()
 
-            val resolvedNotice = extractErrorMessage(doc) ?: tableNotice?.let { raw ->
-                if (raw.contains("no challenges available at your level", ignoreCase = true)) {
-                    "当前等级暂无可挑战的关卡，请提升等级后再来。"
-                } else {
-                    raw
-                }
-            }
+            val resolvedNotice = extractErrorMessage(doc) ?: tableNotice
 
             val needsCustomFont = challenges.isEmpty() && HvCustomFontHelper.isBitmapFontDom(doc)
 

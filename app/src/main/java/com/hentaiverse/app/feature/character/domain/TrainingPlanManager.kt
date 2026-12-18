@@ -53,6 +53,12 @@ class TrainingPlanManager @Inject constructor(
         WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK_NAME)
     }
 
+    /** 读取当前正在监控的训练快照（名称与预计完成时间戳），供守护服务计算 3 次自动校准点。 */
+    suspend fun watchedTrainingSnapshot(): Pair<String?, Long> {
+        val snap = planRepository.snapshot()
+        return snap.lastWatchedActiveName to snap.lastWatchedFinishAtMillis
+    }
+
     /**
      * 后台主动拉取训练页面并推进训练计划/发送完成通知（供前台保活服务调用）。
      * 返回当前进行中的训练英文名（若空闲则返回 null）。

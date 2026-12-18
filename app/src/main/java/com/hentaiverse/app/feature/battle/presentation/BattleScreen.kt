@@ -801,7 +801,8 @@ fun BattleScreen(
 
     LaunchedEffect(uiState.isFinished, isDebugTest) {
         if (!isDebugTest && uiState.isFinished) {
-            navController.navigate(Screen.MainGraph.route) {
+            val returnRoute = viewModel.consumeBattleReturnRoute() ?: Screen.MainGraph.route
+            navController.navigate(returnRoute) {
                 popUpTo(Screen.Battle.route) { inclusive = true }
                 launchSingleTop = true
             }
@@ -1352,7 +1353,7 @@ private fun BattleLayout(
                             selectedAction = selectedAction,
                             isSkillSelected = selectedSkill != null,
                             spiritStanceActive = page.vitals.spiritStanceActive,
-                            overchargeReady = page.vitals.overchargePercent >= 100,
+                            overchargeReady = page.vitals.overchargePercent >= 50,
                             onAction = onAction,
                             modifier = Modifier
                                 .width(56.dp)
@@ -1588,11 +1589,16 @@ private fun BattleLayout(
                                 onUse = { onUseGem(activeGem) },
                             )
                         }
-                        QuickSkillBar(
-                            skills = page.quickSkills,
-                            selectedSkillId = selectedSkill?.skillId,
-                            onSkillSelect = onSkillSelect,
-                        )
+                        SwipeableQuickAndItemsBar(
+                            items = page.items,
+                            onUseItem = onUseGem,
+                        ) {
+                            QuickSkillBar(
+                                skills = page.quickSkills,
+                                selectedSkillId = selectedSkill?.skillId,
+                                onSkillSelect = onSkillSelect,
+                            )
+                        }
                     }
                 }
 
@@ -1608,7 +1614,7 @@ private fun BattleLayout(
                             selectedAction = selectedAction,
                             isSkillSelected = selectedSkill != null,
                             spiritStanceActive = page.vitals.spiritStanceActive,
-                            overchargeReady = page.vitals.overchargePercent >= 100,
+                            overchargeReady = page.vitals.overchargePercent >= 50,
                             onAction = onAction,
                         )
                     }

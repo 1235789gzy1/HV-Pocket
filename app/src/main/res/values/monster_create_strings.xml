@@ -27,6 +27,7 @@
     <string name="mlc_quick_pl25_btn">Plan PL 25</string>
     <string name="mlc_rename_section">Rename Monster</string>
     <string name="mlc_rename_btn">Rename</string>
+    <string name="mlc_tab_overview_gifts">Overview &amp; Gifts</string>
     <string name="mlc_tab_crystal">Crystal Upgrades</string>
     <string name="mlc_tab_chaos">Chaos Token Upgrades</string>
     <string name="mlc_primary_attrs_title">Primary Attributes (max 25)</string>

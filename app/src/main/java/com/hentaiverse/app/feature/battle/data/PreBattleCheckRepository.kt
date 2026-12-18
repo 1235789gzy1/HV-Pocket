@@ -283,10 +283,15 @@ class PreBattleCheckRepository @Inject constructor(
                 )
             }
         } catch (e: CancellationException) {
+            _state.update { it.copy(isLoading = false) }
             throw e
         } catch (e: Exception) {
             Timber.e(e, "Failed to load pre-battle equipment/item check")
             _state.update { it.copy(isLoading = false, error = true) }
+        } finally {
+            if (_state.value.isLoading) {
+                _state.update { it.copy(isLoading = false) }
+            }
         }
     }
 
@@ -295,7 +300,8 @@ class PreBattleCheckRepository @Inject constructor(
      * and parses `dynjs_equip` / `dynjs_eqstore` maps containing Condition & Energy HTML snippets.
      */
     private suspend fun fetchExternalDynEquipMap(eqHtml: String, targetIsekai: Boolean): Map<Long, DynEquipData> {
-        val doc = Jsoup.parse(eqHtml, BASE_URL)
+        val baseUrl = if (targetIsekai) "https://hentaiverse.org/isekai/" else BASE_URL
+        val doc = Jsoup.parse(eqHtml, baseUrl)
         val scriptUrls = doc.select("script[src*=/dynjs/]").mapNotNull { el ->
             el.absUrl("src").takeIf { it.isNotBlank() }
                 ?: el.attr("src").trim().takeIf { it.isNotBlank() }?.let { raw ->
@@ -432,6 +438,7 @@ class PreBattleCheckRepository @Inject constructor(
                 )
             }
         } catch (e: CancellationException) {
+            _state.update { it.copy(isRepairing = false) }
             throw e
         } catch (e: Exception) {
             Timber.e(e, "Quick repair equipped gear failed")
@@ -441,6 +448,10 @@ class PreBattleCheckRepository @Inject constructor(
                     repairOutcome = QuickRepairOutcome.FAILED,
                     repairMessage = e.localizedMessage ?: e.javaClass.simpleName,
                 )
+            }
+        } finally {
+            if (_state.value.isRepairing) {
+                _state.update { it.copy(isRepairing = false) }
             }
         }
     }

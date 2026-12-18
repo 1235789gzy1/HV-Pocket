@@ -1,8 +1,12 @@
 package com.hentaiverse.app.feature.bazaar.presentation
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.hentaiverse.app.R
+import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
 import com.hentaiverse.app.core.network.HvHttpClient
+import com.hentaiverse.app.core.ui.localizedContext
 import com.hentaiverse.app.feature.bazaar.data.CurrencyExchangePage
 import com.hentaiverse.app.feature.bazaar.data.CurrencyExchangeParser
 import com.hentaiverse.app.feature.bazaar.data.ExchangeMarketType
@@ -10,10 +14,12 @@ import com.hentaiverse.app.feature.bazaar.data.MyExchangeOrder
 import com.hentaiverse.app.feature.character.data.CharacterOverviewRepository
 import com.hentaiverse.app.feature.character.data.GpUnit
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -37,10 +43,17 @@ data class CurrencyExchangeUiState(
 
 @HiltViewModel
 class CurrencyExchangeViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val prefsRepo: AppPreferencesRepository,
     private val httpClient: HvHttpClient,
     private val parser: CurrencyExchangeParser,
     private val overviewRepository: CharacterOverviewRepository,
 ) : ViewModel() {
+
+    private suspend fun lstr(resId: Int): String {
+        val lang = runCatching { prefsRepo.prefs.first().language }.getOrDefault("system")
+        return context.localizedContext(lang).getString(resId)
+    }
 
     private val _uiState = MutableStateFlow(CurrencyExchangeUiState())
     val uiState: StateFlow<CurrencyExchangeUiState> = _uiState.asStateFlow()
@@ -79,7 +92,7 @@ class CurrencyExchangeViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to load E-Hentai currency exchange")
-                _uiState.update { it.copy(isLoading = false, errorMessage = e.message ?: "加载失败") }
+                _uiState.update { it.copy(isLoading = false, errorMessage = e.message ?: lstr(R.string.exchange_err_load)) }
             }
         }
     }
@@ -89,7 +102,9 @@ class CurrencyExchangeViewModel @Inject constructor(
         val page = state.currentPage ?: return
         val form = if (isBuy) page.buyForm else page.sellForm
         if (form == null) {
-            _uiState.update { it.copy(errorMessage = "当前页面未解析到下单表单，请刷新后重试") }
+            viewModelScope.launch {
+                _uiState.update { it.copy(errorMessage = lstr(R.string.exchange_err_no_form)) }
+            }
             return
         }
         val cleanCount = countText.replace(",", "").trim()
@@ -97,7 +112,9 @@ class CurrencyExchangeViewModel @Inject constructor(
         if (cleanCount.toLongOrNull()?.let { it > 0L } != true ||
             cleanPrice.toLongOrNull()?.let { it > 0L } != true
         ) {
-            _uiState.update { it.copy(errorMessage = "请输入有效的正整数数量与单价") }
+            viewModelScope.launch {
+                _uiState.update { it.copy(errorMessage = lstr(R.string.exchange_err_invalid_input)) }
+            }
             return
         }
         if (state.isSubmitting) return
@@ -122,13 +139,13 @@ class CurrencyExchangeViewModel @Inject constructor(
                 val parsed = parser.parse(res.body, state.selectedMarket)
                 updateParsedPage(
                     parsed,
-                    fallbackStatus = parsed.serverMessage ?: if (isBuy) "买单已提交" else "卖单已提交",
+                    fallbackStatus = parsed.serverMessage ?: lstr(if (isBuy) R.string.exchange_status_buy_ok else R.string.exchange_status_sell_ok),
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to submit currency exchange order")
-                _uiState.update { it.copy(isSubmitting = false, errorMessage = e.message ?: "下单失败") }
+                _uiState.update { it.copy(isSubmitting = false, errorMessage = e.message ?: lstr(R.string.exchange_err_place_failed)) }
             }
         }
     }
@@ -143,7 +160,7 @@ class CurrencyExchangeViewModel @Inject constructor(
                     !order.cancelFormAction.isNullOrBlank() -> httpClient.postForm(order.cancelFormAction, order.cancelParams)
                     !order.cancelHref.isNullOrBlank() -> httpClient.get(order.cancelHref)
                     else -> {
-                        _uiState.update { it.copy(isSubmitting = false, errorMessage = "未找到撤单接口") }
+                        _uiState.update { it.copy(isSubmitting = false, errorMessage = lstr(R.string.exchange_err_no_cancel)) }
                         return@launch
                     }
                 }
@@ -154,12 +171,12 @@ class CurrencyExchangeViewModel @Inject constructor(
                     return@launch
                 }
                 val parsed = parser.parse(res.body, state.selectedMarket)
-                updateParsedPage(parsed, fallbackStatus = parsed.serverMessage ?: "已撤单")
+                updateParsedPage(parsed, fallbackStatus = parsed.serverMessage ?: lstr(R.string.exchange_status_cancelled))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to cancel currency exchange order")
-                _uiState.update { it.copy(isSubmitting = false, errorMessage = e.message ?: "撤单失败") }
+                _uiState.update { it.copy(isSubmitting = false, errorMessage = e.message ?: lstr(R.string.exchange_err_cancel_failed)) }
             }
         }
     }
