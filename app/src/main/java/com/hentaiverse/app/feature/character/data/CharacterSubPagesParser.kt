@@ -86,6 +86,9 @@ data class AbilitySlotEntry(
     val equippedAbilityId: String = "",
     val iconSheetUrl: String = "",
     val iconOffsetX: Int = 0,
+    val canUpgrade: Boolean = false,
+    val nextApCost: Int? = null,
+    val nextLevelReq: Int? = null,
 )
 
 data class AbilityEntry(
@@ -448,8 +451,8 @@ class CharacterSubPagesParser @Inject constructor() {
                 parentTitle.contains("Unlock Cost", ignoreCase = true)
             val slotType = detectSlotType(parentStyle, slotNum)
             val parsedArgs = parseOverabilityArgs(onmouseover)
-            val equippedAbilityId = parsedArgs.getOrNull(0)?.trim()?.takeIf { it.all(Char::isDigit) && it != "0" }.orEmpty()
             val name = parsedArgs.getOrNull(1)?.trim().orEmpty()
+            val equippedAbilityId = AbilityDictZh.findAbilityId(name).orEmpty()
             val desc = parsedArgs.getOrNull(2)?.trim().orEmpty()
             val effect = parsedArgs.getOrNull(3)?.let { Jsoup.parse(it).text().trim() }.orEmpty()
             val status = parsedArgs.getOrNull(4)?.trim().orEmpty()
@@ -463,6 +466,30 @@ class CharacterSubPagesParser @Inject constructor() {
                 AbilitySlotType.SPECIAL_PURPLE -> "Purple"
             }
             val (slotIconUrl, slotIconOffsetX) = if (isLocked) "" to 0 else parseAbilitySpriteStyle(el.attr("style"))
+            val isSlotMaxed = status.contains("At Maximum", ignoreCase = true) ||
+                status.contains("Maxed", ignoreCase = true)
+            // 顶部槽位 overability 的第 4 参数(effect)展示的是「当前已解锁等级」的要求，不能直接当下一级要求！
+            // 优先查官方元表 AbilityDictZh.findMeta 的下一档 (curIdx + 1)，否则仅从 status 文本解析。
+            val slotMeta = if (!isLocked && name.isNotBlank()) AbilityDictZh.findMeta(name) else null
+            val curTierLvInEffect = levelReqRegex.find(effect)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val curTierIdx = if (slotMeta != null && curTierLvInEffect != null) {
+                slotMeta.unlockLevels.indexOf(curTierLvInEffect)
+            } else -1
+            val nextTierIdx = if (curTierIdx >= 0) curTierIdx + 1 else -1
+            val reachedMetaMax = slotMeta != null && nextTierIdx >= slotMeta.unlockLevels.size
+            val slotNextLevelReq = when {
+                isLocked || name.isBlank() || isSlotMaxed || reachedMetaMax -> null
+                slotMeta != null && nextTierIdx in slotMeta.unlockLevels.indices -> slotMeta.unlockLevels[nextTierIdx]
+                else -> levelReqRegex.find(status)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            }
+            val slotNextApCost = when {
+                isLocked || name.isBlank() || isSlotMaxed || reachedMetaMax -> null
+                slotMeta != null && nextTierIdx in slotMeta.apCosts.indices -> slotMeta.apCosts[nextTierIdx]
+                else -> apCostRegex.find(status)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            }
+            val slotCanUpgrade = !isLocked && name.isNotBlank() && !isSlotMaxed && !reachedMetaMax &&
+                equippedAbilityId.isNotBlank() &&
+                (slotNextLevelReq != null || status.contains("Upgrade", ignoreCase = true) || status.contains("Unlock", ignoreCase = true))
             slots += AbilitySlotEntry(
                 slotId = rawId,
                 group = group,
@@ -477,6 +504,9 @@ class CharacterSubPagesParser @Inject constructor() {
                 equippedAbilityId = equippedAbilityId,
                 iconSheetUrl = slotIconUrl,
                 iconOffsetX = slotIconOffsetX,
+                canUpgrade = slotCanUpgrade,
+                nextApCost = slotNextApCost,
+                nextLevelReq = slotNextLevelReq,
             )
         }
 

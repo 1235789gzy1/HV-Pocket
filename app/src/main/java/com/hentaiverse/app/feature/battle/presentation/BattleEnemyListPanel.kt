@@ -113,7 +113,11 @@ fun BattleEnemyListHost(
     aiming: Boolean,
     selectedTargetIndex: Int?,
     hitPopups: List<BattleDamagePopup>,
+    friendshipCannonEvent: FriendshipCannonEvent? = null,
+    onFriendshipCannonConsumed: (Long) -> Unit = {},
     showHitEffects: Boolean = true,
+    showMonsterHp: Boolean = true,
+    shortenMonsterHpBars: Boolean = true,
     isActionBusy: Boolean = false,
     pauseHoldSignal: Long = 0L,
     showFriendlySelfAction: Boolean,
@@ -323,6 +327,9 @@ fun BattleEnemyListHost(
                         } else null
                         EnemyCardItem(
                             enemy = enemy,
+                            monsterRefMaxHp = page.monsterRefMaxHp,
+                            showMonsterHp = showMonsterHp,
+                            shortenMonsterHpBars = shortenMonsterHpBars,
                             buffDisplay = buffDisplay,
                             aiming = aiming,
                             isSelected = selectedTargetIndex == enemy.targetIndex ||
@@ -349,7 +356,255 @@ fun BattleEnemyListHost(
                         modifier = Modifier.fillMaxSize().clipToBounds(),
                     )
                 }
+                if (friendshipCannonEvent != null) {
+                    OrbitalFriendshipCannonOverlay(
+                        event = friendshipCannonEvent,
+                        onFinished = { onFriendshipCannonConsumed(friendshipCannonEvent.id) },
+                        modifier = Modifier.fillMaxSize().clipToBounds().zIndex(30f),
+                    )
                 }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 友谊小马炮（Orbital Friendship Cannon）专属炫彩轨道炮爆炸特效 + 渐强重震动：
+ * - 阶段 1（0.00~0.28）：七色彩虹轨道光束从天而降 + 聚能光环
+ * - 阶段 2（0.22~0.78）：超新星白金闪光 + 4 层彩虹冲击波 + 24 道旋转星芒射线 + 42 颗彩虹星尘粒子 + 屏幕震动 + 彩虹标题徽章
+ * - 阶段 3（0.72~1.00）：漫天彩虹星火余烬渐隐
+ */
+@Composable
+private fun OrbitalFriendshipCannonOverlay(
+    event: FriendshipCannonEvent,
+    onFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
+    val progress = remember(event.id) { Animatable(0f) }
+
+    val rainbow = remember {
+        listOf(
+            Color(0xFFFF3B30),
+            Color(0xFFFF9500),
+            Color(0xFFFFCC00),
+            Color(0xFF34C759),
+            Color(0xFF00C7BE),
+            Color(0xFF007AFF),
+            Color(0xFFAF52DE),
+        )
+    }
+
+    // 预生成 42 颗确定性彩虹粒子（角度 / 速度倍率 / 大小 / 颜色索引）
+    val particles = remember(event.id) {
+        val rng = java.util.Random(event.id)
+        List(42) { idx ->
+            val angle = (idx * (2.0 * kotlin.math.PI / 42.0)) + (rng.nextDouble() - 0.5) * 0.22
+            val speed = 0.45f + rng.nextFloat() * 0.85f
+            val radius = 3.5f + rng.nextFloat() * 5.5f
+            val colorIdx = idx % 7
+            val spin = (rng.nextFloat() - 0.5f) * 3.5f
+            arrayOf(angle.toFloat(), speed, radius, colorIdx.toFloat(), spin)
+        }
+    }
+
+    LaunchedEffect(event.id) {
+        runCatching {
+            val vibrator = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                (context.getSystemService(android.content.Context.VIBRATOR_MANAGER_SERVICE) as? android.os.VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(android.content.Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+            }
+            if (vibrator != null && vibrator.hasVibrator()) {
+                val timings = longArrayOf(0L, 45L, 25L, 55L, 25L, 65L, 20L, 170L, 55L, 85L, 45L, 60L)
+                if (vibrator.hasAmplitudeControl()) {
+                    val amps = intArrayOf(0, 95, 0, 145, 0, 210, 0, 255, 0, 185, 0, 110)
+                    vibrator.vibrate(android.os.VibrationEffect.createWaveform(timings, amps, -1))
+                } else {
+                    vibrator.vibrate(android.os.VibrationEffect.createWaveform(timings, -1))
+                }
+            } else {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
+        }.onFailure {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+
+        progress.snapTo(0f)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 1850, easing = LinearEasing),
+        )
+        onFinished()
+    }
+
+    val t = progress.value
+    // 爆炸峰值期的剧烈震动偏移
+    val shakeIntensity = if (t in 0.18f..0.58f) {
+        val local = (t - 0.18f) / 0.40f
+        (1f - local) * 14f
+    } else 0f
+    val shakeX = kotlin.math.sin(t * 140f) * shakeIntensity
+    val shakeY = kotlin.math.cos(t * 115f) * shakeIntensity * 0.7f
+
+    val badgeAlpha = when {
+        t < 0.22f -> 0f
+        t < 0.32f -> (t - 0.22f) / 0.10f
+        t > 0.76f -> ((1f - t) / 0.24f).coerceIn(0f, 1f)
+        else -> 1f
+    }
+    val badgeScale = when {
+        t < 0.22f -> 0.5f
+        t < 0.34f -> 0.5f + ((t - 0.22f) / 0.12f) * 0.68f
+        t < 0.44f -> 1.18f - ((t - 0.34f) / 0.10f) * 0.18f
+        else -> 1f
+    }
+
+    Box(
+        modifier = modifier.offset { IntOffset(shakeX.roundToInt(), shakeY.roundToInt()) },
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val maxDim = kotlin.math.hypot(size.width.toDouble(), size.height.toDouble()).toFloat()
+
+            // 1. 阶段 1 & 2：从天而降的七色彩虹轨道激光柱
+            if (t < 0.52f) {
+                val beamDrop = (t / 0.18f).coerceIn(0f, 1f)
+                val beamFade = if (t < 0.30f) 1f else (1f - (t - 0.30f) / 0.22f).coerceIn(0f, 1f)
+                val beamHalfW = (size.width * 0.14f) * (0.45f + 0.85f * (t / 0.28f).coerceIn(0f, 1f))
+                val beamBottom = cy + (size.height * 0.55f) * beamDrop
+                val bandW = (beamHalfW * 2f) / rainbow.size
+                rainbow.forEachIndexed { idx, col ->
+                    val left = cx - beamHalfW + idx * bandW
+                    drawRect(
+                        color = col.copy(alpha = 0.78f * beamFade),
+                        topLeft = Offset(left, 0f),
+                        size = androidx.compose.ui.geometry.Size(bandW + 1f, beamBottom),
+                    )
+                }
+                // 中心炽白激光核
+                drawRect(
+                    color = Color.White.copy(alpha = 0.88f * beamFade),
+                    topLeft = Offset(cx - beamHalfW * 0.28f, 0f),
+                    size = androidx.compose.ui.geometry.Size(beamHalfW * 0.56f, beamBottom),
+                )
+            }
+
+            // 2. 超新星引爆瞬间全屏虹白闪光
+            if (t in 0.16f..0.48f) {
+                val local = (t - 0.16f) / 0.32f
+                val flashAlpha = if (local < 0.22f) {
+                    (local / 0.22f) * 0.72f
+                } else {
+                    (1f - (local - 0.22f) / 0.78f).coerceIn(0f, 1f) * 0.72f
+                }
+                drawRect(
+                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = flashAlpha),
+                            Color(0xFFFFEE58).copy(alpha = flashAlpha * 0.75f),
+                            Color(0xFFE040FB).copy(alpha = flashAlpha * 0.45f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(cx, cy),
+                        radius = maxDim * 0.75f,
+                    ),
+                )
+            }
+
+            // 3. 24 道旋转星芒射线
+            if (t in 0.18f..0.82f) {
+                val local = (t - 0.18f) / 0.64f
+                val rayAlpha = (1f - local).coerceIn(0f, 1f) * 0.82f
+                val rayLen = maxDim * (0.18f + 0.65f * local)
+                val rotOffset = local * 0.65f
+                for (i in 0 until 24) {
+                    val angle = (i * (2.0 * kotlin.math.PI / 24.0) + rotOffset).toFloat()
+                    val col = rainbow[i % rainbow.size].copy(alpha = rayAlpha)
+                    val end = Offset(
+                        cx + kotlin.math.cos(angle) * rayLen,
+                        cy + kotlin.math.sin(angle) * rayLen,
+                    )
+                    drawLine(
+                        color = col,
+                        start = Offset(cx, cy),
+                        end = end,
+                        strokeWidth = (if (i % 2 == 0) 9f else 4.5f) * (1f - local * 0.65f),
+                    )
+                }
+            }
+
+            // 4. 4 层错峰扩散的彩虹冲击波环
+            for (ring in 0 until 4) {
+                val startT = 0.18f + ring * 0.075f
+                if (t > startT) {
+                    val local = ((t - startT) / 0.56f).coerceIn(0f, 1f)
+                    if (local < 1f) {
+                        val radius = maxDim * 0.68f * (1f - (1f - local) * (1f - local))
+                        val alpha = (1f - local).coerceIn(0f, 1f) * 0.90f
+                        val col = rainbow[(ring * 2) % rainbow.size].copy(alpha = alpha)
+                        drawCircle(
+                            color = col,
+                            radius = radius,
+                            center = Offset(cx, cy),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                width = (18f - ring * 2.5f) * (1f - local * 0.7f),
+                            ),
+                        )
+                    }
+                }
+            }
+
+            // 5. 42 颗四散飞溅的彩虹星尘与光斑粒子
+            if (t > 0.19f) {
+                val local = ((t - 0.19f) / 0.81f).coerceIn(0f, 1f)
+                val easeOut = 1f - (1f - local) * (1f - local)
+                val alpha = if (local > 0.6f) ((1f - local) / 0.4f).coerceIn(0f, 1f) else 1f
+                particles.forEach { p ->
+                    val angle = p[0] + p[4] * local * 0.25f
+                    val dist = maxDim * 0.56f * p[1] * easeOut
+                    val px = cx + kotlin.math.cos(angle) * dist
+                    val py = cy + kotlin.math.sin(angle) * dist + (local * local * 42f)
+                    val twinkle = 0.65f + 0.35f * kotlin.math.sin(local * 26f + p[0] * 5f)
+                    val col = rainbow[p[3].toInt() % rainbow.size].copy(alpha = alpha * twinkle)
+                    val r = p[2] * (1.25f - local * 0.65f)
+                    drawCircle(color = col, radius = r, center = Offset(px, py))
+                    drawCircle(color = Color.White.copy(alpha = alpha * twinkle * 0.75f), radius = r * 0.42f, center = Offset(px, py))
+                }
+            }
+        }
+
+        // 居中震撼彩虹标题徽章
+        if (badgeAlpha > 0.01f) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xE6140A24).copy(alpha = 0.92f * badgeAlpha),
+                border = BorderStroke(
+                    width = 2.dp,
+                    brush = androidx.compose.ui.graphics.Brush.horizontalGradient(rainbow),
+                ),
+                shadowElevation = 10.dp,
+                modifier = Modifier
+                    .rotateWithDevice()
+                    .graphicsLayer {
+                        scaleX = badgeScale
+                        scaleY = badgeScale
+                        alpha = badgeAlpha
+                    },
+            ) {
+                Text(
+                    text = if (language == "zh") "🌈 友谊小马炮！" else "🌈 ORBITAL FRIENDSHIP CANNON!",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Black,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                )
             }
         }
     }
@@ -447,6 +702,9 @@ private fun SlainHitFx(hit: BattleDamagePopup, anchorX: Float, anchorY: Float) {
 @Composable
 private fun EnemyCardItem(
     enemy: BattleEnemy,
+    monsterRefMaxHp: Int?,
+    showMonsterHp: Boolean,
+    shortenMonsterHpBars: Boolean,
     buffDisplay: String,
     aiming: Boolean,
     isSelected: Boolean,
@@ -549,15 +807,36 @@ private fun EnemyCardItem(
                         }
                     }
                     Spacer(Modifier.width(6.dp))
+                    val hpLabel = if (showMonsterHp && enemy.maxHp != null && enemy.estimatedHp != null) {
+                        val fmt = remember { java.text.NumberFormat.getIntegerInstance(java.util.Locale.US) }
+                        "HP ${fmt.format(enemy.estimatedHp)} / ${fmt.format(enemy.maxHp)}"
+                    } else if (enemy.hp.isNotBlank()) {
+                        "HP ${enemy.hp}"
+                    } else {
+                        "HP ${enemy.hpPercent}%"
+                    }
                     Text(
-                        "HP ${enemy.hp}",
+                        hpLabel,
                         style = MaterialTheme.typography.labelMedium,
                         color = ENEMY_HP_COLOR,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
 
-                EnemyStatBar(enemy.hpPercent, ENEMY_HP_COLOR)
+                val hpBarWidthFraction = if (
+                    shortenMonsterHpBars &&
+                    enemy.maxHp != null &&
+                    monsterRefMaxHp != null &&
+                    monsterRefMaxHp > 0 &&
+                    enemy.maxHp < monsterRefMaxHp
+                ) {
+                    (enemy.maxHp.toFloat() / monsterRefMaxHp.toFloat()).coerceIn(0.08f, 1f)
+                } else {
+                    1f
+                }
+                EnemyStatBar(enemy.hpPercent, ENEMY_HP_COLOR, widthFraction = hpBarWidthFraction)
                 EnemyStatBar(enemy.mpPercent, ENEMY_MP_COLOR)
                 EnemyStatBar(enemy.spPercent, ENEMY_SP_COLOR)
 
@@ -657,11 +936,11 @@ private fun FloatingDamageNumber(
 }
 
 @Composable
-private fun EnemyStatBar(percent: Int, color: Color) {
+private fun EnemyStatBar(percent: Int, color: Color, widthFraction: Float = 1f) {
     val fraction = (percent.coerceIn(0, 100)) / 100f
     Box(
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxWidth(widthFraction.coerceIn(0.08f, 1f))
             .height(5.dp)
             .clip(RoundedCornerShape(3.dp))
             .background(color.copy(alpha = 0.16f)),

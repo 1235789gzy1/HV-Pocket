@@ -34,9 +34,15 @@ class BattleRuleEngineTest {
         QuickSkill(skillId = 141, name = "Gale", iconUrl = "", isAvailable = t1Ready),
     )
 
+    private fun elementalTestRules(): List<BattleRule> =
+        BattleRuleEngine.initialDefaultRules() +
+            BattleRuleEngine.basicPresets()
+                .filter { it.id == "tpl_elemental_mage" }
+                .map { it.buildRule() }
+
     @Test
     fun windStaffNestedRule_castsImperilFirstThenFallsThroughT3T2T1() {
-        val rules = BattleRuleEngine.defaultPresets()
+        val rules = elementalTestRules()
         val enemyNoDebuff = BattleEnemy(name = "Goblin", hp = "1000", targetIndex = 1, effects = emptyList())
         val enemyImperiled = BattleEnemy(
             name = "Goblin",
@@ -101,9 +107,9 @@ class BattleRuleEngineTest {
 
     @Test
     fun lowHpRule_triggersGuiAlertBeforeCombatRotation() {
-        val rules = BattleRuleEngine.defaultPresets()
+        val rules = elementalTestRules()
         val enemy = BattleEnemy(name = "Goblin", hp = "1000", targetIndex = 1)
-        val decision = BattleRuleEngine.evaluate(
+        val decisions = BattleRuleEngine.evaluateAll(
             rules,
             BattleRuleContext(
                 equippedWeapon = windStaff,
@@ -113,13 +119,13 @@ class BattleRuleEngineTest {
                 quickSkills = sampleSkills(),
             ),
         )
-        assertTrue(decision is BattleRuleDecision.ShowGuiAlert)
-        assertEquals(GuiAlertSeverity.CRITICAL, (decision as BattleRuleDecision.ShowGuiAlert).severity)
+        val alert = decisions.filterIsInstance<BattleRuleDecision.ShowGuiAlert>().firstOrNull(); assertTrue(alert != null)
+        assertEquals(GuiAlertSeverity.CRITICAL, alert!!.severity)
     }
 
     @Test
     fun weaponPrefixGuard_matchesFourElementalStavesAndSkipsNonElemental() {
-        val rules = BattleRuleEngine.defaultPresets()
+        val rules = elementalTestRules()
         val enemyImperiled = BattleEnemy(
             name = "Goblin",
             hp = "1000",
@@ -173,7 +179,7 @@ class BattleRuleEngineTest {
 
     @Test
     fun battleRuleCodec_roundTripsSingleAndBatchJson() {
-        val presets = BattleRuleEngine.defaultPresets()
+        val presets = BattleRuleEngine.basicPresets().map { it.buildRule() }
         val singleJson = BattleRuleCodec.encodeRule(presets.first())
         val decodedSingle = BattleRuleCodec.decodeImportedRules(singleJson).getOrThrow()
         assertEquals(1, decodedSingle.size)
@@ -271,7 +277,7 @@ class BattleRuleEngineTest {
 
         val dwDecision = BattleRuleEngine.evaluate(
             listOf(dualWieldRule, shieldTankRule),
-            BattleRuleContext(equippedWeapon = mainSword, equippedOffHand = offWakizashi),
+            BattleRuleContext(equippedWeapon = mainSword, equippedOffHand = offWakizashi, selectedEnemy = BattleEnemy(name = "Goblin", hp = "1000", targetIndex = 1)),
         ) as BattleRuleDecision.RunBasicAction
         assertEquals("attack", dwDecision.mode)
 
@@ -309,7 +315,7 @@ class BattleRuleEngineTest {
             quickSkills = quickSkills,
             spells = spells,
         )
-        val decision = BattleRuleEngine.evaluate(BattleRuleEngine.defaultPresets(), ctx)
+        val decision = BattleRuleEngine.evaluate(elementalTestRules(), ctx)
         assertTrue(decision is BattleRuleDecision.CastQuickSkill)
         assertEquals("Downburst", (decision as BattleRuleDecision.CastQuickSkill).skill.name)
     }

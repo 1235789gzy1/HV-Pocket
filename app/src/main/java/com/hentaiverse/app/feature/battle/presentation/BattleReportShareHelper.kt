@@ -10,6 +10,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ScrollView
+import kotlin.math.sqrt
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -105,12 +107,24 @@ internal object BattleReportShareHelper {
             }
         }
 
-        // 用 HorizontalScrollView 包裹，解除竖屏窗口宽度对 ComposeView 的强制压缩（否则 860dp 会被截成 380dp 导致文字省略）
+        // 同时用 ScrollView + HorizontalScrollView 包裹：
+        // - HorizontalScrollView 解除竖屏窗口宽度对 860.dp 的压缩
+        // - ScrollView 解除窗口高度对长战报的截断（否则高度超过屏幕会被裁剪）
+        val verticalScroll = ScrollView(activity).apply {
+            isFillViewport = false
+            addView(
+                composeView,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+        }
         val container = HorizontalScrollView(activity).apply {
             visibility = View.INVISIBLE
             isFillViewport = false
             addView(
-                composeView,
+                verticalScroll,
                 FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -123,15 +137,21 @@ internal object BattleReportShareHelper {
         )
         root.addView(container, lp)
 
-        // 等待两帧确保 Compose 完成真实 860.dp 测量与排版后再绘制 Bitmap，随即卸载临时视图
+        // 等待两帧确保 Compose 完成真实 860.dp 测量与全高排版后再绘制 Bitmap，随即卸载临时视图
         composeView.post {
             composeView.post {
                 try {
                     val w = composeView.width
                     val h = composeView.height
                     if (w > 0 && h > 0) {
-                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                        val maxPixels = 24_000_000.0
+                        val totalPixels = w.toDouble() * h.toDouble()
+                        val scale = if (totalPixels > maxPixels) sqrt(maxPixels / totalPixels).toFloat() else 1f
+                        val bmpW = (w * scale).toInt().coerceAtLeast(1)
+                        val bmpH = (h * scale).toInt().coerceAtLeast(1)
+                        val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
                         val canvas = Canvas(bmp)
+                        if (scale < 1f) canvas.scale(scale, scale)
                         composeView.draw(canvas)
                         val dir = File(context.cacheDir, SHARE_DIR).apply { mkdirs() }
                         val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -150,7 +170,7 @@ internal object BattleReportShareHelper {
                             Intent.createChooser(intent, chooserTitle).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                         )
                     }
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     Timber.w(e, "Failed to capture and share settlement image")
                 } finally {
                     runCatching { root.removeView(container) }

@@ -7,7 +7,10 @@ import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
 import com.hentaiverse.app.core.data.preferences.BattleModuleSlot
 import com.hentaiverse.app.core.data.preferences.UiLayoutConfig
 import com.hentaiverse.app.core.data.preferences.UiLayoutRepository
+import com.hentaiverse.app.core.network.PersistedCookie
 import com.hentaiverse.app.core.network.SessionCookieJar
+import com.hentaiverse.app.feature.battle.data.BattleHistoryDao
+import com.hentaiverse.app.feature.battle.data.BattleHistoryEntity
 import com.hentaiverse.app.feature.battle.data.BattleMacroRepository
 import com.hentaiverse.app.feature.battle.data.BattleRuleRepository
 import com.hentaiverse.app.feature.battle.domain.BattleMacro
@@ -20,6 +23,8 @@ import com.hentaiverse.app.feature.bazaar.data.SentEquipLinkDao
 import com.hentaiverse.app.feature.bazaar.data.SentEquipLinkEntity
 import com.hentaiverse.app.feature.bazaar.data.ShrineHistoryRepository
 import com.hentaiverse.app.feature.bazaar.data.ShrineHistoryState
+import com.hentaiverse.app.feature.character.data.TrainingPlanRepository
+import com.hentaiverse.app.feature.character.data.TrainingPlanState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -31,7 +36,12 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -43,6 +53,30 @@ data class EndpointPingResult(
     val error: String? = null,
 )
 
+@Serializable
+data class BackupExportOptions(
+    val includePreferencesAndLayout: Boolean = true,
+    val includeBattleRules: Boolean = true,
+    val includeBattleMacros: Boolean = true,
+    val includeMonsterLab: Boolean = true,
+    val includeShrine: Boolean = true,
+    val includeMails: Boolean = true,
+    val includeTrainingPlan: Boolean = true,
+    val includeBattleHistory: Boolean = false,
+    val includeCookies: Boolean = false,
+) {
+    val hasAnySelected: Boolean
+        get() = includePreferencesAndLayout ||
+            includeBattleRules ||
+            includeBattleMacros ||
+            includeMonsterLab ||
+            includeShrine ||
+            includeMails ||
+            includeTrainingPlan ||
+            includeBattleHistory ||
+            includeCookies
+}
+
 data class BackupRestoreSummary(
     val memberId: String? = null,
     val rulesCount: Int = 0,
@@ -50,6 +84,9 @@ data class BackupRestoreSummary(
     val mailCount: Int = 0,
     val monsterLogCount: Int = 0,
     val shrineSessionCount: Int = 0,
+    val trainingPlanCount: Int = 0,
+    val battleHistoryCount: Int = 0,
+    val restoredCookies: Boolean = false,
     val restoredPrefs: Boolean = false,
     val restoredLayout: Boolean = false,
 )
@@ -83,22 +120,54 @@ data class AppPreferencesBackup(
 )
 
 @Serializable
-data class AppBackupBundle(
-    val schemaVersion: Int = 2,
+private data class BackupZipManifest(
+    val schemaVersion: Int = 4,
     val appVersion: String = BuildConfig.VERSION_NAME,
-    /** 玩家 Cookie 中的公开数字用户 ID（ipb_member_id），用于多账号防串数据校验，不含密码哈希 */
+    val memberId: String? = null,
+    val exportedAtMillis: Long = System.currentTimeMillis(),
+    val includedFiles: List<String> = emptyList(),
+)
+
+@Serializable
+private data class UiLayoutZipEntry(
+    val persistent: UiLayoutConfig? = null,
+    val isekai: UiLayoutConfig? = null,
+)
+
+@Serializable
+private data class ShrineZipEntry(
+    val persistent: ShrineHistoryState? = null,
+    val isekai: ShrineHistoryState? = null,
+)
+
+@Serializable
+private data class MoogleMailZipEntry(
+    val mails: List<MoogleMailEntity> = emptyList(),
+    val sentEquipLinks: List<SentEquipLinkEntity> = emptyList(),
+)
+
+@Serializable
+data class AppBackupBundle(
+    val schemaVersion: Int = 3,
+    val appVersion: String = BuildConfig.VERSION_NAME,
+    /** 玩家 Cookie 中的公开数字用户 ID（ipb_member_id），用于多账号防串数据校验 */
     val memberId: String? = null,
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val preferences: AppPreferencesBackup? = null,
     val uiLayoutPersistent: UiLayoutConfig? = null,
     val uiLayoutIsekai: UiLayoutConfig? = null,
     val battleRules: List<BattleRule>? = null,
+    val battleRulesIsekai: List<BattleRule>? = null,
     val battleMacros: List<BattleMacro>? = null,
     val moogleMails: List<MoogleMailEntity>? = null,
     val sentEquipLinks: List<SentEquipLinkEntity>? = null,
     val monsterLab: MonsterLabPersistedData? = null,
     val shrinePersistent: ShrineHistoryState? = null,
     val shrineIsekai: ShrineHistoryState? = null,
+    val trainingPlan: TrainingPlanState? = null,
+    val battleHistory: List<BattleHistoryEntity>? = null,
+    /** 仅当用户显式勾选导出 Cookie 时写入，含敏感登录态凭证 */
+    val sessionCookies: List<PersistedCookie>? = null,
 )
 
 /**
@@ -118,6 +187,8 @@ class AppBackupManager @Inject constructor(
     private val sentEquipLinkDao: SentEquipLinkDao,
     private val monsterLabRepo: MonsterLabRepository,
     private val shrineHistoryRepo: ShrineHistoryRepository,
+    private val trainingPlanRepo: TrainingPlanRepository,
+    private val battleHistoryDao: BattleHistoryDao,
     private val okHttpClient: OkHttpClient,
 ) {
     private val json = Json {
@@ -128,8 +199,41 @@ class AppBackupManager @Inject constructor(
 
     fun currentMemberId(): String? = cookieJar.getMemberId()
 
+    fun encodeExportOptions(options: BackupExportOptions): String = json.encodeToString(options)
+
+    fun decodeExportOptions(raw: String): BackupExportOptions =
+        if (raw.isBlank()) BackupExportOptions()
+        else runCatching { json.decodeFromString<BackupExportOptions>(raw) }.getOrElse { BackupExportOptions() }
+
+    private fun isZipBytes(bytes: ByteArray): Boolean =
+        bytes.size >= 4 &&
+            bytes[0] == 0x50.toByte() &&
+            bytes[1] == 0x4B.toByte() &&
+            bytes[2] == 0x03.toByte() &&
+            bytes[3] == 0x04.toByte()
+
     fun peekBackupMemberId(rawJson: String): String? =
         runCatching { json.decodeFromString<AppBackupBundle>(rawJson).memberId?.takeIf { it.isNotBlank() } }.getOrNull()
+
+    fun peekBackupMemberId(bytes: ByteArray): String? {
+        if (bytes.isEmpty()) return null
+        if (isZipBytes(bytes)) {
+            return runCatching {
+                ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
+                    var entry = zis.nextEntry
+                    while (entry != null) {
+                        if (entry.name.equals("manifest.json", ignoreCase = true)) {
+                            val text = zis.readBytes().toString(Charsets.UTF_8)
+                            return@use json.decodeFromString<BackupZipManifest>(text).memberId?.takeIf { it.isNotBlank() }
+                        }
+                        entry = zis.nextEntry
+                    }
+                    null
+                }
+            }.getOrNull()
+        }
+        return peekBackupMemberId(bytes.toString(Charsets.UTF_8))
+    }
 
     private fun shortTimeoutClient(): OkHttpClient = okHttpClient.newBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -182,20 +286,62 @@ class AppBackupManager @Inject constructor(
         }
     }
 
-    /** 导出全量用户配置与历史记录为格式化 JSON 字符串（头部带 ipb_member_id，不含密码哈希）。 */
-    suspend fun exportBackupJson(): String = withContext(Dispatchers.IO) {
-        val prefs = prefsRepo.prefs.first()
-        val (persistentLayout, isekaiLayout) = uiLayoutRepo.exportRawConfigs()
-        val rules = battleRuleRepo.rules.first()
-        val macros = battleMacroRepo.macros.first()
-        val mails = moogleMailDao.getAll()
-        val sentLinks = sentEquipLinkDao.getAll()
-        val monsterData = monsterLabRepo.exportPersistedData()
-        val (shrinePersistent, shrineIsekai) = shrineHistoryRepo.exportStates()
+    /** 打包所选条目为多文件 ZIP 字节流（9 项内容各自独立 JSON + manifest.json，体积小且易于查阅）。 */
+    suspend fun exportBackupZipBytes(
+        options: BackupExportOptions = BackupExportOptions(),
+    ): ByteArray = withContext(Dispatchers.IO) {
+        val bundle = buildBackupBundle(options)
+        val files = linkedMapOf<String, String>()
+        bundle.preferences?.let { files["preferences.json"] = json.encodeToString(it) }
+        if (bundle.uiLayoutPersistent != null || bundle.uiLayoutIsekai != null) {
+            files["ui_layout.json"] = json.encodeToString(
+                UiLayoutZipEntry(bundle.uiLayoutPersistent, bundle.uiLayoutIsekai),
+            )
+        }
+        bundle.battleRules?.let { files["battle_rules.json"] = json.encodeToString(it) }
+        bundle.battleRulesIsekai?.let { files["battle_rules_isekai.json"] = json.encodeToString(it) }
+        bundle.battleMacros?.let { files["battle_macros.json"] = json.encodeToString(it) }
+        bundle.monsterLab?.let { files["monster_lab.json"] = json.encodeToString(it) }
+        if (bundle.shrinePersistent != null || bundle.shrineIsekai != null) {
+            files["shrine.json"] = json.encodeToString(
+                ShrineZipEntry(bundle.shrinePersistent, bundle.shrineIsekai),
+            )
+        }
+        if (bundle.moogleMails != null || bundle.sentEquipLinks != null) {
+            files["moogle_mails.json"] = json.encodeToString(
+                MoogleMailZipEntry(bundle.moogleMails.orEmpty(), bundle.sentEquipLinks.orEmpty()),
+            )
+        }
+        bundle.trainingPlan?.let { files["training_plan.json"] = json.encodeToString(it) }
+        bundle.battleHistory?.let { files["battle_history.json"] = json.encodeToString(it) }
+        bundle.sessionCookies?.let { files["cookies.json"] = json.encodeToString(it) }
 
-        val bundle = AppBackupBundle(
-            memberId = cookieJar.getMemberId(),
-            preferences = AppPreferencesBackup(
+        val manifest = BackupZipManifest(
+            memberId = bundle.memberId,
+            exportedAtMillis = bundle.exportedAtMillis,
+            includedFiles = files.keys.toList(),
+        )
+
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zos ->
+            fun putText(name: String, content: String) {
+                zos.putNextEntry(ZipEntry(name))
+                zos.write(content.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+            putText("manifest.json", json.encodeToString(manifest))
+            files.forEach { (name, content) -> putText(name, content) }
+        }
+        baos.toByteArray()
+    }
+
+    /** 按所选条目构建内存备份包。 */
+    private suspend fun buildBackupBundle(
+        options: BackupExportOptions = BackupExportOptions(),
+    ): AppBackupBundle {
+        val prefsBackup = if (options.includePreferencesAndLayout) {
+            val prefs = prefsRepo.prefs.first()
+            AppPreferencesBackup(
                 language = prefs.language,
                 themeMode = prefs.themeMode,
                 dynamicColor = prefs.dynamicColor,
@@ -220,24 +366,116 @@ class AppBackupManager @Inject constructor(
                 proxyPort = prefs.proxyPort,
                 proxyUser = prefs.proxyUser,
                 proxyPass = prefs.proxyPass,
-            ),
+            )
+        } else null
+        val (persistentLayout, isekaiLayout) = if (options.includePreferencesAndLayout) {
+            uiLayoutRepo.exportRawConfigs()
+        } else null to null
+        val rules = if (options.includeBattleRules) battleRuleRepo.rules.first() else null
+        val rulesIsekai = if (options.includeBattleRules) battleRuleRepo.isekaiRules.first() else null
+        val macros = if (options.includeBattleMacros) battleMacroRepo.macros.first() else null
+        val mails = if (options.includeMails) moogleMailDao.getAll() else null
+        val sentLinks = if (options.includeMails) sentEquipLinkDao.getAll() else null
+        val monsterData = if (options.includeMonsterLab) monsterLabRepo.exportPersistedData() else null
+        val (shrinePersistent, shrineIsekai) = if (options.includeShrine) {
+            shrineHistoryRepo.exportStates()
+        } else null to null
+        val trainingPlan = if (options.includeTrainingPlan) trainingPlanRepo.exportState() else null
+        val battleHistory = if (options.includeBattleHistory) battleHistoryDao.getAll() else null
+        val cookies = if (options.includeCookies) cookieJar.exportPersistedCookies() else null
+
+        return AppBackupBundle(
+            memberId = cookieJar.getMemberId(),
+            preferences = prefsBackup,
             uiLayoutPersistent = persistentLayout,
             uiLayoutIsekai = isekaiLayout,
             battleRules = rules,
+            battleRulesIsekai = rulesIsekai,
             battleMacros = macros,
             moogleMails = mails,
             sentEquipLinks = sentLinks,
             monsterLab = monsterData,
             shrinePersistent = shrinePersistent,
             shrineIsekai = shrineIsekai,
+            trainingPlan = trainingPlan,
+            battleHistory = battleHistory,
+            sessionCookies = cookies,
         )
-        json.encodeToString(bundle)
+    }
+
+    /** 兼容旧调用：导出单文件 JSON 字符串。 */
+    suspend fun exportBackupJson(
+        options: BackupExportOptions = BackupExportOptions(),
+    ): String = withContext(Dispatchers.IO) {
+        json.encodeToString(buildBackupBundle(options))
+    }
+
+    /** 自动识别新版多文件 ZIP 备份与旧版单文件 JSON 备份并恢复。 */
+    suspend fun importBackupBytes(bytes: ByteArray): Result<BackupRestoreSummary> = withContext(Dispatchers.IO) {
+        runCatching {
+            val bundle = if (isZipBytes(bytes)) {
+                decodeZipToBundle(bytes)
+            } else {
+                json.decodeFromString<AppBackupBundle>(bytes.toString(Charsets.UTF_8))
+            }
+            applyBackupBundle(bundle)
+        }
+    }
+
+    private fun decodeZipToBundle(bytes: ByteArray): AppBackupBundle {
+        val entries = mutableMapOf<String, String>()
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                if (!entry.isDirectory) {
+                    entries[entry.name.lowercase()] = zis.readBytes().toString(Charsets.UTF_8)
+                }
+                entry = zis.nextEntry
+            }
+        }
+        val manifest = entries["manifest.json"]?.let { json.decodeFromString<BackupZipManifest>(it) }
+        val prefs = entries["preferences.json"]?.let { json.decodeFromString<AppPreferencesBackup>(it) }
+        val layout = entries["ui_layout.json"]?.let { json.decodeFromString<UiLayoutZipEntry>(it) }
+        val rules = entries["battle_rules.json"]?.let { json.decodeFromString<List<BattleRule>>(it) }
+        val rulesIsekai = entries["battle_rules_isekai.json"]?.let { json.decodeFromString<List<BattleRule>>(it) }
+        val macros = entries["battle_macros.json"]?.let { json.decodeFromString<List<BattleMacro>>(it) }
+        val monsterLab = entries["monster_lab.json"]?.let { json.decodeFromString<MonsterLabPersistedData>(it) }
+        val shrine = entries["shrine.json"]?.let { json.decodeFromString<ShrineZipEntry>(it) }
+        val mailEntry = entries["moogle_mails.json"]?.let { json.decodeFromString<MoogleMailZipEntry>(it) }
+        val training = entries["training_plan.json"]?.let { json.decodeFromString<TrainingPlanState>(it) }
+        val history = entries["battle_history.json"]?.let { json.decodeFromString<List<BattleHistoryEntity>>(it) }
+        val cookies = entries["cookies.json"]?.let { json.decodeFromString<List<PersistedCookie>>(it) }
+
+        return AppBackupBundle(
+            schemaVersion = manifest?.schemaVersion ?: 4,
+            appVersion = manifest?.appVersion ?: BuildConfig.VERSION_NAME,
+            memberId = manifest?.memberId,
+            exportedAtMillis = manifest?.exportedAtMillis ?: System.currentTimeMillis(),
+            preferences = prefs,
+            uiLayoutPersistent = layout?.persistent,
+            uiLayoutIsekai = layout?.isekai,
+            battleRules = rules,
+            battleRulesIsekai = rulesIsekai,
+            battleMacros = macros,
+            moogleMails = mailEntry?.mails,
+            sentEquipLinks = mailEntry?.sentEquipLinks,
+            monsterLab = monsterLab,
+            shrinePersistent = shrine?.persistent,
+            shrineIsekai = shrine?.isekai,
+            trainingPlan = training,
+            battleHistory = history,
+            sessionCookies = cookies,
+        )
     }
 
     /** 从 JSON 字符串恢复全部配置与历史记录。 */
     suspend fun importBackupJson(rawJson: String): Result<BackupRestoreSummary> = withContext(Dispatchers.IO) {
         runCatching {
-            val bundle = json.decodeFromString<AppBackupBundle>(rawJson)
+            applyBackupBundle(json.decodeFromString<AppBackupBundle>(rawJson))
+        }
+    }
+
+    private suspend fun applyBackupBundle(bundle: AppBackupBundle): BackupRestoreSummary {
             var restoredPrefs = false
             bundle.preferences?.let { p ->
                 val order = BattleModuleSlot.parseOrder(p.battleLayoutOrder.joinToString(","))
@@ -274,10 +512,15 @@ class AppBackupManager @Inject constructor(
                 uiLayoutRepo.restoreRawConfigs(bundle.uiLayoutPersistent, bundle.uiLayoutIsekai)
                 restoredLayout = true
             }
-            val rulesCount = bundle.battleRules?.let { rules ->
-                battleRuleRepo.saveRules(rules)
+            val persistentRulesCount = bundle.battleRules?.let { rules ->
+                battleRuleRepo.saveRules(rules, isIsekai = false)
                 rules.size
             } ?: 0
+            val isekaiRulesCount = bundle.battleRulesIsekai?.let { rules ->
+                battleRuleRepo.saveRules(rules, isIsekai = true)
+                rules.size
+            } ?: 0
+            val rulesCount = persistentRulesCount + isekaiRulesCount
             val macrosCount = bundle.battleMacros?.let { macros ->
                 battleMacroRepo.saveMacros(macros)
                 macros.size
@@ -299,18 +542,34 @@ class AppBackupManager @Inject constructor(
                 shrineSessionCount = (bundle.shrinePersistent?.sessions?.size ?: 0) +
                     (bundle.shrineIsekai?.sessions?.size ?: 0)
             }
+            val trainingPlanCount = bundle.trainingPlan?.let { tp ->
+                trainingPlanRepo.restoreState(tp)
+                tp.items.size
+            } ?: 0
+            val battleHistoryCount = bundle.battleHistory?.let { history ->
+                if (history.isNotEmpty()) battleHistoryDao.insertAll(history)
+                history.size
+            } ?: 0
+            val restoredCookies = bundle.sessionCookies?.let { cookies ->
+                if (cookies.isNotEmpty()) {
+                    cookieJar.importPersistedCookies(cookies)
+                    true
+                } else false
+            } ?: false
 
-            BackupRestoreSummary(
+            return BackupRestoreSummary(
                 memberId = bundle.memberId,
                 rulesCount = rulesCount,
                 macrosCount = macrosCount,
                 mailCount = mailCount,
                 monsterLogCount = monsterLogCount,
                 shrineSessionCount = shrineSessionCount,
+                trainingPlanCount = trainingPlanCount,
+                battleHistoryCount = battleHistoryCount,
+                restoredCookies = restoredCookies,
                 restoredPrefs = restoredPrefs,
                 restoredLayout = restoredLayout,
             )
-        }
     }
 
     private fun buildWebDavFileUrl(baseUrl: String, fileName: String): String {
@@ -353,18 +612,19 @@ class AppBackupManager @Inject constructor(
         }
     }
 
-    /** 将当前全量备份上传到 WebDAV（PUT）。 */
+    /** 将当前所选备份条目打包为 ZIP 上传到 WebDAV（PUT）。 */
     suspend fun uploadToWebDav(
         baseUrl: String,
         user: String,
         pass: String,
         fileName: String,
+        options: BackupExportOptions = BackupExportOptions(),
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val targetUrl = buildWebDavFileUrl(baseUrl, fileName)
-            val payload = exportBackupJson()
+            val payload = exportBackupZipBytes(options)
             val client = shortTimeoutClient()
-            val body = payload.toRequestBody("application/json; charset=utf-8".toMediaType())
+            val body = payload.toRequestBody("application/zip".toMediaType())
             val reqBuilder = Request.Builder()
                 .url(targetUrl)
                 .put(body)
@@ -372,7 +632,7 @@ class AppBackupManager @Inject constructor(
 
             client.newCall(reqBuilder.build()).execute().use { resp ->
                 if (resp.isSuccessful || resp.code == 201 || resp.code == 204) {
-                    val kb = payload.toByteArray(Charsets.UTF_8).size / 1024.0
+                    val kb = payload.size / 1024.0
                     val uidTag = cookieJar.getMemberId()?.let { " · UID $it" }.orEmpty()
                     "上传成功 (${String.format("%.1f", kb)} KB$uidTag · HTTP ${resp.code})"
                 } else {
@@ -382,13 +642,13 @@ class AppBackupManager @Inject constructor(
         }
     }
 
-    /** 从 WebDAV 下载原始 JSON 文本（供 UI 校验 UID 后再执行恢复）。 */
-    suspend fun downloadWebDavRawJson(
+    /** 从 WebDAV 下载原始备份字节流（兼容新版 .zip 与旧版 .json）。 */
+    suspend fun downloadWebDavBytes(
         baseUrl: String,
         user: String,
         pass: String,
         fileName: String,
-    ): Result<String> = withContext(Dispatchers.IO) {
+    ): Result<ByteArray> = withContext(Dispatchers.IO) {
         runCatching {
             val targetUrl = buildWebDavFileUrl(baseUrl, fileName)
             val client = shortTimeoutClient()
@@ -397,12 +657,20 @@ class AppBackupManager @Inject constructor(
                 .get()
             authHeader(user, pass)?.let { reqBuilder.header("Authorization", it) }
 
-            val rawJson = client.newCall(reqBuilder.build()).execute().use { resp ->
+            val bytes = client.newCall(reqBuilder.build()).execute().use { resp ->
                 if (!resp.isSuccessful) error("下载失败 (HTTP ${resp.code})")
-                resp.body?.string().orEmpty()
+                resp.body?.bytes() ?: ByteArray(0)
             }
-            require(rawJson.isNotBlank()) { "云端备份文件为空" }
-            rawJson
+            require(bytes.isNotEmpty()) { "云端备份文件为空" }
+            bytes
         }
     }
+
+    /** 兼容旧调用：从 WebDAV 下载原始 JSON 文本。 */
+    suspend fun downloadWebDavRawJson(
+        baseUrl: String,
+        user: String,
+        pass: String,
+        fileName: String,
+    ): Result<String> = downloadWebDavBytes(baseUrl, user, pass, fileName).map { it.toString(Charsets.UTF_8) }
 }

@@ -54,6 +54,16 @@ class CharacterEquipmentViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(CharacterEquipmentUiState())
     val uiState: StateFlow<CharacterEquipmentUiState> = _uiState.asStateFlow()
 
+    /** 当前玩家等级（用于装备对比时对无等级装备默认按当前玩家等级缩放）。 */
+    val playerLevel: StateFlow<Int?> = overviewRepository.state
+        .let { flow ->
+            kotlinx.coroutines.flow.MutableStateFlow(flow.value.page?.levelNumber).also { out ->
+                viewModelScope.launch {
+                    flow.collect { out.value = it.page?.levelNumber }
+                }
+            }
+        }
+
     private var hasLoadedOnce = false
 
     fun ensureLoaded() {

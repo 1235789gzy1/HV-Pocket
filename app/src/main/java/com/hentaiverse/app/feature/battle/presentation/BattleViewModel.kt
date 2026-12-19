@@ -68,6 +68,15 @@ import kotlinx.serialization.json.put
 import timber.log.Timber
 import javax.inject.Inject
 
+data class BattleLevelUpEvent(
+    val level: Int,
+    val id: Long = System.nanoTime(),
+)
+
+data class FriendshipCannonEvent(
+    val id: Long = System.nanoTime(),
+)
+
 internal data class BattleUiState(
     val page: BattlePage? = null,
     val isLoading: Boolean = false,
@@ -89,9 +98,13 @@ internal data class BattleUiState(
     /** 待玩家二次确认的逃跑请求（非 null 时弹出确认框）。 */
     val pendingFleeSkill: QuickSkill? = null,
     val latestHitPopups: List<BattleDamagePopup> = emptyList(),
+    val levelUpEvent: BattleLevelUpEvent? = null,
+    val friendshipCannonEvent: FriendshipCannonEvent? = null,
     val ruleAlert: BattleRuleDecision.ShowGuiAlert? = null,
     val ruleToast: String? = null,
     val pauseHoldSignal: Long = 0L,
+    /** 当前正在运行的「循环判断（本轮）」规则 ID（非 null 时按钮高亮并支持一键停止）。 */
+    val activeLoopRuleId: String? = null,
 )
 
 /**
@@ -124,6 +137,22 @@ class BattleViewModel @Inject constructor(
     internal val uiState: StateFlow<BattleUiState> = _uiState.asStateFlow()
 
     private var sequenceJob: Job? = null
+    private var fetchJob: Job? = null
+    private var fetchIsBackgroundPoll: Boolean = false
+    private var lastCelebratedLevel: Int = 0
+    private var debugTestLevel: Int = 72
+
+    fun consumeLevelUpEvent(id: Long) {
+        if (_uiState.value.levelUpEvent?.id == id) {
+            _uiState.value = _uiState.value.copy(levelUpEvent = null)
+        }
+    }
+
+    fun consumeFriendshipCannonEvent(id: Long) {
+        if (_uiState.value.friendshipCannonEvent?.id == id) {
+            _uiState.value = _uiState.value.copy(friendshipCannonEvent = null)
+        }
+    }
 
     /** 多步宏 / 多动作规则正在串行执行时拒绝并发重入。 */
     private fun isSequenceActive(): Boolean = sequenceJob?.isActive == true
@@ -147,8 +176,16 @@ class BattleViewModel @Inject constructor(
     val appPrefs: StateFlow<AppPreferences> = appPreferencesRepository.prefs
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppPreferences())
 
-    val battleRules: StateFlow<List<BattleRule>> = battleRuleRepository.rules
-        .stateIn(viewModelScope, SharingStarted.Eagerly, BattleRuleEngine.defaultPresets())
+    /** 当前活跃世界（主世界 / 异世界）的战斗规则与快捷按钮流，主/异世界完全隔离。 */
+    val battleRules: StateFlow<List<BattleRule>> = kotlinx.coroutines.flow.combine(
+        battleRuleRepository.rules,
+        battleRuleRepository.isekaiRules,
+        battleWorldSession.isekaiFlow,
+        appPreferencesRepository.prefs,
+    ) { persistent, isekai, lockedIsekai, prefs ->
+        val useIsekai = lockedIsekai ?: prefs.isekaiMode
+        if (useIsekai) isekai else persistent
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val battleMacros: StateFlow<List<BattleMacro>> = battleMacroRepository.macros
         .stateIn(viewModelScope, SharingStarted.Eagerly, BattleMacroEngine.defaultMacros())
@@ -166,6 +203,8 @@ class BattleViewModel @Inject constructor(
 
     fun setBattleBuffDisplay(mode: String) = viewModelScope.launch { appPreferencesRepository.setBattleBuffDisplay(mode) }
     fun setBattleShowHitEffects(enabled: Boolean) = viewModelScope.launch { appPreferencesRepository.setBattleShowHitEffects(enabled) }
+    fun setBattleShowMonsterHp(enabled: Boolean) = viewModelScope.launch { appPreferencesRepository.setBattleShowMonsterHp(enabled) }
+    fun setBattleShortenMonsterHpBars(enabled: Boolean) = viewModelScope.launch { appPreferencesRepository.setBattleShortenMonsterHpBars(enabled) }
     fun setBattleShowStatusBar(enabled: Boolean) = viewModelScope.launch { appPreferencesRepository.setBattleShowStatusBar(enabled) }
     fun setBattleShowEnemyList(enabled: Boolean) = viewModelScope.launch { appPreferencesRepository.setBattleShowEnemyList(enabled) }
     fun setBattleShowQuickBar(enabled: Boolean) = viewModelScope.launch { appPreferencesRepository.setBattleShowQuickBar(enabled) }
@@ -181,7 +220,6 @@ class BattleViewModel @Inject constructor(
     fun importBattleRules(rawJson: String, onResult: (Result<Int>) -> Unit) = viewModelScope.launch {
         onResult(battleRuleRepository.importFromJson(rawJson))
     }
-    fun resetBattleRules() = viewModelScope.launch { battleRuleRepository.resetDefaults() }
     fun toggleBattleMacro(id: String, enabled: Boolean) = viewModelScope.launch { battleMacroRepository.toggleMacro(id, enabled) }
     fun moveBattleMacro(id: String, delta: Int) = viewModelScope.launch { battleMacroRepository.moveMacro(id, delta) }
     fun deleteBattleMacro(id: String) = viewModelScope.launch { battleMacroRepository.deleteMacro(id) }
@@ -317,6 +355,7 @@ class BattleViewModel @Inject constructor(
         is BattleRuleDecision.ShowGuiAlert -> {
             _uiState.value = _uiState.value.copy(
                 ruleAlert = decision,
+                activeLoopRuleId = null,
                 pauseHoldSignal = System.currentTimeMillis(),
             )
             false
@@ -335,6 +374,15 @@ class BattleViewModel @Inject constructor(
             false
         }
 
+        is BattleRuleDecision.StopAllLoops -> {
+            _uiState.value = _uiState.value.copy(
+                activeLoopRuleId = null,
+                pauseHoldSignal = System.currentTimeMillis(),
+                ruleToast = decision.message.ifBlank { "已停止所有循环（${decision.ruleName}）" },
+            )
+            true
+        }
+
         is BattleRuleDecision.PlaySound -> {
             alertFeedbackPlayer.play(decision.sound, decision.volumePercent)
             true
@@ -351,22 +399,44 @@ class BattleViewModel @Inject constructor(
 
     fun dismissRuleToast() { _uiState.value = _uiState.value.copy(ruleToast = null) }
 
-    /**
-     * 按当前已启用的条件判断规则执行一步半自动操作（类 MB 单击推进）。
-     * 当 [fallbackBasicAttack] 为 true（单纯点击怪物时）：若无规则命中，自动退回普通攻击/法杖敲击（与原版网页一致）。
-     */
-    fun executeRuleStep(selectedTargetIndex: Int?, fallbackBasicAttack: Boolean = false) {
-        val state = _uiState.value
-        val page = state.page ?: return
-        // 爆火花弹窗未确认时禁止任何自动/半自动动作
-        if (state.showSparkAlert) return
-        if (state.isSubmitting || state.isLoading || state.settlement != null || state.isRiddle || state.isFinished) return
+    /** 手动立即中止当前正在运行的「循环判断（本轮）」任务。 */
+    fun stopActiveRuleLoop(toastMessage: String? = "已停止本轮循环") {
+        sequenceJob?.cancel()
+        sequenceJob = null
+        _uiState.value = _uiState.value.copy(
+            activeLoopRuleId = null,
+            ruleToast = toastMessage ?: _uiState.value.ruleToast,
+        )
+    }
 
+    /** 若当前有后台定时轮询刷新在跑，立即取消并解锁，绝不阻塞用户手动操作。 */
+    private fun cancelBackgroundFetchIfRunning() {
+        if (fetchIsBackgroundPoll && fetchJob?.isActive == true) {
+            fetchJob?.cancel()
+            fetchJob = null
+            fetchIsBackgroundPoll = false
+            if (_uiState.value.isLoading) {
+                _uiState.value = _uiState.value.copy(isLoading = false)
+            }
+        }
+    }
+
+    /** 用户发起任何手动操作（点击怪物/放技能/用物品/切页面等）时立即中止当前循环。 */
+    fun cancelActiveLoopForUserAction() {
+        cancelBackgroundFetchIfRunning()
+        if (_uiState.value.activeLoopRuleId != null) {
+            sequenceJob?.cancel()
+            sequenceJob = null
+            _uiState.value = _uiState.value.copy(activeLoopRuleId = null)
+        }
+    }
+
+    private fun buildRuleContext(page: BattlePage, selectedTargetIndex: Int?): BattleRuleContext {
         val target = page.enemies.firstOrNull { it.targetIndex == selectedTargetIndex }
             ?: page.enemies.firstOrNull()
         val battleMainHand = equippedGearCache.mainHandForWorld(page.isIsekaiWorld)
         val battleOffHand = equippedGearCache.offHandForWorld(page.isIsekaiWorld)
-        val context = BattleRuleContext(
+        return BattleRuleContext(
             equippedWeapon = battleMainHand,
             equippedOffHand = battleOffHand,
             playerVitals = page.vitals,
@@ -380,8 +450,83 @@ class BattleViewModel @Inject constructor(
             roundNumber = ledger.round?.current ?: 1,
             battleType = resolveCurrentBattleType(),
         )
+    }
 
-        val decisions = BattleRuleEngine.evaluateAll(battleRules.value, context)
+    private suspend fun executeDecisionList(decisions: List<BattleRuleDecision>): Boolean {
+        for (decision in decisions) {
+            if (!canContinueBattleSequence()) return false
+            val keepGoing = applyRuleDecision(decision)
+            if (!keepGoing) return false
+            val isInstantFeedback = decision is BattleRuleDecision.Vibrate ||
+                decision is BattleRuleDecision.PlaySound ||
+                decision is BattleRuleDecision.ShowGuiToast
+            if (!isInstantFeedback) {
+                delay(RULE_ACTION_GAP_MS)
+            }
+        }
+        return true
+    }
+
+    /**
+     * 在当前轮次内循环重判 [loopNode]：
+     * 每次动作完成后重新读取最新战场状态；换轮、出现「下一轮」按钮、条件不再满足或触发提醒/火花时立即停止并重置。
+     */
+    private suspend fun runSingleRoundLoop(
+        loopNode: BattleRule,
+        loopOwnerId: String,
+        startRound: Int,
+        initialTargetIndex: Int? = null,
+    ) {
+        _uiState.value = _uiState.value.copy(activeLoopRuleId = loopOwnerId)
+        try {
+            var turns = 0
+            while (turns < 60) {
+                if (!canContinueBattleSequence()) break
+                val curState = _uiState.value
+                val curPage = curState.page ?: break
+                // 换轮或本轮结束等待进入下一轮时，强制停止并重置（绝不跨轮全自动）
+                if (curState.canAdvanceRound) break
+                val curRound = ledger.round?.current ?: 1
+                if (curRound != startRound) break
+
+                val freshCtx = buildRuleContext(curPage, initialTargetIndex)
+                val turnDecisions = BattleRuleEngine.evaluateLoopNodeTurn(loopNode, freshCtx)
+                if (turnDecisions.isEmpty()) break
+
+                val ok = executeDecisionList(turnDecisions)
+                if (!ok) break
+                // 若本回合执行了「停止所有循环」或用户已手动中止，立刻退出循环
+                if (_uiState.value.activeLoopRuleId != loopOwnerId) break
+                turns++
+            }
+        } finally {
+            if (_uiState.value.activeLoopRuleId == loopOwnerId) {
+                _uiState.value = _uiState.value.copy(activeLoopRuleId = null)
+            }
+        }
+    }
+
+    /**
+     * 按当前已启用的条件判断规则执行一步半自动操作（类 MB 单击推进）。
+     * 当 [fallbackBasicAttack] 为 true（单纯点击怪物时）：若无规则命中，自动退回普通攻击/法杖敲击（与原版网页一致）。
+     */
+    fun executeRuleStep(selectedTargetIndex: Int?, fallbackBasicAttack: Boolean = false) {
+        cancelBackgroundFetchIfRunning()
+        if (_uiState.value.activeLoopRuleId != null) {
+            stopActiveRuleLoop("检测到手动操作，已停止本轮循环")
+            return
+        }
+        val state = _uiState.value
+        val page = state.page ?: return
+        // 爆火花弹窗未确认时禁止任何自动/半自动动作
+        if (state.showSparkAlert) return
+        if (state.isSubmitting || state.isLoading || state.settlement != null || state.isRiddle || state.isFinished) return
+
+        val context = buildRuleContext(page, selectedTargetIndex)
+        val target = context.selectedEnemy
+        val battleMainHand = context.equippedWeapon
+
+        val (decisions, loopNode) = BattleRuleEngine.evaluateTapWithLoop(battleRules.value, context)
         if (decisions.isEmpty()) {
             if (fallbackBasicAttack && target != null) {
                 if (!battleMainHand.isKnown &&
@@ -402,12 +547,56 @@ class BattleViewModel @Inject constructor(
 
         // 一条规则可以配置多个动作：按顺序串行提交，任一动作失败或战斗中断即停止剩余动作。
         if (isSequenceActive()) return
+        val startRound = ledger.round?.current ?: 1
         sequenceJob = viewModelScope.launch {
-            for (decision in decisions) {
-                if (!canContinueBattleSequence()) break
-                val keepGoing = applyRuleDecision(decision)
-                if (!keepGoing) break
-                delay(RULE_ACTION_GAP_MS)
+            val ok = executeDecisionList(decisions)
+            if (ok && loopNode != null) {
+                runSingleRoundLoop(
+                    loopNode = loopNode,
+                    loopOwnerId = loopNode.id,
+                    startRound = startRound,
+                    initialTargetIndex = selectedTargetIndex,
+                )
+            }
+        }
+    }
+
+    /**
+     * 执行「战斗快捷按钮」触发的条件判断规则（合并原快捷宏能力）：
+     * - 若该按钮对应的本轮循环正在运行，再次点击立即中止；
+     * - 否则先执行一次性动作（振动/补魔药/三长效等），再对命中的「循环判断（本轮）」节点逐回合重判直到换轮或条件不满足。
+     */
+    fun executeButtonRule(rule: BattleRule) {
+        if (_uiState.value.activeLoopRuleId == rule.id) {
+            stopActiveRuleLoop("已停止「${rule.effectiveButtonLabel}」")
+            return
+        }
+        cancelActiveLoopForUserAction()
+        val state = _uiState.value
+        val page = state.page ?: return
+        if (state.showSparkAlert) return
+        if (state.isSubmitting || state.isLoading || state.settlement != null || state.isRiddle || state.isFinished) return
+
+        val context = buildRuleContext(page, selectedTargetIndex = null)
+        val plan = BattleRuleEngine.planButtonRule(rule, context)
+        if (plan.immediateDecisions.isEmpty() && plan.loopNodes.isEmpty()) {
+            _uiState.value = _uiState.value.copy(
+                ruleToast = "「${rule.effectiveButtonLabel}」当前无需执行或条件未满足",
+            )
+            return
+        }
+        if (isSequenceActive()) return
+        val startRound = ledger.round?.current ?: 1
+        sequenceJob = viewModelScope.launch {
+            val ok = executeDecisionList(plan.immediateDecisions)
+            if (!ok) return@launch
+            for (loopNode in plan.loopNodes) {
+                runSingleRoundLoop(
+                    loopNode = loopNode,
+                    loopOwnerId = rule.id,
+                    startRound = startRound,
+                    initialTargetIndex = null,
+                )
             }
         }
     }
@@ -571,9 +760,24 @@ class BattleViewModel @Inject constructor(
         val mp = vitalToLong(vitals.mp)
         val sp = vitalToLong(vitals.sp)
         if (hp == null && mp == null && sp == null) return vitals
+
+        // 强退重进中途战斗时，当前三围可能并非满值；用 HV 血条真实百分比反推上限，避免把残血/残蓝当成 100% 基准！
+        fun estimateInitialMax(current: Long?, barPct: Int): Long {
+            if (current == null || current <= 0L) return 0L
+            return if (barPct in 1..99) {
+                kotlin.math.round(current * 100.0 / barPct).toLong().coerceAtLeast(current)
+            } else {
+                current
+            }
+        }
+
         val base = vitalsBaseline
         val next = if (base == null) {
-            VitalsBaseline(hp = hp ?: 0L, mp = mp ?: 0L, sp = sp ?: 0L)
+            VitalsBaseline(
+                hp = estimateInitialMax(hp, vitals.hpPercent),
+                mp = estimateInitialMax(mp, vitals.mpPercent),
+                sp = estimateInitialMax(sp, vitals.spPercent),
+            )
         } else {
             VitalsBaseline(
                 hp = maxOf(base.hp, hp ?: 0L),
@@ -646,6 +850,7 @@ class BattleViewModel @Inject constructor(
         val quickSkills = listOf(
             QuickSkill(313, "Full-Cure", "/y/a/fullcure.png", "Q", isFriendly = true, isAvailable = true),
             QuickSkill(212, "Weaken", "/y/a/weaken.png", "1", isFriendly = false, isAvailable = true),
+            QuickSkill(1111, "Orbital Friendship Cannon", "/y/a/sofc.png", "F", isFriendly = false, isAvailable = true),
             QuickSkill(213, "Imperil", "/y/a/imperil.png", "2", isFriendly = false, isAvailable = true),
             QuickSkill(141, "Gale", "/y/a/gale.png", "3", isFriendly = false, isAvailable = true),
             QuickSkill(142, "Downburst", "/y/a/downburst.png", "4", isFriendly = false, isAvailable = true),
@@ -659,7 +864,6 @@ class BattleViewModel @Inject constructor(
             QuickSkill(412, "Haste", "/y/a/haste.png", "R", isFriendly = true, isAvailable = true),
             QuickSkill(413, "Shadow Veil", "/y/a/shadowveil.png", "T", isFriendly = true, isAvailable = true),
             QuickSkill(423, "Spirit Shield", "/y/a/spiritshield.png", "Y", isFriendly = true, isAvailable = true),
-            QuickSkill(1111, "Orbital Friendship Cannon", "/y/a/ofc.png", "F", isFriendly = false, isAvailable = true),
         )
         val spells = quickSkills.map { qs ->
             Spell(
@@ -752,6 +956,7 @@ class BattleViewModel @Inject constructor(
                 overchargePercent = 175,
                 overchargeOrbs = 7.0f,
                 spiritStanceActive = false,
+                expPercent = 0.68f,
             ),
             playerEffects = listOf(
                 BattleEffect("Spark of Life", "/y/e/sparklife.png", durationTurns = 48),
@@ -797,15 +1002,36 @@ class BattleViewModel @Inject constructor(
         return rate
     }
 
-    fun fetchBattle() {
+    fun fetchBattle(userInitiated: Boolean = false) {
         if (isDebugTestMode) return
+        if (userInitiated) {
+            cancelActiveLoopForUserAction()
+            // 手动点刷新时允许强行中止上一次卡住的刷新请求并立即重拉
+            if (fetchJob?.isActive == true) {
+                fetchJob?.cancel()
+                fetchJob = null
+                fetchIsBackgroundPoll = false
+            }
+            val state = _uiState.value
+            if (state.isSubmitting || state.isFinished || state.isRiddle ||
+                state.settlement != null || state.canAdvanceRound) return
+            fetchIsBackgroundPoll = false
+            fetchJob = viewModelScope.launch { doFetchBattle(silent = false) }
+            return
+        }
+        if (_uiState.value.activeLoopRuleId != null) {
+            // 本轮循环正在主动推进战斗，后台定时轮询跳过，避免干扰或误停循环
+            return
+        }
         val state = _uiState.value
-        if (state.isLoading || state.isSubmitting || state.isFinished || state.isRiddle ||
-            state.settlement != null || state.canAdvanceRound) return
-        viewModelScope.launch { doFetchBattle() }
+        if (state.isLoading || state.isSubmitting || fetchJob?.isActive == true ||
+            state.isFinished || state.isRiddle || state.settlement != null || state.canAdvanceRound) return
+        fetchIsBackgroundPoll = true
+        fetchJob = viewModelScope.launch { doFetchBattle(silent = state.page != null) }
     }
 
     fun advanceRound() {
+        cancelActiveLoopForUserAction()
         val state = _uiState.value
         if (!state.canAdvanceRound || state.isLoading || state.isSubmitting || state.settlement != null) return
         viewModelScope.launch { doFetchBattle() }
@@ -867,8 +1093,11 @@ class BattleViewModel @Inject constructor(
     private suspend fun doFetchBattle(
         actionSnapshot: BattleSnapshot? = null,
         autoAdvanceAttempt: Int = 0,
+        silent: Boolean = false,
     ) {
-        _uiState.value = _uiState.value.copy(isLoading = true, message = null)
+        if (!silent || _uiState.value.page == null) {
+            _uiState.value = _uiState.value.copy(isLoading = true, message = null)
+        }
         try {
             // 动作响应里的最终一击可能在重新加载战斗页前就已送达。
             val knownRound = actionSnapshot?.round ?: ledger.round
@@ -882,18 +1111,22 @@ class BattleViewModel @Inject constructor(
             // 每轮结束（nextRound）不弹窗，直接 GET 战斗页自动进入下一轮。
             // 世界锁定：异世界爬塔时可能通过通知进入主世界遭遇战，请求必须跟着战斗实际所在的世界。
             val reqStart = android.os.SystemClock.elapsedRealtime()
-            val res = httpClient.getInWorld(lastBattleUrl, currentBattleWorld())
+            val res = kotlinx.coroutines.withTimeout(12_000L) {
+                httpClient.getInWorld(lastBattleUrl, currentBattleWorld())
+            }
             val elapsedMs = (android.os.SystemClock.elapsedRealtime() - reqStart).coerceAtLeast(1L)
             if (actionSnapshot == null || _uiState.value.lastLatencyMs == null) {
                 _uiState.value = _uiState.value.copy(lastLatencyMs = elapsedMs)
             }
             if (!res.isSuccess) {
                 if (actionSnapshot != null) ledger.mergeAction(actionSnapshot)
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    message = BattleMessage.requestFailure(res.statusCode),
-                    log = visibleLog(),
-                )
+                if (!silent) {
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        message = BattleMessage.requestFailure(res.statusCode),
+                        log = visibleLog(),
+                    )
+                }
                 return
             }
             handleFetchedBattleHtml(res, actionSnapshot, autoAdvanceAttempt)
@@ -901,7 +1134,14 @@ class BattleViewModel @Inject constructor(
             throw e
         } catch (e: Exception) {
             Timber.e(e, "Battle load failed")
-            _uiState.value = _uiState.value.copy(isLoading = false, message = BattleMessage.LoadFailure)
+            if (!silent) {
+                _uiState.value = _uiState.value.copy(isLoading = false, message = BattleMessage.LoadFailure)
+            }
+        } finally {
+            fetchIsBackgroundPoll = false
+            if (_uiState.value.isLoading) {
+                _uiState.value = _uiState.value.copy(isLoading = false)
+            }
         }
     }
 
@@ -984,10 +1224,28 @@ class BattleViewModel @Inject constructor(
                 httpClient.getBytes(riddleData.imageUrl)
             } else null
 
+            val prevPage = _uiState.value.page
+            val mergedEnemies = if (prevPage != null && page.enemies.any { it.maxHp == null }) {
+                val prevByTarget = prevPage.enemies.associateBy { it.targetIndex }
+                page.enemies.map { enemy ->
+                    if (enemy.maxHp != null) enemy
+                    else {
+                        val prev = prevByTarget[enemy.targetIndex]?.takeIf {
+                            it.name.equals(enemy.name, ignoreCase = true)
+                        }
+                        if (prev != null) enemy.copy(monsterId = prev.monsterId, maxHp = prev.maxHp) else enemy
+                    }
+                }
+            } else page.enemies
+            val mergedRefMaxHp = page.monsterRefMaxHp
+                ?: prevPage?.monsterRefMaxHp?.takeIf { mergedEnemies.any { e -> e.maxHp != null } }
+
             val ledgerCooldowns = BattleCooldowns.fromTurns(ledger.turns)
             val enrichedPage = page.copy(
                 // 用「战斗开始时的数值 = 满值」换算精确百分比（血条像素只有整数级精度）
                 vitals = enrichVitals(page.vitals),
+                enemies = mergedEnemies,
+                monsterRefMaxHp = mergedRefMaxHp,
                 quickSkills = page.quickSkills.map { skill ->
                     val key = skill.name.trim().lowercase(java.util.Locale.ROOT)
                     if (skill.isAvailable) {
@@ -1067,6 +1325,25 @@ class BattleViewModel @Inject constructor(
                     it.text.contains("Insufficient overcharge or spirit", ignoreCase = true)
                 }
             )
+            val detectedLevelUp = run {
+                val candidateTexts = buildList {
+                    actionSnapshot?.turns?.forEach { turn -> turn.lines.forEach { add(it.text) } }
+                    snapshot.turns.lastOrNull()?.lines?.forEach { add(it.text) }
+                    page.log.take(16).forEach { add(it.raw) }
+                }
+                candidateTexts.firstNotNullOfOrNull { line ->
+                    LEVEL_UP_REGEX.find(line)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                }?.takeIf { lv -> lv > lastCelebratedLevel }?.also { lv ->
+                    lastCelebratedLevel = lv
+                }?.let { lv -> BattleLevelUpEvent(level = lv) }
+            }
+            val triggeredFriendshipCannon = actionSnapshot != null && (
+                actionSnapshot.turns.lastOrNull()?.lines.orEmpty().any {
+                    it.text.contains("Orbital Friendship Cannon", ignoreCase = true)
+                } || snapshot.turns.lastOrNull()?.lines.orEmpty().any {
+                    it.text.contains("Orbital Friendship Cannon", ignoreCase = true)
+                }
+            )
             _uiState.value = _uiState.value.copy(
                 page = if (enrichedPage.isInBattle) enrichedPage else (_uiState.value.page ?: enrichedPage),
                 isLoading = false,
@@ -1082,6 +1359,8 @@ class BattleViewModel @Inject constructor(
                 // 所有动作入口都会在弹窗关闭前拒绝执行。
                 pauseHoldSignal = if (newlySparked) System.currentTimeMillis() else _uiState.value.pauseHoldSignal,
                 latestHitPopups = nextHitPopups,
+                levelUpEvent = detectedLevelUp ?: _uiState.value.levelUpEvent,
+                friendshipCannonEvent = if (triggeredFriendshipCannon) FriendshipCannonEvent() else _uiState.value.friendshipCannonEvent,
                 ruleToast = if (spiritInsufficient) "斗气或灵力不足，无法开启灵动架势" else _uiState.value.ruleToast,
             )
             // 爆火花是必须立刻处理的危险事件：除了弹窗，再给一段明显的长振动提醒
@@ -1145,11 +1424,13 @@ class BattleViewModel @Inject constructor(
 
     /** 普通攻击指定敌人。 */
     fun attack(target: BattleEnemy) {
+        cancelActiveLoopForUserAction()
         submitAction(mode = "attack", target = target.targetIndex, skillInt = 0)
     }
 
     /** 释放技能（友好技能 target 忽略，敌对技能需指定 target；自动区分 magic / skill 模式）。 */
     fun castSkill(skill: QuickSkill, target: BattleEnemy?) {
+        cancelActiveLoopForUserAction()
         // 逃跑是特殊动作：HV 端固定 mode=magic、skill=1001、target=0。
         // 之前按普通技能走「先选怪再施放」的分支，提交了怪物 target，
         // 导致逃跑请求被服务端拒绝（表现就是「放不出来」）。
@@ -1173,6 +1454,7 @@ class BattleViewModel @Inject constructor(
 
     /** 玩家在确认弹窗里点了「确认逃跑」。 */
     fun confirmFlee() {
+        cancelActiveLoopForUserAction()
         val pending = _uiState.value.pendingFleeSkill ?: return
         _uiState.value = _uiState.value.copy(pendingFleeSkill = null)
         if (!pending.isAvailable) return
@@ -1185,12 +1467,14 @@ class BattleViewModel @Inject constructor(
 
     /** 使用战斗物品（对自己使用，无需目标；HV 协议 mode 必须为复数 "items"）。 */
     fun useItem(item: BattleItem) {
+        cancelActiveLoopForUserAction()
         if (!item.isAvailable || item.skillId <= 0) return
         submitAction(mode = "items", target = 0, skillStr = item.skillId.toString())
     }
 
     /** spirit / defend / focus 等无需目标的动作。 */
     fun doAction(action: String) {
+        cancelActiveLoopForUserAction()
         if (action == "spirit") {
             val vitals = _uiState.value.page?.vitals
             if (vitals != null && !vitals.spiritStanceActive) {
@@ -1317,6 +1601,7 @@ class BattleViewModel @Inject constructor(
         val enemyName = page.enemies.firstOrNull { it.targetIndex == target }?.name ?: "Enemy"
         var nextVitals = page.vitals
         var nextEnemies = page.enemies
+        val isFriendshipCannon = (mode == "magic" || mode == "skill") && skillInt == ORBITAL_FRIENDSHIP_CANNON_ID
         val appendedLog = when (mode) {
             "spirit" -> {
                 val nowActive = !page.vitals.spiritStanceActive
@@ -1329,10 +1614,15 @@ class BattleViewModel @Inject constructor(
                 }
                 "You 2x-crit $enemyName for 4,280 fire damage."
             }
-            "magic" -> {
+            "magic", "skill" -> {
                 val skillName = com.hentaiverse.app.feature.battle.data.SKILL_NAMES[skillInt]
                     ?: page.quickSkills.firstOrNull { it.skillId == skillInt }?.name ?: "Spell"
-                if (target == 0) {
+                if (isFriendshipCannon) {
+                    nextEnemies = page.enemies.map { e ->
+                        e.copy(hpPercent = (e.hpPercent - 35).coerceAtLeast(5))
+                    }
+                    "Your Orbital Friendship Cannon 3x-crits $enemyName for 99,999 holy damage."
+                } else if (target == 0) {
                     nextVitals = page.vitals.copy(hpPercent = (page.vitals.hpPercent + 10).coerceAtMost(100))
                     "You cast $skillName."
                 } else {
@@ -1351,7 +1641,24 @@ class BattleViewModel @Inject constructor(
             }
             else -> "Action: $mode"
         }
-        val nextLogs = (cur.log + BattleLogEntry(appendedLog)).takeLast(MAX_LOG_ENTRIES)
+        val isMonsterHit = mode == "attack" || ((mode == "magic" || mode == "skill") && target > 0 && !isFriendshipCannon)
+        val debugLevelUpEvent = if (isMonsterHit) {
+            debugTestLevel += 1
+            val nextExp = ((nextVitals.expPercent ?: 0.68f) + 0.37f) % 1f
+            nextVitals = nextVitals.copy(expPercent = nextExp)
+            BattleLevelUpEvent(level = debugTestLevel)
+        } else null
+        val debugCannonEvent = if (isFriendshipCannon) FriendshipCannonEvent() else null
+        val appendedLogs = buildList {
+            if (isFriendshipCannon) {
+                add(BattleLogEntry("You cast Orbital Friendship Cannon."))
+            }
+            add(BattleLogEntry(appendedLog))
+            if (debugLevelUpEvent != null) {
+                add(BattleLogEntry("You have reached Level ${debugLevelUpEvent.level}!"))
+            }
+        }
+        val nextLogs = (cur.log + appendedLogs).takeLast(MAX_LOG_ENTRIES)
         // 沙盒模式下每次非物品行动让冷却中的技能倒数 1 回合
         val updatedSkills = if (mode != "items") {
             page.quickSkills.map { qs ->
@@ -1378,6 +1685,8 @@ class BattleViewModel @Inject constructor(
             page = page.copy(vitals = nextVitals, enemies = nextEnemies, quickSkills = updatedSkills, log = nextLogs),
             log = nextLogs,
             latestHitPopups = nextHitPopups,
+            levelUpEvent = debugLevelUpEvent ?: cur.levelUpEvent,
+            friendshipCannonEvent = debugCannonEvent ?: cur.friendshipCannonEvent,
             actionsPerSecond = currentRate(),
         )
     }
@@ -1389,6 +1698,8 @@ class BattleViewModel @Inject constructor(
         const val MAX_LOG_ENTRIES = 200
         const val RATE_WINDOW_MS = 10_000L
         const val ITEM_COOLDOWN_ACTIONS = 41
+        const val ORBITAL_FRIENDSHIP_CANNON_ID = 1111
+        private val LEVEL_UP_REGEX = Regex("""You have reached Level\s+(\d+)!""", RegexOption.IGNORE_CASE)
 
         /** 一条规则里多个动作之间的提交间隔（避免把服务器请求打满）。 */
         const val RULE_ACTION_GAP_MS = 150L

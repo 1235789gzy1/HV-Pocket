@@ -69,8 +69,11 @@ data class PersistedBattleSettlement(
     val credits: Long = 0L,
     val proficiency: Map<String, String> = emptyMap(),
     val loot: List<PersistedBattleDrop> = emptyList(),
+    val salvageLoot: List<PersistedBattleDrop> = emptyList(),
+    val salvageCredits: Long = 0L,
 )
 
+@Serializable
 @Entity(
     tableName = "battle_history",
     indices = [
@@ -141,6 +144,12 @@ interface BattleHistoryDao {
             "FROM battle_history WHERE world = :world ORDER BY finishedAtMillis DESC",
     )
     fun observeSummaries(world: String): Flow<List<BattleHistorySummary>>
+
+    @Query("SELECT * FROM battle_history ORDER BY finishedAtMillis DESC")
+    suspend fun getAll(): List<BattleHistoryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(entities: List<BattleHistoryEntity>)
 
     @Query("SELECT * FROM battle_history WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): BattleHistoryEntity?
@@ -238,6 +247,9 @@ class BattleHistoryRepository @Inject constructor(
         val drops = settlement.loot.entries.map { (loot, count) ->
             PersistedBattleDrop(name = loot.name, kind = loot.kind.name, count = count)
         }
+        val salvageDrops = settlement.salvageLoot.entries.map { (loot, count) ->
+            PersistedBattleDrop(name = loot.name, kind = loot.kind.name, count = count)
+        }
         val persisted = PersistedBattleSettlement(
             outcome = outcomeName,
             roundCurrent = settlement.round?.current,
@@ -273,6 +285,8 @@ class BattleHistoryRepository @Inject constructor(
             credits = settlement.credits,
             proficiency = settlement.proficiency.mapValues { (_, v) -> v.stripTrailingZeros().toPlainString() },
             loot = drops,
+            salvageLoot = salvageDrops,
+            salvageCredits = settlement.salvageCredits,
         )
         val elapsed = (settlement.elapsedMillis ?: 0L).coerceAtLeast(0L)
         val avgSpeed = if (elapsed >= 500L && settlement.turns > 0) {
@@ -340,6 +354,10 @@ class BattleHistoryRepository @Inject constructor(
             val kind = runCatching { BattleLootKind.valueOf(d.kind) }.getOrDefault(BattleLootKind.Other)
             BattleLoot(d.name, kind) to d.count
         }
+        val salvageLoot = p.salvageLoot.associate { d ->
+            val kind = runCatching { BattleLootKind.valueOf(d.kind) }.getOrDefault(BattleLootKind.Material)
+            BattleLoot(d.name, kind) to d.count
+        }
         val rawLogs = decodeLogs(entity.logsJson).map { BattleLogLine(it) }
         return BattleSettlement(
             outcome = outcome,
@@ -364,6 +382,8 @@ class BattleHistoryRepository @Inject constructor(
             proficiency = prof,
             loot = loot,
             lines = rawLogs,
+            salvageLoot = salvageLoot,
+            salvageCredits = p.salvageCredits,
         )
     }
 

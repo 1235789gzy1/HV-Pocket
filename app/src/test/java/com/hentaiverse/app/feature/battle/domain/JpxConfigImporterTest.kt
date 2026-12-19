@@ -69,10 +69,10 @@ class JpxConfigImporterTest {
         assertTrue(spiritToggle.conditions.contains(RuleCondition.PlayerVitalCompare(VitalKind.OVERCHARGE, CompareOp.GTE, 150)))
         assertEquals(RuleAction.BasicAction("spirit"), spiritToggle.effectiveActions.first())
 
-        // Stop -> PauseHoldAttack + GuiAlert
+        // Stop -> StopAllLoops + GuiAlert
         val stopRule = children[3]
         assertEquals(2, stopRule.effectiveActions.size)
-        assertTrue(stopRule.effectiveActions[0] is RuleAction.PauseHoldAttack)
+        assertTrue(stopRule.effectiveActions[0] is RuleAction.StopAllLoops)
         assertTrue(stopRule.effectiveActions[1] is RuleAction.GuiAlert)
 
         // smartDebuff Imperil -> AllEnemiesHaveEffect(negated=true) + ByEffect targetFilter

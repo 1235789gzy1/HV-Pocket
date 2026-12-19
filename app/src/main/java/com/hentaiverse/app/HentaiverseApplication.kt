@@ -14,6 +14,7 @@ import com.hentaiverse.app.core.ui.localizedContext
 import com.hentaiverse.app.feature.bazaar.domain.MailMonitorManager
 import com.hentaiverse.app.feature.bazaar.domain.PendingMailQueueManager
 import com.hentaiverse.app.feature.news.domain.NewsMonitorManager
+import com.hentaiverse.app.feature.settings.data.WebDavAutoBackupScheduler
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import dagger.hilt.android.HiltAndroidApp
@@ -74,6 +75,29 @@ class HentaiverseApplication : Application(), Configuration.Provider {
                     KeepAliveController.stop(applicationContext)
                 }
             }
+        }
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            preferencesRepository.prefs
+                .map {
+                    listOf(
+                        it.webdavAutoBackupEnabled,
+                        it.webdavAutoBackupIntervalValue,
+                        it.webdavAutoBackupIntervalUnit,
+                        it.webdavUrl.isNotBlank(),
+                    )
+                }
+                .distinctUntilChanged()
+                .collect {
+                    val enabled = it[0] as Boolean
+                    val value = it[1] as Int
+                    val unit = it[2] as String
+                    val hasUrl = it[3] as Boolean
+                    if (enabled && hasUrl) {
+                        WebDavAutoBackupScheduler.scheduleNext(applicationContext, value, unit)
+                    } else {
+                        WebDavAutoBackupScheduler.cancel(applicationContext)
+                    }
+                }
         }
         newsMonitorManager.startMonitoring()
         mailMonitorManager.startMonitoring()

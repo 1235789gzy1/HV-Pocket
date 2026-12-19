@@ -45,8 +45,12 @@ fun StartRouteScreen(
     onNavigate: (StartTarget) -> Unit,
     viewModel: StartRouteViewModel = hiltViewModel(),
 ) {
+    val navigated = androidx.compose.runtime.remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     LaunchedEffect(Unit) {
-        onNavigate(viewModel.resolveStartTarget())
+        val target = viewModel.resolveStartTarget()
+        if (navigated.compareAndSet(false, true)) {
+            onNavigate(target)
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

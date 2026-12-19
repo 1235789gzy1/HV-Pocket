@@ -61,7 +61,7 @@ class BattleLobbyParser @Inject constructor() {
             towerStatus = towerStatus,
             needsCustomFont = needsCustomFont,
             entryAction = entryAction,
-            canStart = entryAction != null && !disabled,
+            canStart = entryAction != null && !disabled && towerStatus?.isDailyLimitReached != true,
             errorMessage = err,
         )
     }

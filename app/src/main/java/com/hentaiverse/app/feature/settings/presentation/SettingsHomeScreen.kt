@@ -101,6 +101,7 @@ fun SettingsHomeScreen(
     val newsState by viewModel.newsState.collectAsStateWithLifecycle()
     val pingState by viewModel.pingState.collectAsStateWithLifecycle()
     val battleRules by viewModel.battleRules.collectAsStateWithLifecycle()
+    val isekaiBattleRules by viewModel.isekaiBattleRules.collectAsStateWithLifecycle()
     val battleMacros by viewModel.battleMacros.collectAsStateWithLifecycle()
     val equippedWeapon by viewModel.equippedWeapon.collectAsStateWithLifecycle()
     val carriedBattleItems by viewModel.carriedBattleItems.collectAsStateWithLifecycle()
@@ -427,6 +428,7 @@ fun SettingsHomeScreen(
         visible = showBattleSettingsPage,
         prefs = prefs,
         rules = battleRules,
+        isekaiRules = isekaiBattleRules,
         macros = battleMacros,
         isInBattle = false,
         equippedWeapon = equippedWeapon,
@@ -434,6 +436,8 @@ fun SettingsHomeScreen(
         skillCatalog = skillCatalog,
         onSetBuffDisplay = { viewModel.setBattleBuffDisplay(it) },
         onSetShowHitEffects = { viewModel.setBattleShowHitEffects(it) },
+        onSetShowMonsterHp = { viewModel.setBattleShowMonsterHp(it) },
+        onSetShortenMonsterHpBars = { viewModel.setBattleShortenMonsterHpBars(it) },
         onSetShowLogDrawer = { viewModel.setBattleShowLogDrawer(it) },
         onSetShowSlot = { slot, enabled ->
             when (slot) {
@@ -445,12 +449,13 @@ fun SettingsHomeScreen(
             }
         },
         onSetLayoutOrder = { viewModel.setBattleLayoutOrder(it) },
-        onToggleRule = { id, enabled -> viewModel.toggleBattleRule(id, enabled) },
-        onMoveRule = { id, delta -> viewModel.moveBattleRule(id, delta) },
-        onDeleteRule = { id -> viewModel.deleteBattleRule(id) },
-        onSaveRule = { rule -> viewModel.saveBattleRule(rule) },
-        onImportRules = { raw, cb -> viewModel.importBattleRules(raw, cb) },
-        onResetRules = { viewModel.resetBattleRules() },
+        onSetShortcutLayout = { cols, rows -> viewModel.setBattleShortcutLayout(cols, rows) },
+        onToggleRule = { id, enabled, isIsekai -> viewModel.toggleBattleRule(id, enabled, isIsekai) },
+        onMoveRule = { id, delta, isIsekai -> viewModel.moveBattleRule(id, delta, isIsekai) },
+        onDeleteRule = { id, isIsekai -> viewModel.deleteBattleRule(id, isIsekai) },
+        onSaveRule = { rule, isIsekai -> viewModel.saveBattleRule(rule, isIsekai) },
+        onImportRules = { raw, isIsekai, cb -> viewModel.importBattleRules(raw, isIsekai, cb) },
+        onSyncWorlds = { fromIsekai, overwrite, onDone -> viewModel.syncBattleRulesBetweenWorlds(fromIsekai, overwrite, onDone) },
         onToggleMacro = { id, enabled -> viewModel.toggleBattleMacro(id, enabled) },
         onMoveMacro = { id, delta -> viewModel.moveBattleMacro(id, delta) },
         onDeleteMacro = { id -> viewModel.deleteBattleMacro(id) },

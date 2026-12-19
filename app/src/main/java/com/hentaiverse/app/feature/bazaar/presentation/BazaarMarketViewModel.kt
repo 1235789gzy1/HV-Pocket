@@ -54,6 +54,7 @@ data class MarketUiState(
     val isDetailOpen: Boolean = false,
     val isDetailLoading: Boolean = false,
     val selectedItemDetail: MarketItemDetailPage? = null,
+    val detailRevision: Long = 0L,
     val statusMessage: MarketStatusMessage? = null,
 ) {
     val currentBrowseItems: List<MarketBrowseItem>
@@ -96,6 +97,7 @@ private data class MarketInternalState(
     val isDetailOpen: Boolean = false,
     val isDetailLoading: Boolean = false,
     val selectedItemDetail: MarketItemDetailPage? = null,
+    val detailRevision: Long = 0L,
     val statusMessage: MarketStatusMessage? = null,
 )
 
@@ -132,6 +134,7 @@ class BazaarMarketViewModel @Inject constructor(
             isDetailOpen = state.isDetailOpen,
             isDetailLoading = state.isDetailLoading,
             selectedItemDetail = state.selectedItemDetail,
+            detailRevision = state.detailRevision,
             statusMessage = state.statusMessage,
         )
     }.stateIn(
@@ -447,6 +450,7 @@ class BazaarMarketViewModel @Inject constructor(
                 it.copy(
                     balances = detail.balances,
                     selectedItemDetail = detail,
+                    detailRevision = it.detailRevision + 1L,
                     isDetailLoading = false,
                 )
             }
@@ -495,12 +499,21 @@ class BazaarMarketViewModel @Inject constructor(
                     isSubmittingAction = false,
                     balances = updated.balances,
                     selectedItemDetail = updated,
-                    browseCache = cur.browseCache - detail.filterCode,
+                    detailRevision = cur.detailRevision + 1L,
                     buyOrdersCache = if (isBuy) cur.buyOrdersCache - detail.filterCode else cur.buyOrdersCache,
                     sellOrdersCache = if (!isBuy) cur.sellOrdersCache - detail.filterCode else cur.sellOrdersCache,
                     statusMessage = updated.statusMessage?.let { MarketStatusMessage.Plain(it) }
                         ?: MarketStatusMessage.Resource(R.string.mk_orderbook_submitted),
                 )
+            }
+            // 保留旧列表避免清空闪烁，同时在后台静默刷新当前分类与对应挂单页
+            launch {
+                fetchBrowseCategory(detail.filterCode)
+                if (internalState.value.selectedTab == MarketScreenTab.MY_BUY_ORDERS) {
+                    fetchOrdersPage(isBuyOrders = true, filterCode = detail.filterCode)
+                } else if (internalState.value.selectedTab == MarketScreenTab.MY_SELL_ORDERS) {
+                    fetchOrdersPage(isBuyOrders = false, filterCode = detail.filterCode)
+                }
             }
         }
     }
@@ -538,12 +551,21 @@ class BazaarMarketViewModel @Inject constructor(
                     isSubmittingAction = false,
                     balances = updated.balances,
                     selectedItemDetail = updated,
-                    browseCache = cur.browseCache - detail.filterCode,
+                    detailRevision = cur.detailRevision + 1L,
                     buyOrdersCache = if (isBuy) cur.buyOrdersCache - detail.filterCode else cur.buyOrdersCache,
                     sellOrdersCache = if (!isBuy) cur.sellOrdersCache - detail.filterCode else cur.sellOrdersCache,
                     statusMessage = updated.statusMessage?.let { MarketStatusMessage.Plain(it) }
                         ?: MarketStatusMessage.Resource(R.string.mk_orderbook_cancelled),
                 )
+            }
+            // 保留旧列表避免清空闪烁，同时在后台静默刷新当前分类与对应挂单页
+            launch {
+                fetchBrowseCategory(detail.filterCode)
+                if (internalState.value.selectedTab == MarketScreenTab.MY_BUY_ORDERS) {
+                    fetchOrdersPage(isBuyOrders = true, filterCode = detail.filterCode)
+                } else if (internalState.value.selectedTab == MarketScreenTab.MY_SELL_ORDERS) {
+                    fetchOrdersPage(isBuyOrders = false, filterCode = detail.filterCode)
+                }
             }
         }
     }

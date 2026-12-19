@@ -220,4 +220,109 @@ class BattleParserTest {
         )
         assertFalse(disabledByLog.vitals.spiritStanceActive)
     }
+
+    @Test
+    fun `parses monster max hp from spawn log estimates current hp and skips elite for ref max hp`() {
+        val page = parser.parse(
+            """
+            <html><body>
+              <div id="pane_vitals"><div id="vrhd">1000</div></div>
+              <div id="pane_monster">
+                <div id="mkey_1" onclick="battle.commit_target(1)">
+                  <div class="btm2" style="background:#FFA000"><div>A</div></div>
+                  <div class="btm3"><div>Konata</div></div>
+                  <div class="btm4"><img alt="health" style="width:120px"></div>
+                </div>
+                <div id="mkey_2" onclick="battle.commit_target(2)">
+                  <div class="btm2"><div>B</div></div>
+                  <div class="btm3"><div>Runick Fountain</div></div>
+                  <div class="btm4"><img alt="health" style="width:60px"></div>
+                </div>
+                <div id="mkey_3" onclick="battle.commit_target(3)">
+                  <div class="btm2"><div>C</div></div>
+                  <div class="btm3"><div>Adorable Scream</div></div>
+                  <div class="btm4"><img alt="health" style="width:120px"></div>
+                </div>
+              </div>
+              <table id="textlog">
+                <tr><td class="tl">Spawned Monster C: MID=149463 (Adorable Scream) LV=405 HP=155100</td></tr>
+                <tr><td class="tl">Spawned Monster B: MID=6214 (Runick Fountain) LV=405 HP=100000</td></tr>
+                <tr><td class="tl">Spawned Monster A: MID=70699 (Konata) LV=405 HP=500000</td></tr>
+              </table>
+            </body></html>
+            """.trimIndent(),
+        )
+
+        assertEquals(3, page.enemies.size)
+        // 跳过精英怪 A (500,000)，取普通怪最大 HP (155,100) 作为缩放基准
+        assertEquals(155_100, page.monsterRefMaxHp)
+
+        val boss = page.enemies[0]
+        assertTrue(boss.isElite)
+        assertEquals(500_000, boss.maxHp)
+        assertEquals(500_000, boss.estimatedHp)
+
+        val mobB = page.enemies[1]
+        assertEquals(6214, mobB.monsterId)
+        assertEquals(100_000, mobB.maxHp)
+        assertEquals(50_000, mobB.estimatedHp)
+
+        val mobC = page.enemies[2]
+        assertEquals(155_100, mobC.maxHp)
+        assertEquals(155_100, mobC.estimatedHp)
+    }
+
+    @Test
+    fun `parses exp bar and translates and styles real tower battle logs`() {
+        val page = parser.parse(
+            """
+            <html><body>
+              <div id="pane_vitals"><div id="vrhd">1000</div></div>
+              <div id="expholder"><img id="expbar" src="bar_blue.png" style="width:617px"></div>
+              <div id="textlog"><table><tr><td>You have reached Level 72!</td></tr></table></div>
+            </body></html>
+            """.trimIndent(),
+        )
+        assertEquals(0.5f, page.vitals.expPercent!!, 0.01f)
+
+        val mobs = setOf("Fire Fox", "Health Potion", "Undead 0001", "Fierydad")
+        assertEquals(
+            "你对 Undead 0001 发动 2x-crit，造成 1512 点打击伤害",
+            BattleLogTranslator.displayText("You 2x-crit Undead 0001, causing 1512 points of Crushing damage.", "zh", mobs),
+        )
+        assertEquals(
+            "Fierydad 击中了你（部分格挡+招架），受到 12 点火焰伤害",
+            BattleLogTranslator.displayText("Fierydad hits you; you partially block and partially parry the attack, and take 12 points of Fire damage.", "zh", mobs),
+        )
+        assertEquals(
+            "你击中了 Health Potion，造成 910 点打击伤害",
+            BattleLogTranslator.displayText("You hit Health Potion, causing 910 points of Crushing damage.", "zh", mobs),
+        )
+        assertEquals(
+            "你暴击了 Fire Fox，造成 1033 点打击伤害",
+            BattleLogTranslator.displayText("You crit Fire Fox, causing 1033 points of Crushing damage.", "zh", mobs),
+        )
+        assertEquals(
+            "🎉 你升到了 Lv.72！",
+            BattleLogTranslator.displayText("You have reached Level 72!", "zh", mobs),
+        )
+        assertEquals(
+            "获得 0.084 点增益魔法熟练度",
+            BattleLogTranslator.displayText("You gain 0.084 points of supportive magic proficiency.", "zh", mobs),
+        )
+
+        // 友谊小马炮在中文和英文模式下均应产生逐字彩虹 SpanStyle
+        val zhPony = BattleLogStyler.buildAnnotatedLog(
+            raw = "You cast Orbital Friendship Cannon.",
+            displayText = BattleLogTranslator.displayText("You cast Orbital Friendship Cannon.", "zh"),
+            isDark = true,
+        )
+        assertTrue(zhPony.spanStyles.size >= 6)
+        val enPony = BattleLogStyler.buildAnnotatedLog(
+            raw = "You cast Orbital Friendship Cannon.",
+            displayText = "You cast Orbital Friendship Cannon.",
+            isDark = true,
+        )
+        assertTrue(enPony.spanStyles.size >= 10)
+    }
 }

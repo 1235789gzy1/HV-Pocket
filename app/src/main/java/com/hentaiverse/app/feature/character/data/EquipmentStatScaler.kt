@@ -488,11 +488,197 @@ object EquipmentStatScaler {
     }
 
     fun level500Factor(level: Int, isDamage: Boolean): Double =
+        scaleFactorForLevel(fromLevel = level, toLevel = 500, isDamage = isDamage)
+
+    fun scaleFactorForLevel(fromLevel: Int, toLevel: Int, isDamage: Boolean): Double =
         if (isDamage) {
-            (1.0 + 500.0 / 100.0) / (1.0 + level / 100.0)
+            (1.0 + toLevel / 100.0) / (1.0 + fromLevel / 100.0)
         } else {
-            (1.0 + 500.0 / 500.0) / (1.0 + level / 500.0)
+            (1.0 + toLevel / 500.0) / (1.0 + fromLevel / 500.0)
         }
+
+    /** 判断装备是否为「等级未确定（Level Unassigned）」且非灵魂绑定，可按当前玩家等级缩放。 */
+    fun isUnassignedLevel(detail: EquipmentDetail): Boolean {
+        val tier = parseTierInfo(detail)
+        if (tier.isSoulbound) return false
+        return detail.levelOrTier.contains("unassigned", ignoreCase = true) || tier.level == null
+    }
+
+    private val PHYSICAL_WEAPON_DAMAGE_LABELS = setOf(
+        "crushing damage",
+        "slashing damage",
+        "piercing damage",
+        "attack damage",
+    )
+
+    data class EquipCompareStatRow(
+        val label: String,
+        val groupTitle: String,
+        val currentText: String,
+        val candidateText: String,
+        val deltaText: String,
+        val tone: StatHighlightTone,
+        val currentSubLabel: String? = null,
+        val candidateSubLabel: String? = null,
+    )
+
+    data class EquipComparisonResult(
+        val rows: List<EquipCompareStatRow>,
+        val currentScaledToLevel: Int?,
+        val candidateScaledToLevel: Int?,
+    )
+
+    private data class ParsedComparableStat(
+        val key: String,
+        val label: String,
+        val groupTitle: String,
+        val value: Double,
+        val suffix: String,
+        val decimals: Int,
+        val signPrefix: String,
+    )
+
+    private fun extractComparableStats(
+        detail: EquipmentDetail,
+        scaleToLevel: Int?,
+    ): List<ParsedComparableStat> {
+        val out = mutableListOf<ParsedComparableStat>()
+        val seenKeys = mutableSetOf<String>()
+
+        fun addStat(label: String, groupTitle: String, rawValue: String) {
+            val trimmed = rawValue.trim()
+            val m = REGEX_STAT_VALUE.matchEntire(trimmed) ?: return
+            val sign = m.groupValues[1]
+            val numStr = m.groupValues[2]
+            val suffix = m.groupValues[3]
+            val baseVal = numStr.toDoubleOrNull() ?: return
+            val signedVal = if (sign == "-") -baseVal else baseVal
+            val decimals = numStr.substringAfter('.', "").length.coerceIn(0, 2)
+            val scaledVal = if (scaleToLevel != null && scaleToLevel > 0 && isLevelScalable(label, groupTitle)) {
+                signedVal * scaleFactorForLevel(fromLevel = 0, toLevel = scaleToLevel, isDamage = isDamageStat(label))
+            } else {
+                signedVal
+            }
+            val labelLower = label.trim().lowercase(Locale.US)
+            // 不同武器（如棍=打击、斧=斩击、匕首=刺击）的物理基础攻击伤害归入同一对比槽，避免被拆成一红一绿两行
+            val normKey = if (groupTitle == "Core" && labelLower in PHYSICAL_WEAPON_DAMAGE_LABELS) {
+                "core::physical_weapon_damage"
+            } else {
+                "${groupTitle.lowercase(Locale.US)}::$labelLower"
+            }
+            if (seenKeys.add(normKey)) {
+                out += ParsedComparableStat(
+                    key = normKey,
+                    label = label.trim(),
+                    groupTitle = groupTitle,
+                    value = scaledVal,
+                    suffix = suffix,
+                    decimals = decimals,
+                    signPrefix = if (sign == "+") "+" else "",
+                )
+            }
+        }
+
+        // 1. 高亮伤害行（如 "123.4 Magic Damage (Base: 190)"）
+        detail.highlights.forEach { line ->
+            val m = REGEX_HIGHLIGHT_DAMAGE.matchEntire(line.trim()) ?: return@forEach
+            val sign = m.groupValues[1]
+            val numStr = m.groupValues[2]
+            val damageType = m.groupValues[3].trim()
+            addStat(label = damageType, groupTitle = "Core", rawValue = "$sign$numStr")
+        }
+
+        // 2. 战斗基础属性
+        detail.combatStats.forEach { entry ->
+            addStat(label = entry.label, groupTitle = "Combat", rawValue = entry.value)
+        }
+
+        // 3. 分组词条属性
+        detail.statGroups.forEach { group ->
+            group.entries.forEach { entry ->
+                addStat(label = entry.label, groupTitle = group.title, rawValue = entry.value)
+            }
+        }
+        return out
+    }
+
+    /**
+     * 对比「当前穿戴」与「待选装备」全部数值属性，并计算逐项差值。
+     * 当 [scaleUnassigned] 为 true 且某件装备为无等级（Level Unassigned）时，自动按 [playerLevel] 缩放其可随等级成长的属性。
+     */
+    fun compareEquipments(
+        current: EquipmentDetail,
+        candidate: EquipmentDetail,
+        playerLevel: Int?,
+        scaleUnassigned: Boolean = true,
+    ): EquipComparisonResult {
+        val validLevel = playerLevel?.takeIf { it > 0 }
+        val curScale = if (scaleUnassigned && validLevel != null && isUnassignedLevel(current)) validLevel else null
+        val candScale = if (scaleUnassigned && validLevel != null && isUnassignedLevel(candidate)) validLevel else null
+
+        val curStats = extractComparableStats(current, curScale)
+        val candStats = extractComparableStats(candidate, candScale)
+        val curMap = curStats.associateBy { it.key }
+        val candMap = candStats.associateBy { it.key }
+
+        val orderedKeys = LinkedHashSet<String>()
+        curStats.forEach { orderedKeys += it.key }
+        candStats.forEach { orderedKeys += it.key }
+
+        val lowerIsBetter = setOf("burden", "interference", "mana cost", "casting penalty")
+
+        fun fmtVal(stat: ParsedComparableStat): String {
+            val formatted = formatFixed(stat.value, stat.decimals)
+            val prefix = if (stat.value > 0 && stat.signPrefix == "+") "+" else ""
+            return "$prefix$formatted${stat.suffix}"
+        }
+
+        val rows = orderedKeys.mapNotNull { key ->
+            val a = curMap[key]
+            val b = candMap[key]
+            val ref = b ?: a ?: return@mapNotNull null
+            val inverted = lowerIsBetter.any { ref.label.lowercase(Locale.US).contains(it) }
+            val decimals = maxOf(a?.decimals ?: 0, b?.decimals ?: 0)
+            val suffix = b?.suffix ?: a?.suffix.orEmpty()
+
+            val aVal = a?.value ?: 0.0
+            val bVal = b?.value ?: 0.0
+            val diff = roundTo(bVal - aVal, decimals)
+
+            val tone = when {
+                kotlin.math.abs(diff) < 0.005 -> StatHighlightTone.NEUTRAL
+                inverted -> if (diff < 0) StatHighlightTone.GOOD else StatHighlightTone.LOW
+                else -> if (diff > 0) StatHighlightTone.GOOD else StatHighlightTone.LOW
+            }
+            val deltaText = when {
+                a == null -> "+${formatFixed(bVal, decimals)}$suffix"
+                b == null -> "-${formatFixed(aVal, decimals)}$suffix"
+                kotlin.math.abs(diff) < 0.005 -> "0"
+                diff > 0 -> "+${formatFixed(diff, decimals)}$suffix"
+                else -> "${formatFixed(diff, decimals)}$suffix"
+            }
+
+            val differentPhysType = key == "core::physical_weapon_damage" &&
+                a != null && b != null && !a.label.equals(b.label, ignoreCase = true)
+
+            EquipCompareStatRow(
+                label = if (differentPhysType) "Attack Damage" else ref.label,
+                groupTitle = ref.groupTitle,
+                currentText = a?.let { fmtVal(it) } ?: "—",
+                candidateText = b?.let { fmtVal(it) } ?: "—",
+                deltaText = deltaText,
+                tone = tone,
+                currentSubLabel = if (differentPhysType) a?.label else null,
+                candidateSubLabel = if (differentPhysType) b?.label else null,
+            )
+        }
+
+        return EquipComparisonResult(
+            rows = rows,
+            currentScaledToLevel = curScale,
+            candidateScaledToLevel = candScale,
+        )
+    }
 
     private fun roundTo(value: Double, decimals: Int): Double {
         val factor = when (decimals) {

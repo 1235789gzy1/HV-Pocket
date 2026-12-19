@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -41,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hentaiverse.app.R
 import com.hentaiverse.app.core.ui.components.HvItemIcon
+import com.hentaiverse.app.core.ui.rotation.RotatableGlyphText
+import com.hentaiverse.app.core.ui.rotation.rotateWithDevice
 import com.hentaiverse.app.feature.battle.data.BattleItem
 import com.hentaiverse.app.feature.battle.data.BattleNameTranslator
 import kotlinx.coroutines.launch
@@ -101,6 +105,7 @@ internal fun SwipeableQuickAndItemsBar(
                 },
                 modifier = Modifier
                     .size(16.dp)
+                    .rotateWithDevice()
                     .clip(CircleShape)
                     .clickable(enabled = pagerState.currentPage > 0) {
                         scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
@@ -153,9 +158,9 @@ internal fun SwipeableQuickAndItemsBar(
                                         },
                                     ),
                             )
-                            Text(
+                            RotatableGlyphText(
                                 text = if (badgeCount > 0) "$title·$badgeCount" else title,
-                                fontSize = 10.sp,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 11.sp),
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 color = if (selected) {
                                     MaterialTheme.colorScheme.onPrimaryContainer
@@ -179,6 +184,7 @@ internal fun SwipeableQuickAndItemsBar(
                 },
                 modifier = Modifier
                     .size(16.dp)
+                    .rotateWithDevice()
                     .clip(CircleShape)
                     .clickable(enabled = pagerState.currentPage < 2) {
                         scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
@@ -373,12 +379,11 @@ private fun BattleItemSlotCell(
             modifier = modifier.height(50.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Text(
+                RotatableGlyphText(
                     text = emptyHint ?: slotTag,
-                    fontSize = 9.sp,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 10.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -417,6 +422,7 @@ private fun BattleItemSlotCell(
             Box(
                 modifier = Modifier
                     .size(30.dp)
+                    .rotateWithDevice()
                     .background(
                         accentColor.copy(alpha = if (enabled) 0.18f else 0.08f),
                         RoundedCornerShape(6.dp),
@@ -457,10 +463,353 @@ private fun BattleItemSlotCell(
                     }
                 }
             }
+            RotatableGlyphText(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 9.sp),
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                modifier = Modifier.alpha(if (enabled) 1f else 0.42f),
+            )
+        }
+    }
+}
+
+/**
+ * 原生横屏专用：三页可左右滑动竖向快捷栏（与竖屏排列一致）：
+ *  - Page 0（左）：6 卷轴 (S1..S6) + 6 魔药/注入 (N1..N6)，2 列 × 6 行
+ *  - Page 1（中，默认）：快捷技能栏（2 列 × 8 行）
+ *  - Page 2（右）：15 消耗品 (1..15) + 随机宝石 (P)，2 列 × 8 行
+ */
+@Composable
+internal fun VerticalSwipeableQuickAndItemsBar(
+    items: List<BattleItem>,
+    onUseItem: (BattleItem) -> Unit,
+    modifier: Modifier = Modifier,
+    quickSkillContent: @Composable (Modifier) -> Unit,
+) {
+    val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
+    val scope = rememberCoroutineScope()
+    val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
+    val isZh = language.startsWith("zh", ignoreCase = true)
+
+    val itemByKey = remember(items) {
+        items.associateBy { it.ikey.lowercase() }
+    }
+    val hasActiveGem = remember(items) {
+        items.any { it.isBattleGem && it.isAvailable }
+    }
+    val shortTabs = if (isZh) listOf("卷/药", "技能", "消耗") else listOf("S/I", "Skill", "Item")
+
+    Column(modifier = modifier) {
+        // 顶部紧凑三页切换胶囊（兼作左右滑动指示）
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            shortTabs.forEachIndexed { idx, label ->
+                val selected = pagerState.currentPage == idx
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    },
+                    border = if (selected) {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
+                    } else {
+                        null
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable {
+                            scope.launch { pagerState.animateScrollToPage(idx) }
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (idx == 2 && hasActiveGem) {
+                            Box(
+                                modifier = Modifier
+                                    .size(4.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFFFB300)),
+                            )
+                            Spacer(Modifier.width(2.dp))
+                        }
+                        Text(
+                            text = label,
+                            fontSize = 8.5.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip,
+                        )
+                    }
+                }
+            }
+        }
+
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 1,
+                modifier = Modifier.fillMaxSize(),
+            ) { pageIdx ->
+                when (pageIdx) {
+                    0 -> VerticalScrollsAndInfusionsGrid(
+                        itemByKey = itemByKey,
+                        language = language,
+                        onUseItem = onUseItem,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    1 -> quickSkillContent(Modifier.fillMaxSize())
+                    else -> VerticalConsumablesAndGemGrid(
+                        itemByKey = itemByKey,
+                        language = language,
+                        onUseItem = onUseItem,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+
+            if (pagerState.currentPage > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 1.dp)
+                        .width(2.dp)
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)),
+                )
+            }
+            if (pagerState.currentPage < 2) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 1.dp)
+                        .width(2.dp)
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VerticalScrollsAndInfusionsGrid(
+    itemByKey: Map<String, BattleItem>,
+    language: String,
+    onUseItem: (BattleItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        for (slot in 1..6) {
+            Row(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                val scrollItem = itemByKey["ikey_s$slot"]
+                CompactLandscapeItemSlotCell(
+                    slotTag = "S$slot",
+                    item = scrollItem,
+                    accentColor = Color(0xFF7E57C2),
+                    language = language,
+                    onClick = { scrollItem?.let(onUseItem) },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+                val infusionItem = itemByKey["ikey_n$slot"]
+                CompactLandscapeItemSlotCell(
+                    slotTag = "N$slot",
+                    item = infusionItem,
+                    accentColor = Color(0xFF00897B),
+                    language = language,
+                    onClick = { infusionItem?.let(onUseItem) },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VerticalConsumablesAndGemGrid(
+    itemByKey: Map<String, BattleItem>,
+    language: String,
+    onUseItem: (BattleItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val gemSlotLabel = stringResource(R.string.battle_pager_gem_slot)
+    Column(
+        modifier = modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        for (rowIdx in 0 until 8) {
+            val leftSlot = rowIdx + 1 // 1..8
+            val rightSlot = rowIdx + 9 // 9..15, rowIdx==7 -> gem
+            Row(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                val leftItem = itemByKey["ikey_$leftSlot"]
+                CompactLandscapeItemSlotCell(
+                    slotTag = "$leftSlot",
+                    item = leftItem,
+                    accentColor = itemAccentColor(leftItem),
+                    language = language,
+                    onClick = { leftItem?.let(onUseItem) },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+                if (rowIdx < 7) {
+                    val rightItem = itemByKey["ikey_$rightSlot"]
+                    CompactLandscapeItemSlotCell(
+                        slotTag = "$rightSlot",
+                        item = rightItem,
+                        accentColor = itemAccentColor(rightItem),
+                        language = language,
+                        onClick = { rightItem?.let(onUseItem) },
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                } else {
+                    val gem = itemByKey["ikey_p"]
+                    CompactLandscapeItemSlotCell(
+                        slotTag = "💎",
+                        emptyHint = gemSlotLabel,
+                        item = gem,
+                        accentColor = Color(0xFFFFB300),
+                        language = language,
+                        onClick = { gem?.let(onUseItem) },
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactLandscapeItemSlotCell(
+    slotTag: String,
+    item: BattleItem?,
+    accentColor: Color,
+    language: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    emptyHint: String? = null,
+) {
+    if (item == null) {
+        Surface(
+            shape = RoundedCornerShape(7.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+            modifier = modifier,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = emptyHint ?: slotTag,
+                    fontSize = 8.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        return
+    }
+
+    val cd = item.cooldownTurns?.takeIf { it > 0 }
+    val enabled = item.isAvailable && cd == null
+    val label = remember(item.name, language) {
+        BattleNameTranslator.displayItem(item.name, language)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(7.dp),
+        color = if (enabled) {
+            accentColor.copy(alpha = 0.14f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+        },
+        border = BorderStroke(
+            width = if (item.isBattleGem && enabled) 1.5.dp else 0.9.dp,
+            color = if (enabled) accentColor.copy(alpha = 0.58f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+        ),
+        modifier = modifier
+            .clip(RoundedCornerShape(7.dp))
+            .clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 2.dp, vertical = 2.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .background(
+                        accentColor.copy(alpha = if (enabled) 0.18f else 0.08f),
+                        RoundedCornerShape(5.dp),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                val iconAlpha = if (enabled) 1f else 0.42f
+                HvItemIcon(
+                    name = item.name,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .alpha(iconAlpha),
+                )
+                Text(
+                    text = slotTag,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .background(Color.Black.copy(alpha = 0.58f), RoundedCornerShape(3.dp))
+                        .padding(horizontal = 1.5.dp),
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 6.sp,
+                    lineHeight = 7.sp,
+                )
+                if (cd != null) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(Color.Black.copy(alpha = 0.56f), RoundedCornerShape(5.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "$cd",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
             Text(
                 text = label,
-                fontSize = 8.sp,
-                lineHeight = 9.sp,
+                fontSize = 7.5.sp,
+                lineHeight = 8.5.sp,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
                 maxLines = 1,

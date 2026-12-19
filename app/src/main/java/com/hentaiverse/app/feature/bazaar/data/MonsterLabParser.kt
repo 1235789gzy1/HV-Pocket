@@ -7,6 +7,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.roundToInt
 
 data class ParsedMonsterLabPage(
     val isLoggedIn: Boolean,
@@ -38,8 +39,8 @@ data class ParsedMonsterLabPage(
  *   - children[1]: monster name
  *   - children[2]: PL / Level text (e.g. "Lvl 822" or "PL: 822")
  *   - children[3]: monster class
- *   - children[4]: hunger bar (`style="width: XXpx"` -> * 200 = 0..20000)
- *   - children[5]: morale bar (`style="width: XXpx"` -> * 200 = 0..20000)
+ *   - children[4]: hunger bar (`style="width: XXpx"` -> * 200 = 0..24000, max 120px)
+ *   - children[5]: morale bar (`style="width: XXpx"` -> * 200 = 0..24000, max 120px)
  *   - Empty slot: `onclick` contains `&create=new`
  */
 @Singleton
@@ -63,6 +64,12 @@ class MonsterLabParser @Inject constructor() {
     private val monsterImgSlugRegex = Regex("""/([^/]+)\.(?:png|jpg|jpeg|gif|webp)$""", RegexOption.IGNORE_CASE)
 
     companion object {
+        /** HV 怪物实验室饥饿度/心情进度条满格宽度（hungerbar.png / moralebar.png 内槽 64..183px） */
+        const val MAX_BAR_WIDTH_PX = 120f
+        /** HV Utils 公式：每 1px 对应 200 点（120px * 200 = 24000 满值） */
+        const val POINTS_PER_BAR_PX = 200
+        const val MAX_STAT_POINTS = 24_000
+
         val DEFAULT_PATK_OPTIONS = listOf(
             MonsterCreatePatkOption(value = "prcg", label = "Piercing"),
             MonsterCreatePatkOption(value = "slsh", label = "Slashing"),
@@ -184,9 +191,9 @@ class MonsterLabParser @Inject constructor() {
                 // 对齐 HV Utils：children[4] = 饥饿度(hunger)，children[5] = 心情(morale)
                 val hungerPx = extractBarWidthPx(children.getOrNull(4))
                 val moralePx = extractBarWidthPx(children.getOrNull(5))
-                // 满值 100px = 20000 点（width * 200）
-                val hunger = (hungerPx * 200).toInt().coerceIn(0, 20_000)
-                val morale = (moralePx * 200).toInt().coerceIn(0, 20_000)
+                // 满值 120px = 24000 点（width * 200，与 HV DOM 及 HV Utils 一致）
+                val hunger = (hungerPx * POINTS_PER_BAR_PX).toInt().coerceIn(0, MAX_STAT_POINTS)
+                val morale = (moralePx * POINTS_PER_BAR_PX).toInt().coerceIn(0, MAX_STAT_POINTS)
 
                 MonsterSlotInfo(
                     slot = slotNum,
@@ -392,12 +399,30 @@ class MonsterLabParser @Inject constructor() {
             return MonsterDetailPage(isLoggedIn = false, slot = slot)
         }
 
-        // Top header bar `.msl` has children: [slot, name, "Lvl N", class]
+        // Top header bar `.msl` has children: [slot, name, "Lvl N", class, hungerBar, moraleBar]
         val mslChildren = doc.selectFirst(".msl")?.children().orEmpty()
         val name = mslChildren.getOrNull(1)?.text()?.trim().orEmpty()
         val plText = mslChildren.getOrNull(2)?.text()?.trim().orEmpty()
         val powerLevel = numberRegex.find(plText)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
         val monsterClass = mslChildren.getOrNull(3)?.text()?.trim().orEmpty()
+        val hungerBarEl = mslChildren.getOrNull(4)?.takeIf { it.selectFirst("[style*='width']") != null }
+        val moraleBarEl = mslChildren.getOrNull(5)?.takeIf { it.selectFirst("[style*='width']") != null }
+        val hungerPx = hungerBarEl?.let { extractBarWidthPx(it) }
+        val moralePx = moraleBarEl?.let { extractBarWidthPx(it) }
+        val hunger = hungerPx?.let { (it * POINTS_PER_BAR_PX).toInt().coerceIn(0, MAX_STAT_POINTS) }
+        val hungerPercent = hungerPx?.let { hungerOrMoraleToPct(it) }
+        val morale = moralePx?.let { (it * POINTS_PER_BAR_PX).toInt().coerceIn(0, MAX_STAT_POINTS) }
+        val moralePercent = moralePx?.let { hungerOrMoraleToPct(it) }
+
+        // Right-side other stats (`#monsterstats_right > .mst`): [0]=Wins, [1]=Kills, [2]=Gift Chance Modifier
+        val otherStatRows = doc.select("#monsterstats_right > div.mst").ifEmpty {
+            doc.select("#monsterstats_right > div").drop(1)
+        }
+        fun otherStatValue(index: Int): String? =
+            otherStatRows.getOrNull(index)?.children()?.getOrNull(1)?.text()?.trim()?.takeIf { it.isNotBlank() }
+        val wins = otherStatValue(0)?.replace(",", "")?.toIntOrNull()
+        val kills = otherStatValue(1)?.replace(",", "")?.toIntOrNull()
+        val giftChanceModifier = otherStatValue(2)
 
         val renameWarn = doc.getElementById("monsterstats_rename")?.text()?.trim()?.takeIf { it.isNotBlank() }
         val rendelHtml = doc.getElementById("monsterstats_rendel")?.outerHtml().orEmpty()
@@ -476,6 +501,13 @@ class MonsterLabParser @Inject constructor() {
             name = name,
             powerLevel = powerLevel,
             monsterClass = monsterClass,
+            morale = morale,
+            moralePercent = moralePercent,
+            hunger = hunger,
+            hungerPercent = hungerPercent,
+            wins = wins,
+            kills = kills,
+            giftChanceModifier = giftChanceModifier,
             needsActivation = renameWarn != null || (powerLevel < 25 && name.startsWith("Unnamed", ignoreCase = true)),
             activationMessage = renameWarn,
             canRename = canRename,
@@ -505,11 +537,12 @@ class MonsterLabParser @Inject constructor() {
         val barEl = container.selectFirst("[style*='width']") ?: return 0f
         val style = barEl.attr("style")
         val px = widthPxRegex.find(style)?.groupValues?.getOrNull(1)?.toFloatOrNull()
-        if (px != null) return px.coerceIn(0f, 100f)
+        if (px != null) return px.coerceIn(0f, MAX_BAR_WIDTH_PX)
         return 0f
     }
 
-    private fun hungerOrMoraleToPct(px: Float): Int = px.toInt().coerceIn(0, 100)
+    private fun hungerOrMoraleToPct(px: Float): Int =
+        ((px / MAX_BAR_WIDTH_PX) * 100f).roundToInt().coerceIn(0, 100)
 
     private fun sha256(input: String): String {
         val bytes = MessageDigest.getInstance("SHA-256").digest(input.toByteArray())

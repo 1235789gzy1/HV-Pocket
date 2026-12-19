@@ -495,9 +495,10 @@ fun BattleTowerScreen(
                         }
                     }
                     val action = twPage?.entryAction
+                    val towerLimitReached = twPage?.towerStatus?.isDailyLimitReached == true
                     Button(
                         onClick = { if (action != null) confirmAction = action },
-                        enabled = twPage?.canStart == true && action != null && !uiState.isEntering && !uiState.isLoading,
+                        enabled = twPage?.canStart == true && !towerLimitReached && action != null && !uiState.isEntering && !uiState.isLoading,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         if (uiState.isEntering || uiState.isLoading) {
@@ -507,8 +508,12 @@ fun BattleTowerScreen(
                         }
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            if (uiState.isEntering) stringResource(R.string.battle_entering)
-                            else stringResource(R.string.battle_enter_tower),
+                            when {
+                                uiState.isEntering -> stringResource(R.string.battle_entering)
+                                twPage?.towerStatus?.isDailyAttemptsExhausted == true -> "今日挑战次数已满"
+                                twPage?.towerStatus?.isDailyClearsExhausted == true -> "今日通关次数已满"
+                                else -> stringResource(R.string.battle_enter_tower)
+                            },
                         )
                     }
                     OfficialBattleLobbyButton(Battlefield.TOWER)

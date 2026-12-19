@@ -3,6 +3,9 @@ package com.hentaiverse.app.feature.battle.data
 import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
 import com.hentaiverse.app.core.network.HvHttpClient
 import com.hentaiverse.app.feature.battle.domain.BattleStateManager
+import com.hentaiverse.app.feature.bazaar.data.ArmoryFilter
+import com.hentaiverse.app.feature.bazaar.data.ArmoryParser
+import com.hentaiverse.app.feature.bazaar.data.ArmoryScreenTab
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -33,6 +36,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 data class PreBattleEquipDurability(
+    val equipId: Long? = null,
     val slotName: String,
     val itemName: String,
     val quality: EquipmentQuality,
@@ -43,6 +47,46 @@ data class PreBattleEquipDurability(
     val isUnavailable: Boolean,
     val isEmpty: Boolean,
 )
+
+data class QuickRepairMaterialRequirement(
+    val name: String,
+    val needed: Long,
+    val stock: Long,
+) {
+    val isSufficient: Boolean get() = stock >= needed
+}
+
+data class QuickRepairItemPreview(
+    val equipId: Long,
+    val name: String,
+    val quality: EquipmentQuality,
+    val checkboxName: String,
+    val checkboxValue: String,
+    val credits: Long,
+    val materials: Map<String, Long>,
+)
+
+data class QuickRepairPreviewState(
+    val isLoading: Boolean = false,
+    val errorMessage: String? = null,
+    val targetIsekai: Boolean = false,
+    val formAction: String = "",
+    val hiddenInputs: Map<String, String> = emptyMap(),
+    val submitField: Pair<String, String>? = null,
+    val items: List<QuickRepairItemPreview> = emptyList(),
+    val totalCredits: Long = 0L,
+    val creditBalance: Long? = null,
+    val materials: List<QuickRepairMaterialRequirement> = emptyList(),
+) {
+    val hasEnoughCredits: Boolean
+        get() = creditBalance == null || creditBalance >= totalCredits
+
+    val hasEnoughMaterials: Boolean
+        get() = materials.all { it.isSufficient }
+
+    val canConfirmRepair: Boolean
+        get() = !isLoading && errorMessage == null && items.isNotEmpty() && hasEnoughCredits && hasEnoughMaterials
+}
 
 enum class QuickRepairOutcome {
     DONE,
@@ -61,6 +105,7 @@ data class PreBattleItemSlot(
 data class PreBattleCheckState(
     val isLoading: Boolean = false,
     val isRepairing: Boolean = false,
+    val repairPreview: QuickRepairPreviewState? = null,
     val repairOutcome: QuickRepairOutcome? = null,
     val repairMessage: String? = null,
     val activeSet: Int = 1,
@@ -115,6 +160,7 @@ data class PreBattleCheckState(
 class PreBattleCheckRepository @Inject constructor(
     private val httpClient: HvHttpClient,
     private val equipmentParser: EquipmentParser,
+    private val armoryParser: ArmoryParser,
     private val subPagesParser: CharacterSubPagesParser,
     private val battleStateManager: BattleStateManager,
     private val equippedGearCache: EquippedGearCache,
@@ -233,6 +279,7 @@ class PreBattleCheckRepository @Inject constructor(
                     val rawEnergy = detail?.energy
                     val energyPct = parseDurabilityPercent(rawEnergy)
                     PreBattleEquipDurability(
+                        equipId = slot.equipId,
                         slotName = slot.slotName,
                         itemName = slot.itemName,
                         quality = slot.quality,
@@ -329,20 +376,31 @@ class PreBattleCheckRepository @Inject constructor(
     }
 
     /**
-     * 1-tap Quick Repair for all currently equipped gear via Armory Repair (`filter=equipped`).
+     * 1-tap Quick Repair entry: fetches Armory Repair (`filter=equipped`) quote for the active set
+     * and populates [PreBattleCheckState.repairPreview] so the user can inspect required materials
+     * and current stock before confirming.
      */
     suspend fun quickRepairEquipped(forcePersistent: Boolean = false) {
+        prepareQuickRepairPreview(forcePersistent = if (forcePersistent) true else null)
+    }
+
+    fun dismissQuickRepairPreview() {
+        _state.update { it.copy(repairPreview = null) }
+    }
+
+    suspend fun prepareQuickRepairPreview(forcePersistent: Boolean? = null) {
         if (_state.value.isRepairing) return
-        val targetIsekai = if (forcePersistent) {
-            false
-        } else {
-            runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
+        val targetIsekai = when (forcePersistent) {
+            true -> false
+            false -> true
+            null -> lastLoadedIsekai ?: runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
         }
         _state.update {
             it.copy(
-                isRepairing = true,
-                repairOutcome = null,
-                repairMessage = null,
+                repairPreview = QuickRepairPreviewState(
+                    isLoading = true,
+                    targetIsekai = targetIsekai,
+                ),
             )
         }
         try {
@@ -350,70 +408,153 @@ class PreBattleCheckRepository @Inject constructor(
             if (!getRes.isSuccess) {
                 _state.update {
                     it.copy(
-                        isRepairing = false,
-                        repairOutcome = QuickRepairOutcome.FAILED,
-                        repairMessage = getRes.errorMessage ?: "HTTP ${getRes.statusCode}",
+                        repairPreview = QuickRepairPreviewState(
+                            isLoading = false,
+                            errorMessage = getRes.errorMessage ?: "HTTP ${getRes.statusCode}",
+                            targetIsekai = targetIsekai,
+                        ),
                     )
                 }
                 return
             }
 
-            val doc = Jsoup.parse(getRes.body, BASE_URL)
-            val form = doc.selectFirst("#equipform")
-            if (form == null) {
+            val parsed = armoryParser.parseArmoryListPage(
+                html = getRes.body,
+                requestedScreen = ArmoryScreenTab.REPAIR,
+                requestedFilter = ArmoryFilter.EQUIPPED,
+            )
+            if (!parsed.isLoggedIn) {
                 _state.update {
                     it.copy(
-                        isRepairing = false,
-                        repairOutcome = QuickRepairOutcome.FAILED,
-                        repairMessage = null,
+                        repairPreview = QuickRepairPreviewState(
+                            isLoading = false,
+                            errorMessage = "Not logged in",
+                            targetIsekai = targetIsekai,
+                        ),
                     )
                 }
                 return
             }
 
-            val formAction = form.absUrl("action").takeIf { it.isNotBlank() } ?: REPAIR_EQUIPPED_URL
-            val formFields = mutableListOf<Pair<String, String>>()
+            val doc = Jsoup.parse(getRes.body, if (targetIsekai) "https://hentaiverse.org/isekai/" else BASE_URL)
+            val form = doc.selectFirst("#equipform")
+            val formAction = form?.absUrl("action")?.takeIf { it.isNotBlank() }
+                ?: parsed.formAction?.takeIf { it.isNotBlank() }
+                ?: REPAIR_EQUIPPED_URL
+            val submitBtn = form?.selectFirst("#equipsubmit, input[type=submit], button[type=submit]")
+            val submitName = submitBtn?.attr("name")?.trim().orEmpty()
+            val submitField = if (submitName.isNotEmpty()) submitName to submitBtn?.attr("value").orEmpty() else null
 
-            // Hidden inputs (e.g. postoken)
-            form.select("input[type=hidden][name]").forEach { input ->
-                val name = input.attr("name").trim()
-                if (name.isNotEmpty()) {
-                    formFields += name to input.attr("value")
-                }
+            // 仅筛选当前穿戴套装的装备（避免 filter=equipped 把其他未激活套装的受损装备一并纳入导致材料不足）
+            val activeIds = _state.value.equipment.mapNotNull { it.equipId }.toSet()
+            val enabledRows = parsed.items.filter { !it.isCheckboxDisabled }
+            val targetRows = if (activeIds.isNotEmpty()) {
+                enabledRows.filter { it.equipId in activeIds }
+            } else {
+                enabledRows
             }
 
-            // All enabled eqids[] checkboxes
-            val eqIds = mutableListOf<String>()
-            form.select("input[name='eqids[]'], input[name=eqids[]]").forEach { cb ->
-                if (!cb.hasAttr("disabled")) {
-                    val value = cb.attr("value").trim()
-                    if (value.isNotEmpty()) {
-                        eqIds += value
-                        formFields += "eqids[]" to value
+            val itemPreviews = targetRows.map { row ->
+                QuickRepairItemPreview(
+                    equipId = row.equipId,
+                    name = row.name,
+                    quality = row.quality,
+                    checkboxName = row.checkboxName,
+                    checkboxValue = row.checkboxValue,
+                    credits = row.credits ?: 0L,
+                    materials = row.materials,
+                )
+            }
+            val totalCredits = itemPreviews.sumOf { it.credits }
+            val aggMaterials = linkedMapOf<String, Long>()
+            itemPreviews.forEach { item ->
+                item.materials.forEach { (matName, count) ->
+                    if (count > 0L) {
+                        aggMaterials[matName] = (aggMaterials[matName] ?: 0L) + count
                     }
                 }
             }
+            val materialReqs = aggMaterials.entries.map { (matName, needed) ->
+                QuickRepairMaterialRequirement(
+                    name = matName,
+                    needed = needed,
+                    stock = parsed.itemStock[matName] ?: 0L,
+                )
+            }.sortedWith(compareBy<QuickRepairMaterialRequirement> { it.isSufficient }.thenBy { it.name })
 
-            if (eqIds.isEmpty()) {
-                load(force = true, forcePersistent = forcePersistent)
-                _state.update {
-                    it.copy(
-                        isRepairing = false,
-                        repairOutcome = QuickRepairOutcome.NONE_NEEDED,
-                        repairMessage = null,
-                    )
-                }
-                return
+            _state.update {
+                it.copy(
+                    repairPreview = QuickRepairPreviewState(
+                        isLoading = false,
+                        errorMessage = null,
+                        targetIsekai = targetIsekai,
+                        formAction = formAction,
+                        hiddenInputs = parsed.hiddenInputs,
+                        submitField = submitField,
+                        items = itemPreviews,
+                        totalCredits = totalCredits,
+                        creditBalance = parsed.creditBalance,
+                        materials = materialReqs,
+                    ),
+                )
             }
-
-            // Submit button name/value if present
-            val submitBtn = form.selectFirst("#equipsubmit, input[type=submit], button[type=submit]")
-            val submitName = submitBtn?.attr("name")?.trim().orEmpty()
-            if (submitName.isNotEmpty()) {
-                formFields += submitName to submitBtn?.attr("value").orEmpty()
+        } catch (e: CancellationException) {
+            _state.update { it.copy(repairPreview = null) }
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to load quick repair preview")
+            _state.update {
+                it.copy(
+                    repairPreview = QuickRepairPreviewState(
+                        isLoading = false,
+                        errorMessage = e.localizedMessage ?: e.javaClass.simpleName,
+                        targetIsekai = targetIsekai,
+                    ),
+                )
             }
+        }
+    }
 
-            val postRes = httpClient.postFormEntriesInWorld(formAction, formFields, targetIsekai)
+    /**
+     * Submits the previewed Quick Repair batch, checks server response accurately for errors,
+     * and immediately refreshes equipment durability & inventory stock.
+     */
+    suspend fun confirmQuickRepair() {
+        val preview = _state.value.repairPreview ?: return
+        if (_state.value.isRepairing || preview.isLoading) return
+        if (preview.items.isEmpty()) {
+            _state.update {
+                it.copy(
+                    repairPreview = null,
+                    repairOutcome = QuickRepairOutcome.NONE_NEEDED,
+                    repairMessage = null,
+                )
+            }
+            load(force = true, forcePersistent = !preview.targetIsekai)
+            return
+        }
+
+        _state.update {
+            it.copy(
+                isRepairing = true,
+                repairPreview = null,
+                repairOutcome = null,
+                repairMessage = null,
+            )
+        }
+        try {
+            val formFields = mutableListOf<Pair<String, String>>()
+            preview.hiddenInputs.forEach { (k, v) -> formFields += k to v }
+            preview.items.forEach { item ->
+                formFields += item.checkboxName to item.checkboxValue
+            }
+            preview.submitField?.let { formFields += it }
+
+            val postRes = httpClient.postFormEntriesInWorld(
+                preview.formAction.ifBlank { REPAIR_EQUIPPED_URL },
+                formFields,
+                preview.targetIsekai,
+            )
             if (!postRes.isSuccess) {
                 _state.update {
                     it.copy(
@@ -425,15 +566,17 @@ class PreBattleCheckRepository @Inject constructor(
                 return
             }
 
-            val postDoc = Jsoup.parse(postRes.body, BASE_URL)
+            val postDoc = Jsoup.parse(postRes.body, if (preview.targetIsekai) "https://hentaiverse.org/isekai/" else BASE_URL)
             val serverMsg = postDoc.selectFirst("#messagebox_outer, #messagebox")
                 ?.text()?.trim()?.takeIf { it.isNotBlank() }
 
-            load(force = true, forcePersistent = forcePersistent)
+            val isServerFailure = isRepairFailureMessage(serverMsg)
+            // 修理提交完成后立刻强制刷新装备耐久与库存状态
+            load(force = true, forcePersistent = !preview.targetIsekai)
             _state.update {
                 it.copy(
                     isRepairing = false,
-                    repairOutcome = QuickRepairOutcome.DONE,
+                    repairOutcome = if (isServerFailure) QuickRepairOutcome.FAILED else QuickRepairOutcome.DONE,
                     repairMessage = serverMsg,
                 )
             }
@@ -464,6 +607,19 @@ class PreBattleCheckRepository @Inject constructor(
         private const val REPAIR_EQUIPPED_URL = "https://hentaiverse.org/?s=Bazaar&ss=am&screen=repair&filter=equipped"
         private val PERCENT_REGEX = Regex("""(\d+)\s*%""")
         private val FRACTION_REGEX = Regex("""(\d+)\s*/\s*(\d+)""")
+
+        /** 判定军械库修理返回的消息是否属于失败/资源不足提示。 */
+        internal fun isRepairFailureMessage(msg: String?): Boolean {
+            if (msg.isNullOrBlank()) return false
+            val lower = msg.lowercase()
+            return lower.contains("not enough") ||
+                lower.contains("cannot") ||
+                lower.contains("unable") ||
+                lower.contains("failed") ||
+                lower.contains("invalid") ||
+                lower.contains("error") ||
+                lower.contains("no equipment")
+        }
 
         /** 同时兼容 `87%`、`347 / 400 (87%)` 和纯分数 `347 / 400` 格式。 */
         internal fun parseDurabilityPercent(raw: String?): Int? {

@@ -17,7 +17,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Serializable
-private data class PersistedCookie(
+data class PersistedCookie(
     val name: String,
     val value: String,
     val domain: String,
@@ -219,6 +219,60 @@ class SessionCookieJar @Inject constructor(
         return cookieStore.values.flatten().firstOrNull {
             it.name == name && (it.expiresAt == Long.MAX_VALUE || it.expiresAt >= now)
         }?.value
+    }
+
+    /** 导出当前有效会话 Cookie 列表（含敏感登录凭证，仅在用户主动勾选 Cookie 备份时调用）。 */
+    fun exportPersistedCookies(): List<PersistedCookie> {
+        val now = System.currentTimeMillis()
+        return cookieStore.values.flatten()
+            .filter { it.expiresAt == Long.MAX_VALUE || it.expiresAt >= now }
+            .map { c ->
+                PersistedCookie(
+                    name = c.name,
+                    value = c.value,
+                    domain = c.domain,
+                    path = c.path,
+                    expiresAt = c.expiresAt,
+                    secure = c.secure,
+                    httpOnly = c.httpOnly,
+                    hostOnly = c.hostOnly,
+                )
+            }
+    }
+
+    /** 从备份恢复会话 Cookie，并同步写入 SharedPreferences 与 WebView CookieManager。 */
+    fun importPersistedCookies(cookies: List<PersistedCookie>) {
+        if (cookies.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val valid = cookies.filter { it.expiresAt == Long.MAX_VALUE || it.expiresAt >= now }
+        if (valid.isEmpty()) return
+        valid.forEach { pc ->
+            runCatching {
+                val builder = Cookie.Builder()
+                    .name(pc.name)
+                    .value(pc.value)
+                    .path(pc.path)
+                    .expiresAt(pc.expiresAt)
+                if (pc.hostOnly) builder.hostOnlyDomain(pc.domain) else builder.domain(pc.domain)
+                if (pc.secure) builder.secure()
+                if (pc.httpOnly) builder.httpOnly()
+                val cookie = builder.build()
+                val list = cookieStore.getOrPut(pc.domain) { mutableListOf() }
+                synchronized(list) {
+                    list.removeAll { it.name == cookie.name && it.domain == cookie.domain }
+                    list.add(cookie)
+                }
+            }
+        }
+        persistToPrefs()
+        runCatching {
+            val cm = CookieManager.getInstance()
+            valid.forEach { pc ->
+                val url = "https://${pc.domain.trimStart('.')}/"
+                cm.setCookie(url, "${pc.name}=${pc.value}; path=${pc.path}")
+            }
+            cm.flush()
+        }
     }
 
     private fun persistToPrefs() {

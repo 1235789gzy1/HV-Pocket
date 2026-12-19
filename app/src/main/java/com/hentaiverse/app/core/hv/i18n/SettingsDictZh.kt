@@ -192,52 +192,8 @@ object SettingsDictZh {
         val trimmed = raw.trim()
         if (!HvDictionary.isZh(language)) return trimmed
         if (trimmed.equals("(Not Assigned)", ignoreCase = true)) return "（未分配）"
-        val extra = when (trimmed) {
-            "Flee" -> "逃跑"
-            "Scan" -> "扫描"
-            "Cure" -> "治疗术"
-            "Regen" -> "再生"
-            "Full-Cure" -> "完全治疗"
-            "Protection" -> "守护"
-            "Haste" -> "急速"
-            "Shadow Veil" -> "影纱"
-            "Absorb" -> "吸收"
-            "Spark of Life" -> "生命火花"
-            "Spirit Shield" -> "灵力盾"
-            "Heartseeker" -> "觅心者"
-            "Arcane Focus" -> "奥术集中"
-            "Fiery Blast" -> "烈焰冲击"
-            "Inferno" -> "地狱火"
-            "Flames of Loki" -> "洛基之焰"
-            "Freeze" -> "冰冻"
-            "Blizzard" -> "暴风雪"
-            "Fimbulvetr" -> "芬布尔之冬"
-            "Shockblast" -> "震荡电击"
-            "Chained Lightning" -> "连锁闪电"
-            "Wrath of Thor" -> "雷神之怒"
-            "Gale" -> "烈风"
-            "Downburst" -> "下击暴流"
-            "Storms of Njord" -> "尼奥尔德风暴"
-            "Smite" -> "惩击"
-            "Banishment" -> "放逐"
-            "Paradise Lost" -> "失乐园"
-            "Corruption" -> "腐蚀"
-            "Disintegrate" -> "瓦解"
-            "Ragnarok" -> "诸神黄昏"
-            "Drain" -> "吸取"
-            "Weaken" -> "虚弱"
-            "Imperil" -> "危殆"
-            "Slow" -> "迟缓"
-            "Sleep" -> "催眠"
-            "Confuse" -> "混乱"
-            "Blind" -> "致盲"
-            "Silence" -> "沉默"
-            "Immobilize" -> "定身"
-            "MagNet" -> "魔磁网"
-            "Cloak of the Fallen" -> "堕落披风"
-            else -> null
-        }
-        return extra ?: BattleNameTranslator.displaySkill(trimmed, language)
+        // 统一走全应用唯一的战斗技能译名表，避免与战斗页、规则引擎出现两套译名
+        return BattleNameTranslator.displaySkill(trimmed, language)
     }
 
     fun autocastSlotLabel(raw: String, language: String): String {

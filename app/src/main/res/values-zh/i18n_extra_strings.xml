@@ -37,8 +37,8 @@
 
     <!-- BackupSettingsScreen -->
     <string name="backup_screen_title">数据备份与 WebDAV 同步</string>
-    <string name="backup_local_card_title">本地文件备份 (JSON)</string>
-    <string name="backup_local_card_desc">包含全部外观与网络设置、自定义布局、战斗规则与快捷宏、莫古力邮件存档、怪物实验室送礼记录与预设、祭坛献祭历史（数据头附带当前账号 UID，不含登录密码哈希）。</string>
+    <string name="backup_local_card_title">本地文件备份 (ZIP)</string>
+    <string name="backup_local_card_desc">将所选条目按类别分别打包为独立 JSON 文件并压缩为 ZIP；导入恢复同时兼容新版 .zip 与旧版 .json 备份。</string>
     <string name="backup_current_uid">当前登录账号标识：UID %1$s</string>
     <string name="backup_export_btn">导出备份</string>
     <string name="backup_import_btn">导入恢复</string>
@@ -80,7 +80,45 @@
     <string name="backup_summary_mails">%1$d 封邮寄记录</string>
     <string name="backup_summary_monster_logs">%1$d 条怪物送礼</string>
     <string name="backup_summary_shrine">%1$d 条献祭历史</string>
+    <string name="backup_summary_training">%1$d 条训练计划</string>
+    <string name="backup_summary_battle_history">%1$d 条战斗记录</string>
+    <string name="backup_summary_cookies">登录 Cookie</string>
     <string name="backup_summary_fallback">配置</string>
+    <string name="backup_scope_title">导出 / 备份条目</string>
+    <string name="backup_scope_desc">自由勾选本地导出与 WebDAV 上传要包含的内容；导入恢复时会自动还原备份文件中存在的条目。</string>
+    <string name="backup_scope_clear_all">全不选</string>
+    <string name="backup_scope_reset_default">恢复默认</string>
+    <string name="backup_opt_prefs_layout">基础偏好与界面布局</string>
+    <string name="backup_opt_battle_rules">条件引擎（战斗规则）</string>
+    <string name="backup_opt_battle_macros">快捷宏</string>
+    <string name="backup_opt_monster_lab">怪物实验室送礼记录与预设</string>
+    <string name="backup_opt_shrine">祭坛献祭记录</string>
+    <string name="backup_opt_mails">莫古力邮件</string>
+    <string name="backup_opt_training_plan">训练计划</string>
+    <string name="backup_opt_battle_history">战斗记录</string>
+    <string name="backup_opt_battle_history_hint">默认关闭；包含战后统计与保留日志，文件体积可能较大。</string>
+    <string name="backup_opt_cookies">登录 Cookie</string>
+    <string name="backup_opt_cookies_warn">默认关闭！含敏感登录凭证，勾选导出后请妥善保管、切勿分享给他人。</string>
+    <string name="backup_webdav_auto_title">定时自动备份（按 UTC 0 点）</string>
+    <string name="backup_webdav_auto_desc">按 UTC 00:00 周期自动打包当前勾选条目并上传至 WebDAV。</string>
+    <string name="backup_webdav_auto_interval_label">间隔数字</string>
+    <string name="backup_unit_minute">分钟</string>
+    <string name="backup_unit_hour">小时</string>
+    <string name="backup_unit_day">天</string>
+    <string name="backup_unit_week">周</string>
+    <string name="backup_unit_month">月</string>
+    <string name="backup_unit_quarter">季</string>
+    <string name="backup_unit_year">年</string>
+    <string name="backup_webdav_last_auto">上次自动备份：%1$s</string>
+    <string name="onboarding_restore_title">从备份继续</string>
+    <string name="onboarding_restore_desc">已有备份？直接从本地文件（.zip / .json）或 WebDAV 恢复你的设置、规则与历史记录。</string>
+    <string name="onboarding_restore_local">本地文件恢复</string>
+    <string name="onboarding_restore_webdav">WebDAV 恢复</string>
+    <string name="onboarding_restore_success_title">备份恢复成功</string>
+    <string name="onboarding_restore_enter_app">立即进入</string>
+    <string name="onboarding_rule_tip_title">提示：记得配置战斗条件判断语句</string>
+    <string name="onboarding_rule_tip_desc">应用默认仅内置 1 条「低血量弹窗提醒 (HP &lt; 30%)」保底规则。登录后请前往「设置 → 战斗设置 → 条件判断引擎」配置适合自己的战斗逻辑；新手可以直接点击「基础预设」一键添加现成模板（如元素法师循环、三长效+法师魔药快捷按钮等），并按需自由修改。</string>
+    <string name="onboarding_rule_tip_path">入口：设置 → 战斗设置 → 条件判断引擎 → 基础预设</string>
 
     <!-- SettingsUiLayoutScreen -->
     <string name="ui_layout_title_persistent">自定义界面 · 主世界</string>
@@ -239,4 +277,47 @@
     <!-- Daily Encounter Counter -->
     <string name="encounter_check_with_count">立即检测遭遇战 (%1$d/24)</string>
     <string name="encounter_daily_full">今日遭遇战已满 (%1$d/24)</string>
+
+    <!-- Pre-Battle Quick Repair Preview -->
+    <string name="pre_battle_repair_preview_title">确认一键修理</string>
+    <string name="pre_battle_repair_preview_loading">正在获取修理所需材料与库存…</string>
+    <string name="pre_battle_repair_preview_items_header">待修理装备（当前套装 %1$d 件）</string>
+    <string name="pre_battle_repair_preview_materials_header">所需材料与当前库存</string>
+    <string name="pre_battle_repair_preview_credits">Credits 费用</string>
+    <string name="pre_battle_repair_preview_need_stock">需要 %1$s / 库存 %2$s</string>
+    <string name="pre_battle_repair_preview_insufficient">部分材料或 Credits 库存不足，无法完成本次修理。</string>
+    <string name="pre_battle_repair_preview_none">当前穿戴套装均已满耐久，无需修理。</string>
+    <string name="pre_battle_repair_preview_confirm">确认修理</string>
+    <string name="pre_battle_repair_preview_short_badge">不足</string>
+
+    <!-- Battle Settlement: Battle Drops vs Equipment Salvage/Sell -->
+    <string name="settlement_battle_drops_header">战斗掉落与消耗</string>
+    <string name="settlement_salvage_header">装备分解 / 出售收益</string>
+    <string name="settlement_salvage_credits">分解 / 出售 Credits</string>
+    <string name="settlement_battle_credits">战斗 Credits</string>
+    <string name="settlement_subtotal_battle">战斗收益小计</string>
+    <string name="settlement_subtotal_salvage">分解 / 出售小计</string>
+
+    <!-- Account Forum & Inferred Username -->
+    <string name="account_inferred_username">推测用户名</string>
+    <string name="account_inferred_username_hint">来自莫古力邮件</string>
+    <string name="account_forum_username">论坛用户名</string>
+    <string name="account_forum_fetch_btn">获取 / 更新论坛用户名与头像</string>
+    <string name="account_forum_fetch_dialog_title">从论坛获取用户名与头像</string>
+    <string name="account_forum_fetch_dialog_hint">正在访问 E-Hentai 论坛个人页；如遇到 Cloudflare 验证请手动完成，页面加载后将自动提取并缓存用户名与头像。</string>
+    <string name="account_forum_fetch_success">已更新论坛用户名：%1$s</string>
+    <string name="account_copied">已复制到剪贴板</string>
+
+    <!-- MoogleMail Returned / Recalled Tags -->
+    <string name="sub_mm_tag_returned">已退回</string>
+    <string name="sub_mm_tag_recalled">已撤回</string>
+
+    <!-- Character Abilities Slot Bar & Picker Enhancements -->
+    <string name="sub_ab_expand_slots">展开平铺</string>
+    <string name="sub_ab_collapse_slots">收起</string>
+    <string name="sub_ab_slot_replace">替换</string>
+    <string name="sub_ab_slot_upgrade_badge">可升级</string>
+    <string name="sub_ab_slot_locked_cost">未解锁 · %1$d 精通点</string>
+    <string name="sub_ab_slot_locked_short">未解锁（精通点不足）</string>
+    <string name="sub_ab_drag_reorder_hint">长按已装备槽位可拖动到同色槽位调整位置或互换</string>
 </resources>

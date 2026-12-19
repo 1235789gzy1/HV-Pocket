@@ -421,12 +421,24 @@ class BazaarMoogleMailViewModel @Inject constructor(
                     it.copy(isSubmitting = false, errorMessage = res.errorMessage ?: "HTTP ${res.statusCode}")
                 }
             } else {
-                st.openedMailId?.let { previewCache.remove(it) }
+                val mailId = st.openedMailId
+                val isRecall = detail.canRecall && !detail.canReturn
+                mailId?.let {
+                    previewCache.remove(it)
+                    mailRepository.markReturnedOrRecalled(it, isRecall = isRecall)
+                }
                 val updated = parser.parseMoogleMailDetail(res.body)
-                _uiState.update {
-                    it.copy(
+                val refreshedFolder = TAB_FILTERS.getOrElse(st.selectedTabIndex) { "inbox" }
+                val refreshedEntities = if (refreshedFolder != "new") {
+                    mailRepository.loadFolder(refreshedFolder)
+                } else null
+                _uiState.update { cur ->
+                    cur.copy(
                         isSubmitting = false,
                         detailPage = updated,
+                        listPage = if (refreshedEntities != null) {
+                            cur.listPage.copy(messages = refreshedEntities.map { mailRepository.toSummary(it) })
+                        } else cur.listPage,
                         mailPreviews = previewCache.toMap(),
                         statusMessage = updated.serverMessage ?: "OK",
                     )
@@ -556,6 +568,12 @@ class BazaarMoogleMailViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isSubmitting = true, errorMessage = null, statusMessage = null) }
             val composeUrl = "$MMAIL_BASE_URL&filter=new"
+            // 若草稿页尚未拉取完成导致 mmtoken 为空，先补拉一次再提交
+            val effectiveToken = st.composePage.mmToken.ifBlank {
+                val preRes = httpClient.get(composeUrl)
+                if (preRes.isSuccess) parser.parseMoogleMailCompose(preRes.body).mmToken else ""
+            }
+            val sanitizedTo = sanitizeRecipientName(st.composeTo)
             val bodyToSubmit = if (action == "send") {
                 MoogleMailComposeHelper.buildBodyWithAttachments(
                     rawBody = st.composeBody,
@@ -567,13 +585,13 @@ class BazaarMoogleMailViewModel @Inject constructor(
                 st.composeBody
             }
             val params = buildMap {
-                if (st.composePage.mmToken.isNotBlank()) put("mmtoken", st.composePage.mmToken)
+                if (effectiveToken.isNotBlank()) put("mmtoken", effectiveToken)
                 put("action", action)
                 put("action_value", actionValue)
                 put("select_item", extra["select_item"] ?: "0")
                 put("select_count", extra["select_count"] ?: "0")
                 put("select_pane", extra["select_pane"] ?: "0")
-                put("message_to_name", st.composeTo.trim())
+                put("message_to_name", sanitizedTo)
                 put("message_subject", st.composeSubject.trim())
                 put("message_body", bodyToSubmit)
             }
@@ -585,23 +603,39 @@ class BazaarMoogleMailViewModel @Inject constructor(
             } else {
                 val parsed = parser.parseMoogleMailCompose(res.body)
                 if (clearAfterSuccess) {
-                    val sendSucceeded = parsed.currentAttachments.isEmpty() && parsed.toName.isBlank()
+                    val serverMsg = parsed.serverMessage
+                    val isServerError = !serverMsg.isNullOrBlank() && (
+                        serverMsg.contains("invalid", ignoreCase = true) ||
+                            serverMsg.contains("missing", ignoreCase = true) ||
+                            serverMsg.contains("error", ignoreCase = true) ||
+                            serverMsg.contains("cannot", ignoreCase = true) ||
+                            serverMsg.contains("not enough", ignoreCase = true) ||
+                            serverMsg.contains("failed", ignoreCase = true)
+                        )
+                    val sendSucceeded = !isServerError && parsed.currentAttachments.isEmpty() && parsed.toName.isBlank()
                     if (sendSucceeded && st.composePage.currentAttachments.isNotEmpty()) {
                         mailRepository.recordSentMailEquipLinks(
-                            recipient = st.composeTo.trim(),
+                            recipient = sanitizedTo,
                             subject = st.composeSubject.trim(),
                             attachments = st.composePage.currentAttachments,
                         )
                     }
-                    _uiState.update {
-                        it.copy(
+                    _uiState.update { cur ->
+                        cur.copy(
                             isSubmitting = false,
                             composePage = parsed,
-                            composeTo = parsed.toName,
-                            composeSubject = parsed.subject,
-                            composeBody = parsed.body,
-                            composeCodInput = if (parsed.currentCod > 0L) parsed.currentCod.toString() else "",
-                            statusMessage = parsed.serverMessage ?: "OK",
+                            composeTo = if (sendSucceeded) "" else cur.composeTo,
+                            composeSubject = if (sendSucceeded) "" else cur.composeSubject,
+                            composeBody = if (sendSucceeded) "" else cur.composeBody,
+                            composeCodInput = if (sendSucceeded) {
+                                ""
+                            } else if (parsed.currentCod > 0L) {
+                                parsed.currentCod.toString()
+                            } else {
+                                cur.composeCodInput
+                            },
+                            errorMessage = null,
+                            statusMessage = serverMsg ?: "OK",
                         )
                     }
                 } else {
@@ -633,6 +667,11 @@ class BazaarMoogleMailViewModel @Inject constructor(
     fun clearStatus() {
         _uiState.update { it.copy(statusMessage = null, errorMessage = null) }
     }
+
+    private fun sanitizeRecipientName(raw: String): String =
+        raw.replace(Regex("""[\u200B-\u200D\uFEFF\r\n]"""), "")
+            .replace('\u3000', ' ')
+            .trim()
 
     companion object {
         const val MMAIL_BASE_URL = "https://hentaiverse.org/?s=Bazaar&ss=mm"

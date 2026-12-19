@@ -1,5 +1,8 @@
 package com.hentaiverse.app.feature.battle.data
 
+import com.hentaiverse.app.core.hv.HvDictionary
+import com.hentaiverse.app.core.hv.i18n.EquipmentNameTranslator
+
 /**
  * 战斗日志汉化器（仅在中文模式下应用）。
  *
@@ -11,14 +14,28 @@ package com.hentaiverse.app.feature.battle.data
 object BattleLogTranslator {
 
     private val regexRules: List<Pair<Regex, String>> = listOf(
-        // ── 特殊系统 / 初始化 / 胜利 / 结算 ────────────────────────────────
+        // ── 特殊系统 / 初始化 / 胜利 / 升级 / 熟练度 / 结算 ──────────────────
+        Regex("""^Initializing random encounter\s*\(Round\s*(\d+)\s*/\s*(\d+)\)\s*\.\.\.$""", RegexOption.IGNORE_CASE) to "正在初始化随机遭遇战（第 $1/$2 轮）…",
         Regex("""^Initializing random encounter\s*\.\.\.$""", RegexOption.IGNORE_CASE) to "正在初始化随机遭遇战…",
+        Regex("""^Initializing arena challenge\s*\(Round\s*(\d+)\s*/\s*(\d+)\)\s*\.\.\.$""", RegexOption.IGNORE_CASE) to "正在初始化竞技场挑战（第 $1/$2 轮）…",
         Regex("""^Initializing arena challenge\s*\.\.\.$""", RegexOption.IGNORE_CASE) to "正在初始化竞技场挑战…",
+        Regex("""^Initializing Grindfest\s*\(Round\s*(\d+)\s*/\s*(\d+)\)\s*\.\.\.$""", RegexOption.IGNORE_CASE) to "正在初始化压榨界战斗（第 $1/$2 轮）…",
         Regex("""^Initializing Grindfest\s*\.\.\.$""", RegexOption.IGNORE_CASE) to "正在初始化压榨界战斗…",
+        Regex("""^Initializing Item World\s*\(Round\s*(\d+)\s*/\s*(\d+)\)\s*\.\.\.$""", RegexOption.IGNORE_CASE) to "正在初始化道具界战斗（第 $1/$2 轮）…",
         Regex("""^Initializing Item World\s*\.\.\.$""", RegexOption.IGNORE_CASE) to "正在初始化道具界战斗…",
+        Regex("""^Initializing Ring of Blood\s*\(Round\s*(\d+)\s*/\s*(\d+)\)\s*\.\.\.$""", RegexOption.IGNORE_CASE) to "正在初始化浴血擂台（第 $1/$2 轮）…",
         Regex("""^Initializing Ring of Blood\s*\.\.\.$""", RegexOption.IGNORE_CASE) to "正在初始化浴血擂台…",
+        Regex("""^Initializing The Tower\s*\(Floor\s*(\d+)\)\s*\(Round\s*(\d+)\s*/\s*(\d+)\)\s*\.\.\.$""", RegexOption.IGNORE_CASE) to "正在初始化塔楼 第 $1 层（第 $2/$3 轮）…",
+        Regex("""^Initializing The Tower\s*\(Round\s*(\d+)\s*/\s*(\d+)\)\s*\.\.\.$""", RegexOption.IGNORE_CASE) to "正在初始化塔楼战斗（第 $1/$2 轮）…",
         Regex("""^Initializing The Tower\s*\.\.\.$""", RegexOption.IGNORE_CASE) to "正在初始化塔楼战斗…",
-        Regex("""^Spawned Monster\s+(\d+)\s*:\s*(.+)$""", RegexOption.IGNORE_CASE) to "生成怪物 #$1: $2",
+        Regex("""^Initializing (.+?)\s*\(Round\s*(\d+)\s*/\s*(\d+)\)\s*\.\.\.$""", RegexOption.IGNORE_CASE) to "正在初始化 $1（第 $2/$3 轮）…",
+        Regex("""^Spawned Monster\s+([A-Z0-9]+)\s*:\s*MID=(\d+)\s*\((.+?)\)\s+LV=(\d+)\s+HP=(\d+)$""", RegexOption.IGNORE_CASE) to "生成怪物 $1：$3（Lv.$4，HP $5）",
+        Regex("""^Spawned Monster\s+([A-Z0-9]+)\s*:\s*(.+)$""", RegexOption.IGNORE_CASE) to "生成怪物 $1：$2",
+        Regex("""^You have reached Level\s+(\d+)!?$""", RegexOption.IGNORE_CASE) to "🎉 你升到了 Lv.$1！",
+        Regex("""^You are victorious!\s*You gain ([\d,]+) exp\s+Tower floor (\d+) cleared!?$""", RegexOption.IGNORE_CASE) to "你胜利了！获得 $1 经验，已通关塔楼第 $2 层！",
+        Regex("""^You are victorious!\s*You gain ([\d,]+) exp\s+You gain ([\d,]+) credits\s+Arena challenge cleared!?$""", RegexOption.IGNORE_CASE) to "你胜利了！获得 $1 经验、$2 Credits，竞技场通关！",
+        Regex("""^You are victorious!\s*You gain ([\d,]+) exp\s+(.+)$""", RegexOption.IGNORE_CASE) to "你胜利了！获得 $1 经验（$2）",
+        Regex("""^You are victorious!\s*You gain ([\d,]+) exp\.?$""", RegexOption.IGNORE_CASE) to "你胜利了！获得 $1 经验",
         Regex("""^You are victorious!?$""", RegexOption.IGNORE_CASE) to "你胜利了！",
         Regex("""^Arena challenge cleared!?$""", RegexOption.IGNORE_CASE) to "竞技场通关成功！",
         Regex("""^Arena challenge failed\.?$""", RegexOption.IGNORE_CASE) to "竞技场挑战失败",
@@ -27,12 +44,18 @@ object BattleLogTranslator {
         Regex("""^Tower floor (.+?) cleared!?$""", RegexOption.IGNORE_CASE) to "已通关第 $1 层塔楼",
         Regex("""^You gain no EXP due to exhaustion\.?$""", RegexOption.IGNORE_CASE) to "你已精疲力竭，无法获得经验",
         Regex("""^Insufficient overcharge or spirit for Spirit Stance\.?$""", RegexOption.IGNORE_CASE) to "斗气或灵力不足，无法开启灵动架势。",
-        Regex("""^You gain ([\d,]+) EXP\.?$""", RegexOption.IGNORE_CASE) to "你获得了 $1 经验",
-        Regex("""^You gain ([\d,]+) Credits?\.?$""", RegexOption.IGNORE_CASE) to "你获得了 $1 Credits",
-        Regex("""^(.+?) drops \[(.+?)\]\.?$""") to "$1 掉落了 [$2]",
+        Regex("""^You gain ([\d.,]+) points of (.+?) proficiency\.?$""", RegexOption.IGNORE_CASE) to "获得 $1 点$2熟练度",
+        Regex("""^You gain ([\d,]+) EXP!?\.?$""", RegexOption.IGNORE_CASE) to "你获得了 $1 经验",
+        Regex("""^You gain ([\d,]+) Credits?!?\.?$""", RegexOption.IGNORE_CASE) to "你获得了 $1 Credits",
+        Regex("""^Battle Clear Bonus!\s*\[(.+?)\]\.?$""", RegexOption.IGNORE_CASE) to "通关奖励：[$1]",
+        Regex("""^Arena Extra Bonus!\s*You obtained (\d+)x \[(.+?)\]\.?$""", RegexOption.IGNORE_CASE) to "竞技场额外奖励：获得 $1× [$2]",
+        Regex("""^(.+?) drop(?:s|ped) \[(.+?)\]\.?$""") to "$1 掉落了 [$2]",
         Regex("""^(.+?) drops a (.+?) power ?up!?$""", RegexOption.IGNORE_CASE) to "$1 掉落了一颗 $2",
+        Regex("""^You obtained (\d+)x \[(.+?)\]\.?$""", RegexOption.IGNORE_CASE) to "你获得了 $1× [$2]",
         Regex("""^You obtained \[(.+?)\]\.?$""") to "你获得了 [$1]",
-        Regex("""^A traveling salesmoogle gives you ([\d,]+) credits? for (.+?)\.?$""", RegexOption.IGNORE_CASE) to "自动出售 $2 获得了 $1 Credits",
+        Regex("""^A traveling salesmoogle gives you \[?([\d,]+) credits?\]? for it\.?$""", RegexOption.IGNORE_CASE) to "自动出售获得了 $1 Credits",
+        Regex("""^A traveling salesmoogle gives you \[?([\d,]+) credits?\]? for (.+?)\.?$""", RegexOption.IGNORE_CASE) to "自动出售 $2 获得了 $1 Credits",
+        Regex("""^A traveling salesmoogle salvages it into (.+?), plus \[?([\d,]+) Credits?\]? for the remains\.?$""", RegexOption.IGNORE_CASE) to "自动分解获得了 $1，并额外获得 $2 Credits",
         Regex("""^A traveling salesmoogle salvages (.+?) into (.+?)\.?$""", RegexOption.IGNORE_CASE) to "自动分解 $1 获得了 $2",
         Regex("""^The potential of [Yy]our equipment has grown!?$""") to "装备潜能等级提升了！",
         Regex("""^The equipment's potential has increased by (\d+) points?!?$""") to "装备潜能经验提升了 $1 点！",
@@ -56,12 +79,24 @@ object BattleLogTranslator {
         Regex("""^Cooldown expired for (.+?)\.?$""", RegexOption.IGNORE_CASE) to "$1 已冷却完毕",
         Regex("""^Cooldown is still pending for (.+?)\.?$""", RegexOption.IGNORE_CASE) to "$1 仍在冷却中",
 
-        // ── 你的攻击 / 副手 / 法术命中怪物 ───────────────────────────────────
+        // ── 你的攻击 / 副手 / 技能 / 法术命中怪物 ────────────────────────────
+        Regex("""^You (\d+x-crit) (.+?), which partially parries, causing ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "你对 $2 发动 $1（被部分招架），造成 $3 点$4伤害",
+        Regex("""^You crit (.+?), which partially parries, causing ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "你暴击了 $1（被部分招架），造成 $2 点$3伤害",
+        Regex("""^You hit (.+?), which partially parries, causing ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "你击中了 $1（被部分招架），造成 $2 点$3伤害",
+        Regex("""^You glance (.+?), which partially parries, causing ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "你擦伤了 $1（被部分招架），造成 $2 点$3伤害",
+        Regex("""^You (\d+x-crit) (.+?), causing ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "你对 $2 发动 $1，造成 $3 点$4伤害",
+        Regex("""^You crit (.+?), causing ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "你暴击了 $1，造成 $2 点$3伤害",
+        Regex("""^You hit (.+?), causing ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "你击中了 $1，造成 $2 点$3伤害",
+        Regex("""^You glance (.+?), causing ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "你擦伤了 $1，造成 $2 点$3伤害",
         Regex("""^You (\d+x-crit)s? (.+?) for ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "你对 $2 发动 $1，造成 $3 点$4伤害",
         Regex("""^You crit (.+?) for ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "你暴击了 $1，造成 $2 点$3伤害",
         Regex("""^You hit (.+?) for ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "你击中了 $1，造成 $2 点$3伤害",
         Regex("""^You glance (.+?) for ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "你擦伤了 $1，造成 $2 点$3伤害",
         Regex("""^You counter (.+?) for ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "你反击了 $1，造成 $2 点$3伤害",
+        Regex("""^(.+?)\s+was (\d+x-crit) for ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "$1 受到 $2，承受 $3 点$4伤害",
+        Regex("""^(.+?)\s+was crit for ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "$1 被暴击，承受 $2 点$3伤害",
+        Regex("""^(.+?)\s+was hit for ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "$1 被击中，承受 $2 点$3伤害",
+        Regex("""^(.+?)\s+was glanced for ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "$1 被擦伤，承受 $2 点$3伤害",
         Regex("""^Your offhand attack (\d+x-crit)s? (.+?) for ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "你的副手攻击对 $2 发动 $1，造成 $3 点$4伤害",
         Regex("""^Your offhand attack crits (.+?) for ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "你的副手攻击暴击了 $1，造成 $2 点$3伤害",
         Regex("""^Your offhand attack hits (.+?) for ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "你的副手攻击击中了 $1，造成 $2 点$3伤害",
@@ -79,19 +114,55 @@ object BattleLogTranslator {
         Regex("""^(.+?) evades your attack\.?$""") to "$1 闪避了你的攻击",
         Regex("""^(.+?) deftly evades your spell\.?$""") to "$1 灵巧地闪避了你的法术",
         Regex("""^(.+?) evades your spell\.?$""") to "$1 闪避了你的法术",
+        Regex("""^(.+?) dodges your attack\.?$""") to "$1 闪避了你的攻击",
         Regex("""^(.+?) parries your attack\.?$""") to "$1 招架了你的攻击",
         Regex("""^(.+?) blocks your attack\.?$""") to "$1 格挡了你的攻击",
         Regex("""^(.+?) partially resists the effects of your spell\.?$""") to "$1 部分抵抗了你的法术",
         Regex("""^(.+?) shrugs off the effects of your spell\.?$""") to "$1 完全抵抗了你的法术",
         Regex("""^(.+?) resists your spell\.?$""") to "$1 抵抗了你的法术",
+        Regex("""^You partially block and parry the attack from (.+?)\.?$""") to "你部分格挡并招架了来自 $1 的攻击",
+        Regex("""^You block and partially parry the attack from (.+?)\.?$""") to "你格挡并部分招架了来自 $1 的攻击",
+        Regex("""^You partially block and parry the attack\.?$""") to "你部分格挡并招架了攻击",
+        Regex("""^You block and partially parry the attack\.?$""") to "你格挡并部分招架了攻击",
+        Regex("""^You block and resist the attack\.?$""") to "你格挡并抵抗了攻击",
         Regex("""^You evade the attack from (.+?)\.?$""") to "你完全闪避了来自 $1 的攻击",
         Regex("""^You block the attack from (.+?)\.?$""") to "你完全格挡了来自 $1 的攻击",
         Regex("""^You parry the attack from (.+?)\.?$""") to "你完全招架了来自 $1 的攻击",
+        Regex("""^You evade the attack\.?$""") to "你完全闪避了攻击",
+        Regex("""^You block the attack\.?$""") to "你完全格挡了攻击",
+        Regex("""^You parry the attack\.?$""") to "你完全招架了攻击",
         Regex("""^You partially parry the attack from (.+?), and take ([\d,]+) (.+?) damage\.?$""") to "你招架了 $1 的部分攻击，受到 $2 点$3伤害",
         Regex("""^You partially block the attack from (.+?), and take ([\d,]+) (.+?) damage\.?$""") to "你格挡了 $1 的部分攻击，受到 $2 点$3伤害",
         Regex("""^You resist the attack from (.+?), and take ([\d,]+) (.+?) damage\.?$""") to "你抵抗了 $1 的部分伤害，受到 $2 点$3伤害",
 
-        // ── 敌人攻击 / 施法 / 未命中 ──────────────────────────────────────────
+        // ── 敌人攻击 / 施法（含格挡/招架/抵抗分支） / 未命中 ─────────────────
+        Regex("""^(.+?) crits you; you partially block and partially parry the attack, and take ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "$1 暴击了你（部分格挡+招架），受到 $2 点$3伤害",
+        Regex("""^(.+?) hits you; you partially block and partially parry the attack, and take ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "$1 击中了你（部分格挡+招架），受到 $2 点$3伤害",
+        Regex("""^(.+?) glances you; you partially block and partially parry the attack, and take ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "$1 擦伤了你（部分格挡+招架），受到 $2 点$3伤害",
+        Regex("""^(.+?) crits you; you partially block the attack, and take ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "$1 暴击了你（部分格挡），受到 $2 点$3伤害",
+        Regex("""^(.+?) hits you; you partially block the attack, and take ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "$1 击中了你（部分格挡），受到 $2 点$3伤害",
+        Regex("""^(.+?) glances you; you partially block the attack, and take ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "$1 擦伤了你（部分格挡），受到 $2 点$3伤害",
+        Regex("""^(.+?) crits you; you partially parry the attack, and take ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "$1 暴击了你（部分招架），受到 $2 点$3伤害",
+        Regex("""^(.+?) hits you; you partially parry the attack, and take ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "$1 击中了你（部分招架），受到 $2 点$3伤害",
+        Regex("""^(.+?) glances you; you partially parry the attack, and take ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "$1 擦伤了你（部分招架），受到 $2 点$3伤害",
+        Regex("""^(.+?) casts (.+?), which crits! You partially block the attack, and take ([\d,]+) (.+?) damage\.?$""") to "$1 施放 $2 暴击了你（部分格挡），受到 $3 点$4伤害",
+        Regex("""^(.+?) casts (.+?), which hits! You partially block the attack, and take ([\d,]+) (.+?) damage\.?$""") to "$1 施放 $2 击中了你（部分格挡），受到 $3 点$4伤害",
+        Regex("""^(.+?) casts (.+?), which glances! You partially block the attack, and take ([\d,]+) (.+?) damage\.?$""") to "$1 施放 $2 擦伤了你（部分格挡），受到 $3 点$4伤害",
+        Regex("""^(.+?) casts (.+?), which crits! You resist the attack, and take ([\d,]+) (.+?) damage\.?$""") to "$1 施放 $2 暴击了你（抵抗），受到 $3 点$4伤害",
+        Regex("""^(.+?) casts (.+?), which hits! You resist the attack, and take ([\d,]+) (.+?) damage\.?$""") to "$1 施放 $2 击中了你（抵抗），受到 $3 点$4伤害",
+        Regex("""^(.+?) casts (.+?), which glances! You resist the attack, and take ([\d,]+) (.+?) damage\.?$""") to "$1 施放 $2 擦伤了你（抵抗），受到 $3 点$4伤害",
+        Regex("""^(.+?) casts (.+?), which crits! You take ([\d,]+) (.+?) damage\.?$""") to "$1 施放 $2 暴击了你，受到 $3 点$4伤害",
+        Regex("""^(.+?) casts (.+?), which hits! You take ([\d,]+) (.+?) damage\.?$""") to "$1 施放 $2 击中了你，受到 $3 点$4伤害",
+        Regex("""^(.+?) casts (.+?), which glances! You take ([\d,]+) (.+?) damage\.?$""") to "$1 施放 $2 擦伤了你，受到 $3 点$4伤害",
+        Regex("""^(.+?) uses (.+?), which crits! You partially block the attack, and take ([\d,]+) (.+?) damage\.?$""") to "$1 使用 $2 暴击了你（部分格挡），受到 $3 点$4伤害",
+        Regex("""^(.+?) uses (.+?), which hits! You partially block the attack, and take ([\d,]+) (.+?) damage\.?$""") to "$1 使用 $2 击中了你（部分格挡），受到 $3 点$4伤害",
+        Regex("""^(.+?) uses (.+?), which glances! You partially block the attack, and take ([\d,]+) (.+?) damage\.?$""") to "$1 使用 $2 擦伤了你（部分格挡），受到 $3 点$4伤害",
+        Regex("""^(.+?) uses (.+?), which crits! You partially parry the attack, and take ([\d,]+) (.+?) damage\.?$""") to "$1 使用 $2 暴击了你（部分招架），受到 $3 点$4伤害",
+        Regex("""^(.+?) uses (.+?), which hits! You partially parry the attack, and take ([\d,]+) (.+?) damage\.?$""") to "$1 使用 $2 击中了你（部分招架），受到 $3 点$4伤害",
+        Regex("""^(.+?) uses (.+?), which glances! You partially parry the attack, and take ([\d,]+) (.+?) damage\.?$""") to "$1 使用 $2 擦伤了你（部分招架），受到 $3 点$4伤害",
+        Regex("""^(.+?) uses (.+?), which crits! You take ([\d,]+) (.+?) damage\.?$""") to "$1 使用 $2 暴击了你，受到 $3 点$4伤害",
+        Regex("""^(.+?) uses (.+?), which hits! You take ([\d,]+) (.+?) damage\.?$""") to "$1 使用 $2 击中了你，受到 $3 点$4伤害",
+        Regex("""^(.+?) uses (.+?), which glances! You take ([\d,]+) (.+?) damage\.?$""") to "$1 使用 $2 擦伤了你，受到 $3 点$4伤害",
         Regex("""^(.+?) crits you, causing ([\d,]+) points of (.+?) damage\.?$""") to "$1 暴击了你，造成 $2 点$3伤害",
         Regex("""^(.+?) hits you, causing ([\d,]+) points of (.+?) damage\.?$""") to "$1 击中了你，造成 $2 点$3伤害",
         Regex("""^(.+?) glances you, causing ([\d,]+) points of (.+?) damage\.?$""") to "$1 擦伤了你，造成 $2 点$3伤害",
@@ -116,12 +187,15 @@ object BattleLogTranslator {
         Regex("""^Bleeding Wound hits (.+?) for ([\d,]+) damage\.?$""") to "$1 受到 $2 点流血伤害",
         Regex("""^Spreading Poison hits (.+?) for ([\d,]+) damage\.?$""") to "$1 受到 $2 点中毒伤害",
         Regex("""^Deep Burns hits (.+?) for ([\d,]+) damage\.?$""") to "$1 受到 $2 点灼烧伤害",
+        Regex("""^Your spirit shield absorbs ([\d,]+) points? of damage from the attack into ([\d,]+) points? of spirit damage\.?$""", RegexOption.IGNORE_CASE) to "你的灵力盾吸收了 $1 点伤害，转为 $2 点灵力损耗",
         Regex("""^(.+?) absorbs ([\d,]+) damage from the attack into Spirit Shield\.?$""") to "$1 使用灵力盾吸收了 $2 点伤害",
         Regex("""^You are healed for ([\d,]+) Health Points\.?$""") to "你恢复了 $1 点生命",
         Regex("""^Recovered ([\d,]+) points of health\.?$""", RegexOption.IGNORE_CASE) to "你恢复了 $1 点生命",
         Regex("""^Recovered ([\d,]+) points of mana\.?$""", RegexOption.IGNORE_CASE) to "你恢复了 $1 点魔力",
         Regex("""^Recovered ([\d,]+) points of spirit\.?$""", RegexOption.IGNORE_CASE) to "你恢复了 $1 点灵力",
         Regex("""^(.+?) restores ([\d,]+) points of health\.?$""") to "$1 恢复了 $2 点生命",
+        Regex("""^(.+?) restores ([\d,]+) points of (?:mana|magic)\.?$""") to "$1 恢复了 $2 点魔力",
+        Regex("""^(.+?) restores ([\d,]+) points of spirit\.?$""") to "$1 恢复了 $2 点灵力",
         Regex("""^You drain ([\d,]+) points of health from (.+?)\.?$""") to "你从 $2 身上吸取了 $1 点生命",
         Regex("""^You drain ([\d,]+) points of mana from (.+?)\.?$""") to "你从 $2 身上吸取了 $1 点魔力",
         Regex("""^You drain ([\d,]+) points of spirit from (.+?)\.?$""") to "你从 $2 身上吸取了 $1 点灵力",
@@ -311,6 +385,20 @@ object BattleLogTranslator {
         "Mystic Gem" to "神秘宝石",
         "Mana Gem" to "魔力宝石",
 
+        // 熟练度类型
+        "one-handed weapon" to "单手武器",
+        "two-handed weapon" to "双手武器",
+        "dual wielding" to "双持武器",
+        "staff" to "法杖",
+        "cloth armor" to "布甲",
+        "light armor" to "轻甲",
+        "heavy armor" to "重甲",
+        "elemental magic" to "元素魔法",
+        "divine magic" to "神圣魔法",
+        "forbidden magic" to "暗黑魔法",
+        "deprecating magic" to "减益魔法",
+        "supportive magic" to "增益魔法",
+
         // 动作与伤害类型
         "Health Points" to "生命",
         "Magic Points" to "魔力",
@@ -344,8 +432,11 @@ object BattleLogTranslator {
         Regex("""(?<![A-Za-z0-9-])${Regex.escape(en)}(?![A-Za-z0-9-])""") to zh
     }
 
-    fun displayText(raw: String, language: String): String =
-        if (language == "zh") translate(raw) else raw
+    fun displayText(
+        raw: String,
+        language: String,
+        knownMonsterNames: Set<String> = emptySet(),
+    ): String = if (language == "zh") translate(raw, knownMonsterNames) else raw
 
     /** 状态标签匹配完整名称（兼容 `(Scroll)` 与 `(x2)` 叠层后缀及大小写），避免误译未知专名。 */
     fun displayEffectName(raw: String, language: String): String {
@@ -499,15 +590,54 @@ object BattleLogTranslator {
         "Increases evasion by" to "回避率提升",
     )
 
-    private fun translate(raw: String): String {
+    private fun translate(raw: String, knownMonsterNames: Set<String> = emptySet()): String {
         if (raw.isBlank()) return raw
         var s = raw.trim()
+        // 先用占位符保护已知怪物名，避免诸如 "Fire Fox" / "Health Potion" 被词典误译为 "火焰 Fox" / "生命药水"
+        val protectedNames = mutableListOf<Pair<String, String>>()
+        if (knownMonsterNames.isNotEmpty()) {
+            val sortedNames = knownMonsterNames
+                .asSequence()
+                .filter { it.length >= 2 }
+                .sortedByDescending { it.length }
+            sortedNames.forEachIndexed { idx, mobName ->
+                if (s.contains(mobName)) {
+                    val token = "\uE000M${idx}\uE001"
+                    val replaced = s.replace(mobName, token)
+                    if (replaced != s) {
+                        s = replaced
+                        protectedNames += token to mobName
+                    }
+                }
+            }
+        }
         for ((re, rep) in regexRules) {
             s = re.replace(s, rep)
+        }
+        // 翻译方括号内的掉落物品 / 分解材料 / 装备名（如 [Monster Cuisine]、[Scrap Metal]、[Superior Dagger of Balance]）
+        s = BRACKETED_LOOT_REGEX.replace(s) { m ->
+            val inner = m.groupValues[1].trim()
+            if (inner.isEmpty() || CREDITS_OR_EXP_BRACKET_REGEX.matches(inner)) {
+                m.value
+            } else {
+                val itemZh = HvDictionary.item(inner, "zh")
+                val translated = if (itemZh != inner) {
+                    itemZh
+                } else {
+                    EquipmentNameTranslator.translate(inner) ?: inner
+                }
+                "[$translated]"
+            }
         }
         for ((re, zh) in boundaryDictionary) {
             s = re.replace(s, zh)
         }
+        for ((token, mobName) in protectedNames) {
+            s = s.replace(token, mobName)
+        }
         return s
     }
+
+    private val BRACKETED_LOOT_REGEX = Regex("""\[([^\]\uE000\uE001]+)]""")
+    private val CREDITS_OR_EXP_BRACKET_REGEX = Regex("""^[\d,]+\s*(?:Credits?|EXP)$""", RegexOption.IGNORE_CASE)
 }

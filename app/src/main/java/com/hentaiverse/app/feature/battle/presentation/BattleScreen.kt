@@ -16,9 +16,11 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -51,6 +53,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -111,6 +114,7 @@ import com.hentaiverse.app.core.ui.rotation.rotateWithDevice
 import com.hentaiverse.app.core.data.preferences.AppPreferences
 import com.hentaiverse.app.core.data.preferences.BattleModuleSlot
 import com.hentaiverse.app.core.hv.HvDictionary
+import com.hentaiverse.app.core.hv.HvSpellCatalog
 import com.hentaiverse.app.core.hv.SkillTargetRegistry
 import com.hentaiverse.app.core.ui.theme.IsekaiStarryThemeOverride
 import com.hentaiverse.app.feature.battle.data.BattleDamagePopup
@@ -157,6 +161,8 @@ private fun PlayerStatusBar(
     round: BattleRound?,
     isRefreshing: Boolean,
     isDebugTest: Boolean,
+    levelUpEvent: BattleLevelUpEvent? = null,
+    onLevelUpConsumed: (Long) -> Unit = {},
     applyStatusBarPadding: Boolean = true,
     onOpenSettings: () -> Unit,
     onRefresh: () -> Unit,
@@ -183,6 +189,7 @@ private fun PlayerStatusBar(
         sparkTriggered -> Color(0xFFC2185B).copy(alpha = 0.22f)
         else -> MaterialTheme.colorScheme.surfaceVariant
     }
+    Box(modifier = Modifier.fillMaxWidth()) {
     Surface(
         color = statusBg,
         border = if (missingSparkDanger) {
@@ -370,6 +377,137 @@ private fun PlayerStatusBar(
                     onEffectClick = onEffectClick,
                 )
             }
+            vitals.expPercent?.let { expFrac ->
+                SubtleExpProgressBar(
+                    progress = expFrac,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+    if (levelUpEvent != null) {
+        StatusBarLevelUpOverlay(
+            event = levelUpEvent,
+            onFinished = { onLevelUpConsumed(levelUpEvent.id) },
+            modifier = Modifier.matchParentSize(),
+        )
+    }
+    }
+}
+
+@Composable
+private fun SubtleExpProgressBar(
+    progress: Float,
+    modifier: Modifier = Modifier,
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    Box(
+        modifier = modifier
+            .height(3.dp)
+            .background(MP_COLOR.copy(alpha = 0.12f)),
+    ) {
+        if (clamped > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(clamped)
+                    .fillMaxHeight()
+                    .background(MP_COLOR.copy(alpha = 0.55f)),
+            )
+        }
+    }
+}
+
+/**
+ * 玩家状态栏升级动画 + 庆祝振动：
+ * - 金色光晕边框 + 扫光高光 + 居中弹出的「★ LEVEL UP! Lv.N ★」徽章；
+ * - 触发一次双脉冲振动反馈（兼容 Android 8+ VibrationEffect，失败回退 HapticFeedback）。
+ */
+@Composable
+private fun StatusBarLevelUpOverlay(
+    event: BattleLevelUpEvent,
+    onFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val language = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language.orEmpty()
+    val progress = remember(event.id) { androidx.compose.animation.core.Animatable(0f) }
+
+    LaunchedEffect(event.id) {
+        runCatching {
+            val vibrator = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                (context.getSystemService(android.content.Context.VIBRATOR_MANAGER_SERVICE) as? android.os.VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(android.content.Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+            }
+            if (vibrator != null && vibrator.hasVibrator()) {
+                vibrator.vibrate(
+                    android.os.VibrationEffect.createWaveform(longArrayOf(0L, 55L, 65L, 115L), -1),
+                )
+            } else {
+                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+            }
+        }.onFailure {
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+        }
+
+        progress.snapTo(0f)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 2200, easing = LinearEasing),
+        )
+        onFinished()
+    }
+
+    val t = progress.value
+    val fade = when {
+        t < 0.12f -> t / 0.12f
+        t > 0.78f -> ((1f - t) / 0.22f).coerceIn(0f, 1f)
+        else -> 1f
+    }
+    val badgeScale = when {
+        t < 0.14f -> 0.65f + (t / 0.14f) * 0.45f
+        t < 0.24f -> 1.10f - ((t - 0.14f) / 0.10f) * 0.10f
+        else -> 1f
+    }
+    val gold = Color(0xFFFFD54F)
+    val goldBright = Color(0xFFFFF176)
+    val labelText = if (language == "zh") "★ 升级！Lv.${event.level} ★" else "★ LEVEL UP! Lv.${event.level} ★"
+
+    Box(
+        modifier = modifier
+            .background(
+                brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                    colors = listOf(
+                        gold.copy(alpha = 0.08f * fade),
+                        goldBright.copy(alpha = 0.26f * fade),
+                        gold.copy(alpha = 0.08f * fade),
+                    ),
+                ),
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = Color(0xDD2B2100).copy(alpha = 0.90f * fade),
+            border = BorderStroke(1.5.dp, gold.copy(alpha = 0.95f * fade)),
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .rotateWithDevice()
+                .graphicsLayer {
+                    scaleX = badgeScale
+                    scaleY = badgeScale
+                    alpha = fade
+                },
+        ) {
+            Text(
+                text = labelText,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = goldBright,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
+            )
         }
     }
 }
@@ -788,6 +926,7 @@ fun BattleScreen(
     var inspectedEffect by remember { mutableStateOf<BattleEffect?>(null) }
     val logHeightFraction by viewModel.battleLogHeightFraction.collectAsStateWithLifecycle()
     val battleMacros by viewModel.battleMacros.collectAsStateWithLifecycle()
+    val battleRules by viewModel.battleRules.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     LaunchedEffect(uiState.ruleToast) {
@@ -798,6 +937,13 @@ fun BattleScreen(
     }
 
     BackHandler(enabled = !isDebugTest) { /* 真实战斗中不可退出 */ }
+
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            // 离开战斗页面或跳转到其他页面时，立即停止正在运行的本轮循环
+            viewModel.cancelActiveLoopForUserAction()
+        }
+    }
 
     LaunchedEffect(uiState.isFinished, isDebugTest) {
         if (!isDebugTest && uiState.isFinished) {
@@ -814,7 +960,7 @@ fun BattleScreen(
             viewModel.startDebugTestMode()
         } else {
             while (true) {
-                viewModel.fetchBattle()
+                viewModel.fetchBattle(userInitiated = false)
                 delay(BattleViewModel.BATTLE_POLL_INTERVAL_MS)
             }
         }
@@ -840,7 +986,7 @@ fun BattleScreen(
                     Box(Modifier.fillMaxSize().padding(innerPadding).padding(16.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(uiState.message?.localizedText() ?: stringResource(R.string.common_loading), color = MaterialTheme.colorScheme.error)
-                            OutlinedButton(onClick = { viewModel.fetchBattle() }) { Text(stringResource(R.string.common_retry)) }
+                            OutlinedButton(onClick = { viewModel.fetchBattle(userInitiated = true) }) { Text(stringResource(R.string.common_retry)) }
                         }
                     }
                 }
@@ -864,6 +1010,10 @@ fun BattleScreen(
                         selectedSkill = selectedSkill,
                         selectedTargetIndex = activeTargetIdx,
                         hitPopups = uiState.latestHitPopups,
+                        levelUpEvent = uiState.levelUpEvent,
+                        onLevelUpConsumed = { viewModel.consumeLevelUpEvent(it) },
+                        friendshipCannonEvent = uiState.friendshipCannonEvent,
+                        onFriendshipCannonConsumed = { viewModel.consumeFriendshipCannonEvent(it) },
                         pauseHoldSignal = uiState.pauseHoldSignal,
                         modifier = Modifier.fillMaxSize().padding(bottom = innerPadding.calculateBottomPadding()),
                         onEnemyClick = { enemy ->
@@ -884,20 +1034,38 @@ fun BattleScreen(
                                     if (skill != null && skill.isFriendly) {
                                         selectedSkill = null
                                     }
-                                    // 单纯点击怪物：立即触发条件判断规则（无命中规则时默认普通攻击/法杖敲击），不常驻选中框以免与精英框混淆
+                                    // 单纯点击怪物：战斗测试页直接攻击怪物以触发升级动画与受击效果；正常战斗则走条件判断规则
                                     selectedTargetIndex = null
-                                    viewModel.executeRuleStep(enemy.targetIndex, fallbackBasicAttack = true)
+                                    if (isDebugTest) {
+                                        viewModel.attack(enemy)
+                                    } else {
+                                        viewModel.executeRuleStep(enemy.targetIndex, fallbackBasicAttack = true)
+                                    }
                                 }
                             }
                         },
-                        onOpenSettings = { navController.navigate(Screen.SettingsHome.route) },
-                        onRefresh = { viewModel.fetchBattle() },
-                        onExitDebug = { navController.popBackStack() },
+                        onOpenSettings = {
+                            viewModel.cancelActiveLoopForUserAction()
+                            navController.navigate(Screen.SettingsHome.route)
+                        },
+                        onRefresh = { viewModel.fetchBattle(userInitiated = true) },
+                        onExitDebug = {
+                            viewModel.cancelActiveLoopForUserAction()
+                            navController.popBackStack()
+                        },
                         onEffectClick = { eff -> inspectedEffect = eff },
                         onUseGem = { gem -> viewModel.useItem(gem) },
-                        macros = battleMacros.filter { it.enabled },
-                        onRunMacro = { macro -> viewModel.executeCustomMacro(macro) },
+                        macros = emptyList(),
+                        onRunMacro = {},
+                        buttonRules = battleRules.filter {
+                            it.enabled && it.triggerKind == com.hentaiverse.app.feature.battle.domain.RuleTriggerKind.CUSTOM_BUTTON
+                        },
+                        shortcutColumns = prefs.battleShortcutColumns,
+                        shortcutRows = prefs.battleShortcutRows,
+                        activeLoopRuleId = uiState.activeLoopRuleId,
+                        onRunButtonRule = { rule -> viewModel.executeButtonRule(rule) },
                         onSkillSelect = { skill ->
+                            viewModel.cancelActiveLoopForUserAction()
                             if (selectedSkill?.skillId == skill.skillId && skill.isFriendly) {
                                 viewModel.castSkill(skill, null)
                                 selectedSkill = null
@@ -908,6 +1076,7 @@ fun BattleScreen(
                             showSkillPanel = false
                         },
                         onCastFriendlySelf = {
+                            viewModel.cancelActiveLoopForUserAction()
                             val skill = selectedSkill
                             if (skill != null && skill.isFriendly) {
                                 viewModel.castSkill(skill, null)
@@ -915,6 +1084,7 @@ fun BattleScreen(
                             }
                         },
                         onAction = { action ->
+                            viewModel.cancelActiveLoopForUserAction()
                             selectedSkill = null
                             when (action) {
                                 "attack" -> selectedAction = if (selectedAction == "attack") null else "attack"
@@ -1284,6 +1454,10 @@ private fun BattleLayout(
     selectedSkill: QuickSkill?,
     selectedTargetIndex: Int?,
     hitPopups: List<BattleDamagePopup>,
+    levelUpEvent: BattleLevelUpEvent? = null,
+    onLevelUpConsumed: (Long) -> Unit = {},
+    friendshipCannonEvent: FriendshipCannonEvent? = null,
+    onFriendshipCannonConsumed: (Long) -> Unit = {},
     pauseHoldSignal: Long = 0L,
     onEnemyClick: (BattleEnemy) -> Unit,
     onOpenSettings: () -> Unit,
@@ -1293,6 +1467,11 @@ private fun BattleLayout(
     onUseGem: (BattleItem) -> Unit,
     macros: List<com.hentaiverse.app.feature.battle.domain.BattleMacro>,
     onRunMacro: (com.hentaiverse.app.feature.battle.domain.BattleMacro) -> Unit,
+    buttonRules: List<com.hentaiverse.app.feature.battle.domain.BattleRule> = emptyList(),
+    shortcutColumns: Int = 0,
+    shortcutRows: Int = 1,
+    activeLoopRuleId: String? = null,
+    onRunButtonRule: (com.hentaiverse.app.feature.battle.domain.BattleRule) -> Unit = {},
     onSkillSelect: (QuickSkill) -> Unit,
     onCastFriendlySelf: () -> Unit,
     onAction: (String) -> Unit,
@@ -1373,6 +1552,8 @@ private fun BattleLayout(
                             round = round,
                             isRefreshing = isRefreshing,
                             isDebugTest = isDebugTest,
+                            levelUpEvent = levelUpEvent,
+                            onLevelUpConsumed = onLevelUpConsumed,
                             onOpenSettings = onOpenSettings,
                             onRefresh = onRefresh,
                             onExitDebug = onExitDebug,
@@ -1407,7 +1588,11 @@ private fun BattleLayout(
                                                 aiming = aiming,
                                                 selectedTargetIndex = selectedTargetIndex,
                                                 hitPopups = hitPopups,
+                                                friendshipCannonEvent = friendshipCannonEvent,
+                                                onFriendshipCannonConsumed = onFriendshipCannonConsumed,
                                                 showHitEffects = prefs.battleShowHitEffects,
+                                                showMonsterHp = prefs.battleShowMonsterHp,
+                                                shortenMonsterHpBars = prefs.battleShortenMonsterHpBars,
                                                 isActionBusy = isRefreshing,
                                                 pauseHoldSignal = pauseHoldSignal,
                                                 showFriendlySelfAction = selectedSkill?.isFriendly == true,
@@ -1432,7 +1617,11 @@ private fun BattleLayout(
                                         aiming = aiming,
                                         selectedTargetIndex = selectedTargetIndex,
                                         hitPopups = hitPopups,
+                                        friendshipCannonEvent = friendshipCannonEvent,
+                                        onFriendshipCannonConsumed = onFriendshipCannonConsumed,
                                         showHitEffects = prefs.battleShowHitEffects,
+                                        showMonsterHp = prefs.battleShowMonsterHp,
+                                        shortenMonsterHpBars = prefs.battleShortenMonsterHpBars,
                                         isActionBusy = isRefreshing,
                                         pauseHoldSignal = pauseHoldSignal,
                                         showFriendlySelfAction = selectedSkill?.isFriendly == true,
@@ -1457,6 +1646,9 @@ private fun BattleLayout(
                         VerticalCustomShortcutBar(
                             macros = macros,
                             onRunMacro = onRunMacro,
+                            buttonRules = buttonRules,
+                            activeLoopRuleId = activeLoopRuleId,
+                            onRunButtonRule = onRunButtonRule,
                             modifier = Modifier
                                 .width(56.dp)
                                 .fillMaxHeight(),
@@ -1464,14 +1656,20 @@ private fun BattleLayout(
                     }
 
                     BattleModuleSlot.QUICK_BAR -> {
-                        VerticalQuickSkillBar(
-                            skills = page.quickSkills,
-                            selectedSkillId = selectedSkill?.skillId,
-                            onSkillSelect = onSkillSelect,
+                        VerticalSwipeableQuickAndItemsBar(
+                            items = page.items,
+                            onUseItem = onUseGem,
                             modifier = Modifier
                                 .width(114.dp)
                                 .fillMaxHeight(),
-                        )
+                        ) { contentModifier ->
+                            VerticalQuickSkillBar(
+                                skills = page.quickSkills,
+                                selectedSkillId = selectedSkill?.skillId,
+                                onSkillSelect = onSkillSelect,
+                                modifier = contentModifier,
+                            )
+                        }
                     }
                 }
             }
@@ -1495,6 +1693,8 @@ private fun BattleLayout(
                         round = round,
                         isRefreshing = isRefreshing,
                         isDebugTest = isDebugTest,
+                        levelUpEvent = levelUpEvent,
+                        onLevelUpConsumed = onLevelUpConsumed,
                         applyStatusBarPadding = isFirst,
                         onOpenSettings = onOpenSettings,
                         onRefresh = onRefresh,
@@ -1524,7 +1724,11 @@ private fun BattleLayout(
                                     aiming = aiming,
                                     selectedTargetIndex = selectedTargetIndex,
                                     hitPopups = hitPopups,
+                                    friendshipCannonEvent = friendshipCannonEvent,
+                                    onFriendshipCannonConsumed = onFriendshipCannonConsumed,
                                     showHitEffects = prefs.battleShowHitEffects,
+                                    showMonsterHp = prefs.battleShowMonsterHp,
+                                    shortenMonsterHpBars = prefs.battleShortenMonsterHpBars,
                                     isActionBusy = isRefreshing,
                                     pauseHoldSignal = pauseHoldSignal,
                                     showFriendlySelfAction = selectedSkill?.isFriendly == true,
@@ -1550,7 +1754,11 @@ private fun BattleLayout(
                                 aiming = aiming,
                                 selectedTargetIndex = selectedTargetIndex,
                                 hitPopups = hitPopups,
+                                friendshipCannonEvent = friendshipCannonEvent,
+                                onFriendshipCannonConsumed = onFriendshipCannonConsumed,
                                 showHitEffects = prefs.battleShowHitEffects,
+                                showMonsterHp = prefs.battleShowMonsterHp,
+                                shortenMonsterHpBars = prefs.battleShortenMonsterHpBars,
                                 isActionBusy = isRefreshing,
                                 pauseHoldSignal = pauseHoldSignal,
                                 showFriendlySelfAction = selectedSkill?.isFriendly == true,
@@ -1576,6 +1784,11 @@ private fun BattleLayout(
                         CustomShortcutBar(
                             macros = macros,
                             onRunMacro = onRunMacro,
+                            buttonRules = buttonRules,
+                            shortcutColumns = shortcutColumns,
+                            shortcutRows = shortcutRows,
+                            activeLoopRuleId = activeLoopRuleId,
+                            onRunButtonRule = onRunButtonRule,
                         )
                     }
                 }
@@ -1827,30 +2040,253 @@ private fun MacroShortcutButton(
     }
 }
 
-/** 自定义快捷宏栏（默认关闭）：展示用户启用的自身快捷宏按钮（≤3 个均分宽度，>3 个横向滚动）。 */
+/** 条件引擎「战斗快捷按钮」渲染组件：支持点击 X 次（防误触连点）与长按 X 秒蓄力触发。 */
+@Composable
+private fun RuleButtonShortcutButton(
+    rule: com.hentaiverse.app.feature.battle.domain.BattleRule,
+    isLoopRunning: Boolean,
+    onRunRule: (com.hentaiverse.app.feature.battle.domain.BattleRule) -> Unit,
+    isVertical: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val currentOnRunRule by rememberUpdatedState(onRunRule)
+    var tapProgress by remember(rule.id, rule.buttonGestureMode, rule.buttonTapCount) { mutableStateOf(0) }
+    var isHolding by remember(rule.id, rule.buttonGestureMode) { mutableStateOf(false) }
+    var holdProgress by remember(rule.id, rule.buttonGestureMode) { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(tapProgress) {
+        if (tapProgress > 0) {
+            delay(3000L)
+            tapProgress = 0
+        }
+    }
+
+    val confirmAccent = MaterialTheme.colorScheme.tertiary
+    val isProtected = rule.buttonGestureMode == com.hentaiverse.app.feature.battle.domain.ButtonGestureMode.LONG_PRESS ||
+        rule.buttonTapCount > 1
+    val isActiveConfirm = tapProgress > 0 || isHolding
+    val targetTaps = rule.buttonTapCount.coerceAtLeast(1)
+    val holdDurationMs = (rule.buttonHoldSeconds.coerceIn(0.3f, 10f) * 1000f).toLong()
+
+    val interactionModifier = if (isLoopRunning) {
+        // 本轮循环运行中：任意手势模式都支持单击立刻停止！
+        Modifier.clickable {
+            triggerMacroHaptic(context, MacroHapticType.MISCLICK_CANCEL)
+            currentOnRunRule(rule)
+        }
+    } else when (rule.buttonGestureMode) {
+        com.hentaiverse.app.feature.battle.domain.ButtonGestureMode.TAP_COUNT -> Modifier.clickable {
+            if (targetTaps <= 1) {
+                triggerMacroHaptic(context, MacroHapticType.TRIGGER_LIGHT)
+                currentOnRunRule(rule)
+            } else {
+                val next = tapProgress + 1
+                if (next >= targetTaps) {
+                    tapProgress = 0
+                    triggerMacroHaptic(context, MacroHapticType.TRIGGER_CONFIRM)
+                    currentOnRunRule(rule)
+                } else {
+                    tapProgress = next
+                    triggerMacroHaptic(context, MacroHapticType.MISCLICK_WARN)
+                }
+            }
+        }
+        com.hentaiverse.app.feature.battle.domain.ButtonGestureMode.LONG_PRESS -> Modifier.pointerInput(
+            rule.id,
+            rule.buttonGestureMode,
+            holdDurationMs,
+        ) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                val startMs = SystemClock.elapsedRealtime()
+                isHolding = true
+                holdProgress = 0f
+                var triggered = false
+                triggerMacroHaptic(context, MacroHapticType.HOLD_START)
+                val holdJob = coroutineScope.launch {
+                    while (true) {
+                        val elapsed = SystemClock.elapsedRealtime() - startMs
+                        holdProgress = (elapsed.toFloat() / holdDurationMs.toFloat()).coerceIn(0f, 1f)
+                        if (elapsed >= holdDurationMs) {
+                            triggered = true
+                            isHolding = false
+                            holdProgress = 0f
+                            triggerMacroHaptic(context, MacroHapticType.HOLD_COMPLETE)
+                            currentOnRunRule(rule)
+                            break
+                        }
+                        delay(32L)
+                    }
+                }
+                waitForUpOrCancellation()
+                holdJob.cancel()
+                if (!triggered) {
+                    isHolding = false
+                    holdProgress = 0f
+                    triggerMacroHaptic(context, MacroHapticType.MISCLICK_CANCEL)
+                }
+            }
+        }
+    }
+
+    val displayLabel = when {
+        isLoopRunning -> "⏹ 停止循环"
+        tapProgress > 0 -> "再点 ${targetTaps - tapProgress} 次"
+        isHolding -> {
+            val remainSec = ((1f - holdProgress) * (holdDurationMs / 1000f)).coerceAtLeast(0.1f)
+            String.format(java.util.Locale.US, "%.1fs", remainSec)
+        }
+        else -> rule.effectiveButtonLabel
+    }
+
+    val customBgColor = remember(rule.buttonColorHex) {
+        parseShortcutHexColor(rule.buttonColorHex)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = when {
+            isLoopRunning -> Color(0xFF00838F).copy(alpha = 0.85f)
+            tapProgress > 0 -> confirmAccent.copy(alpha = 0.24f)
+            customBgColor != null -> customBgColor.copy(alpha = 0.88f)
+            else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
+        },
+        border = BorderStroke(
+            width = if (isLoopRunning || isActiveConfirm) 1.5.dp else 1.dp,
+            color = when {
+                isLoopRunning -> Color(0xFF64FFDA)
+                isActiveConfirm -> confirmAccent
+                isProtected -> confirmAccent.copy(alpha = 0.5f)
+                customBgColor != null -> Color.White.copy(alpha = 0.35f)
+                else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+            },
+        ),
+        modifier = modifier.then(interactionModifier),
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (isHolding && holdProgress > 0f) {
+                Box(
+                    modifier = if (isVertical) {
+                        Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(holdProgress)
+                            .align(Alignment.BottomCenter)
+                            .background(confirmAccent.copy(alpha = 0.34f))
+                    } else {
+                        Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(holdProgress)
+                            .align(Alignment.CenterStart)
+                            .background(confirmAccent.copy(alpha = 0.34f))
+                    },
+                )
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = if (isVertical) 4.dp else 6.dp, vertical = if (isVertical) 4.dp else 0.dp),
+            ) {
+                if (isVertical) {
+                    Text(
+                        text = displayLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                        fontWeight = if (isLoopRunning || isActiveConfirm) FontWeight.Bold else FontWeight.SemiBold,
+                        color = when {
+                            isLoopRunning || customBgColor != null -> Color.White
+                            isActiveConfirm -> confirmAccent
+                            else -> MaterialTheme.colorScheme.onPrimaryContainer
+                        },
+                        textAlign = TextAlign.Center,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    RotatableGlyphText(
+                        text = displayLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isLoopRunning || isActiveConfirm) FontWeight.Bold else FontWeight.SemiBold,
+                        color = when {
+                            isLoopRunning || customBgColor != null -> Color.White
+                            isActiveConfirm -> confirmAccent
+                            else -> MaterialTheme.colorScheme.onPrimaryContainer
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 自定义快捷按钮栏：支持自定义列数（0=自动, 1..4）与行数（1..3, 0=全部换行）以及单按钮颜色/Emoji。 */
 @Composable
 private fun CustomShortcutBar(
     macros: List<com.hentaiverse.app.feature.battle.domain.BattleMacro>,
     onRunMacro: (com.hentaiverse.app.feature.battle.domain.BattleMacro) -> Unit,
+    buttonRules: List<com.hentaiverse.app.feature.battle.domain.BattleRule> = emptyList(),
+    shortcutColumns: Int = 0,
+    shortcutRows: Int = 1,
+    activeLoopRuleId: String? = null,
+    onRunButtonRule: (com.hentaiverse.app.feature.battle.domain.BattleRule) -> Unit = {},
 ) {
-    if (macros.isEmpty()) return
-    val useScroll = macros.size > 3
-    Row(
+    if (buttonRules.isEmpty()) return
+    // 自动单行模式（默认：<=3 均分，>3 横向滚动）
+    if (shortcutColumns == 0 && shortcutRows == 1) {
+        val useScroll = buttonRules.size > 3
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (useScroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            buttonRules.forEach { rule ->
+                RuleButtonShortcutButton(
+                    rule = rule,
+                    isLoopRunning = activeLoopRuleId == rule.id,
+                    onRunRule = onRunButtonRule,
+                    isVertical = false,
+                    modifier = Modifier
+                        .then(if (useScroll) Modifier.width(104.dp) else Modifier.weight(1f))
+                        .height(30.dp),
+                )
+            }
+        }
+        return
+    }
+
+    // 自定义多列/多行网格模式
+    val cols = if (shortcutColumns > 0) shortcutColumns else 3
+    val allRows = buttonRules.chunked(cols)
+    val visibleRows = if (shortcutRows > 0) allRows.take(shortcutRows) else allRows
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (useScroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
             .padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        macros.forEach { macro ->
-            MacroShortcutButton(
-                macro = macro,
-                onRunMacro = onRunMacro,
-                isVertical = false,
-                modifier = Modifier
-                    .then(if (useScroll) Modifier.width(104.dp) else Modifier.weight(1f))
-                    .height(30.dp),
-            )
+        visibleRows.forEach { rowRules ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                rowRules.forEach { rule ->
+                    RuleButtonShortcutButton(
+                        rule = rule,
+                        isLoopRunning = activeLoopRuleId == rule.id,
+                        onRunRule = onRunButtonRule,
+                        isVertical = false,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(30.dp),
+                    )
+                }
+                repeat((cols - rowRules.size).coerceAtLeast(0)) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
         }
     }
 }
@@ -1869,6 +2305,8 @@ private fun LandscapePlayerStatusPanel(
     round: BattleRound?,
     isRefreshing: Boolean,
     isDebugTest: Boolean,
+    levelUpEvent: BattleLevelUpEvent? = null,
+    onLevelUpConsumed: (Long) -> Unit = {},
     onOpenSettings: () -> Unit,
     onRefresh: () -> Unit,
     onExitDebug: () -> Unit,
@@ -1895,13 +2333,14 @@ private fun LandscapePlayerStatusPanel(
         sparkTriggered -> Color(0xFFC2185B).copy(alpha = 0.22f)
         else -> MaterialTheme.colorScheme.surfaceVariant
     }
+    Box(modifier = modifier) {
     Surface(
         color = statusBg,
         border = if (missingSparkDanger) {
             BorderStroke(2.dp, Color(0xFFFF1744).copy(alpha = (dangerBlink * 2.2f).coerceIn(0.35f, 1f)))
         } else null,
         tonalElevation = 2.dp,
-        modifier = modifier,
+        modifier = Modifier.fillMaxSize(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (isDebugTest) {
@@ -2140,7 +2579,21 @@ private fun LandscapePlayerStatusPanel(
                     }
                 }
             }
+            vitals.expPercent?.let { expFrac ->
+                SubtleExpProgressBar(
+                    progress = expFrac,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
+    }
+    if (levelUpEvent != null) {
+        StatusBarLevelUpOverlay(
+            event = levelUpEvent,
+            onFinished = { onLevelUpConsumed(levelUpEvent.id) },
+            modifier = Modifier.matchParentSize(),
+        )
+    }
     }
 }
 
@@ -2308,6 +2761,7 @@ private fun LandscapeEffectsFlow(
 }
 
 /** 原生横屏专用：竖向 1 列 6 个基础动作按钮，与相机横屏侧栏对齐。 */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VerticalActionBar(
     selectedAction: String?,
@@ -2317,6 +2771,7 @@ private fun VerticalActionBar(
     onAction: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var inspectingAction by remember { mutableStateOf<String?>(null) }
     val actions = listOf(
         "attack" to R.string.battle_action_attack,
         "skill" to R.string.battle_action_skill,
@@ -2361,7 +2816,10 @@ private fun VerticalActionBar(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .clickable { onAction(key) },
+                    .combinedClickable(
+                        onClick = { onAction(key) },
+                        onLongClick = { inspectingAction = key },
+                    ),
             ) {
                 Box(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 3.dp),
@@ -2380,27 +2838,37 @@ private fun VerticalActionBar(
             }
         }
     }
+    inspectingAction?.let { key ->
+        BattleActionInfoDialog(
+            actionKey = key,
+            onDismiss = { inspectingAction = null },
+        )
+    }
 }
 
-/** 原生横屏专用：竖向 1 列自定义快捷宏栏。 */
+/** 原生横屏专用：竖向 1 列自定义快捷按钮栏（由条件判断引擎统一管理）。 */
 @Composable
 private fun VerticalCustomShortcutBar(
     macros: List<com.hentaiverse.app.feature.battle.domain.BattleMacro>,
     onRunMacro: (com.hentaiverse.app.feature.battle.domain.BattleMacro) -> Unit,
+    buttonRules: List<com.hentaiverse.app.feature.battle.domain.BattleRule> = emptyList(),
+    activeLoopRuleId: String? = null,
+    onRunButtonRule: (com.hentaiverse.app.feature.battle.domain.BattleRule) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    if (macros.isEmpty()) return
-    val useScroll = macros.size > 4
+    if (buttonRules.isEmpty()) return
+    val useScroll = buttonRules.size > 4
     Column(
         modifier = modifier
             .then(if (useScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
             .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        macros.forEach { macro ->
-            MacroShortcutButton(
-                macro = macro,
-                onRunMacro = onRunMacro,
+        buttonRules.forEach { rule ->
+            RuleButtonShortcutButton(
+                rule = rule,
+                isLoopRunning = activeLoopRuleId == rule.id,
+                onRunRule = onRunButtonRule,
                 isVertical = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2419,6 +2887,17 @@ private fun VerticalQuickSkillBar(
     modifier: Modifier = Modifier,
 ) {
     val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
+    var inspectingSkill by remember { mutableStateOf<QuickSkill?>(null) }
+    inspectingSkill?.let { sk ->
+        BattleSkillInfoDialog(
+            skillId = sk.skillId,
+            skillName = sk.name,
+            iconUrl = sk.iconUrl,
+            currentCooldown = sk.cooldownTurns,
+            language = language,
+            onDismiss = { inspectingSkill = null },
+        )
+    }
     if (skills.isEmpty()) {
         Box(modifier = modifier.padding(6.dp), contentAlignment = Alignment.Center) {
             Text(
@@ -2458,6 +2937,7 @@ private fun VerticalQuickSkillBar(
                         selected = skill.isAvailable && skill.skillId == selectedSkillId,
                         language = language,
                         onClick = { onSkillSelect(skill) },
+                        onLongClick = { inspectingSkill = skill },
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
@@ -2469,12 +2949,14 @@ private fun VerticalQuickSkillBar(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CompactLandscapeQuickSkillCell(
     skill: QuickSkill,
     selected: Boolean,
     language: String,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val label = BattleNameTranslator.displaySkill(skill.name, language)
@@ -2486,7 +2968,10 @@ private fun CompactLandscapeQuickSkillCell(
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
         border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
         modifier = modifier
-            .clickable(enabled = skill.isAvailable, onClick = onClick)
+            .combinedClickable(
+                onClick = { if (skill.isAvailable) onClick() },
+                onLongClick = onLongClick,
+            )
             .semantics { if (cooldownLabel != null) stateDescription = cooldownLabel },
     ) {
         Column(
@@ -2991,6 +3476,17 @@ private fun QuickSkillBar(
     fixedColumns: Int? = null,
 ) {
     val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
+    var inspectingSkill by remember { mutableStateOf<QuickSkill?>(null) }
+    inspectingSkill?.let { sk ->
+        BattleSkillInfoDialog(
+            skillId = sk.skillId,
+            skillName = sk.name,
+            iconUrl = sk.iconUrl,
+            currentCooldown = sk.cooldownTurns,
+            language = language,
+            onDismiss = { inspectingSkill = null },
+        )
+    }
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -3027,6 +3523,7 @@ private fun QuickSkillBar(
                         selected = skill.isAvailable && skill.skillId == selectedSkillId,
                         language = language,
                         onClick = { onSkillSelect(skill) },
+                        onLongClick = { inspectingSkill = skill },
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -3038,12 +3535,14 @@ private fun QuickSkillBar(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun QuickSkillCell(
     skill: QuickSkill,
     selected: Boolean,
     language: String,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val label = BattleNameTranslator.displaySkill(skill.name, language)
@@ -3055,7 +3554,10 @@ private fun QuickSkillCell(
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
         border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
         modifier = modifier
-            .clickable(enabled = skill.isAvailable, onClick = onClick)
+            .combinedClickable(
+                onClick = { if (skill.isAvailable) onClick() },
+                onLongClick = onLongClick,
+            )
             .semantics { if (cooldownLabel != null) stateDescription = cooldownLabel },
     ) {
         Column(
@@ -3125,6 +3627,7 @@ private fun QuickSkillCell(
 // 底部动作栏
 // ─────────────────────────────────────────────────────────────────────────────
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ActionBar(
     selectedAction: String?,
@@ -3134,6 +3637,7 @@ private fun ActionBar(
     onAction: (String) -> Unit,
     twoRowGrid: Boolean = false,
 ) {
+    var inspectingAction by remember { mutableStateOf<String?>(null) }
     val actions = listOf(
         "attack" to R.string.battle_action_attack,
         "skill" to R.string.battle_action_skill,
@@ -3181,7 +3685,13 @@ private fun ActionBar(
                         shape = RoundedCornerShape(8.dp),
                         color = bgColor,
                         border = border,
-                        modifier = Modifier.weight(if (!twoRowGrid && isSpirit) 1.35f else 1f).padding(horizontal = 2.dp).clickable { onAction(key) },
+                        modifier = Modifier
+                            .weight(if (!twoRowGrid && isSpirit) 1.35f else 1f)
+                            .padding(horizontal = 2.dp)
+                            .combinedClickable(
+                                onClick = { onAction(key) },
+                                onLongClick = { inspectingAction = key },
+                            ),
                     ) {
                         Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                             RotatableGlyphText(
@@ -3196,6 +3706,109 @@ private fun ActionBar(
             }
         }
     }
+    inspectingAction?.let { key ->
+        BattleActionInfoDialog(
+            actionKey = key,
+            onDismiss = { inspectingAction = null },
+        )
+    }
+}
+
+/** 底部战斗动作栏长按说明弹窗（参考 ehwiki.org/wiki/Battles/Chinese）。 */
+@Composable
+private fun BattleActionInfoDialog(
+    actionKey: String,
+    onDismiss: () -> Unit,
+) {
+    val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
+    val isZh = language.startsWith("zh", ignoreCase = true)
+    val (title, subtitle, body) = when (actionKey) {
+        "attack" -> Triple(
+            if (isZh) "攻击" else "Attack",
+            if (isZh) "Attack · 基础物理攻击" else "Basic Physical Attack",
+            if (isZh) {
+                "使用当前装备的武器对单个目标发动普通物理攻击。\n\n• 命中、格挡、招架与暴击取决于武器熟练度与双方属性；\n• 普通攻击、格挡与反击会累积斗气（Overcharge，上限 250%），用于释放武器特技、防御、专注或开启灵动架势。"
+            } else {
+                "Perform a basic physical attack against a single target using your equipped weapon.\n\n• Hit, block, parry, and crit depend on weapon proficiency and stats.\n• Basic attacks, blocks, and counters build Overcharge (up to 250%) to fuel skills, Defend, Focus, and Spirit Stance."
+            },
+        )
+        "skill" -> Triple(
+            if (isZh) "技能" else "Skill / Spells",
+            if (isZh) "Skills & Spells · 技能与法术书" else "Weapon Skills & Magic",
+            if (isZh) {
+                "打开技能与法术书，施放已学习的武器特技或各类法术（元素 / 神圣 / 禁忌 / 减益 / 辅助与治疗）。\n\n• 武器特技通常消耗斗气（Overcharge）；\n• 魔法咒语消耗魔力（MP），威力与命中受对应法术熟练度影响。"
+            } else {
+                "Open the Skillbook to cast learned weapon skills or spells (Elemental, Divine, Forbidden, Deprecating, Supportive).\n\n• Weapon skills consume Overcharge.\n• Spells consume MP and scale with your corresponding magic proficiency."
+            },
+        )
+        "items" -> Triple(
+            if (isZh) "物品" else "Items",
+            if (isZh) "Battle Items · 战斗补给栏" else "Equipped Battle Consumables",
+            if (isZh) {
+                "打开战斗物品栏，使用已装备在补给槽位中的消耗品（饮剂、药水、秘药、卷轴、魔药与宝石）。\n\n• 使用后会进入物品冷却期，冷却中无法重复使用同类物品；\n• 仅存在于库存中、未装备到战斗物品槽位的道具无法在战斗内使用。"
+            } else {
+                "Open the Battle Items panel to use consumables equipped in your battle slots (draughts, potions, elixirs, scrolls, infusions, and gems).\n\n• Used items enter cooldown before they can be used again.\n• Items left unequipped in inventory cannot be used in battle."
+            },
+        )
+        "spirit" -> Triple(
+            if (isZh) "灵动架势" else "Spirit Stance",
+            if (isZh) "Spirit Stance · 战斗强化姿态" else "Empowered Combat Stance",
+            if (isZh) {
+                "可自由切换开启或关闭的高阶战斗姿态（开启需满足斗气/灵力阈值）。\n\n• 开启期间每回合持续消耗灵力（SP）；\n• 物理与武器技能伤害大幅提高（近战最高 ×2），同时所有法术魔力消耗降低 25%；\n• 当灵力耗尽时会自动关闭。"
+            } else {
+                "Toggle an empowered combat stance (requires Overcharge/Spirit threshold to activate).\n\n• Drains Spirit (SP) each turn while active.\n• Heavily boosts physical/weapon skill damage (up to ×2) and reduces spell MP costs by 25%.\n• Automatically disables when SP runs out."
+            },
+        )
+        "defend" -> Triple(
+            if (isZh) "防御" else "Defend",
+            if (isZh) "Defend · 防御姿态" else "Defensive Stance",
+            if (isZh) {
+                "进入防御姿态，本回合显著提高物理与魔法减伤及格挡/招架几率。\n\n• 当斗气（Overcharge）充足时，消耗 10% 斗气立即恢复约 10% 基础生命值（HP）；\n• 适合高压回合或血线危险时应急减伤与续航。"
+            } else {
+                "Enter a defensive stance for the turn, greatly boosting physical/magical mitigation and block/parry rates.\n\n• When Overcharge is available, spends 10% Overcharge to restore ~10% base HP.\n• Useful for surviving heavy hits or stabilizing low health."
+            },
+        )
+        "focus" -> Triple(
+            if (isZh) "专注" else "Focus",
+            if (isZh) "Focus · 专注姿态" else "Focused Stance",
+            if (isZh) {
+                "进入专注回魔姿态，调整战斗节奏并集中精神。\n\n• 消耗 25% 斗气（Overcharge）立即恢复约 5% 基础魔力值（MP）；\n• 提高施法稳定性（降低敌人闪避与抵抗概率），适合法系或持久战回复魔力。"
+            } else {
+                "Enter a focused stance to steady your casting and recover mana.\n\n• Spends 25% Overcharge to immediately restore ~5% base MP.\n• Stabilizes spellcasting (reducing enemy evade/resist chances), ideal for casters and long fights."
+            },
+        )
+        else -> return
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.rotateDialogWithDevice(),
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        text = {
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_close))
+            }
+        },
+    )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -3210,6 +3823,17 @@ private fun SkillbookPanel(
     onSelect: (Spell) -> Unit,
 ) {
     val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
+    var inspectingSpell by remember { mutableStateOf<Spell?>(null) }
+    inspectingSpell?.let { sp ->
+        BattleSkillInfoDialog(
+            skillId = sp.skillId,
+            skillName = sp.name,
+            iconUrl = sp.iconUrl,
+            currentCooldown = null,
+            language = language,
+            onDismiss = { inspectingSpell = null },
+        )
+    }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(
@@ -3270,8 +3894,29 @@ private fun SkillbookPanel(
                                             Text(label.take(1), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                                         }
                                     }
-                                    Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
-                                    Text("#${spell.skillId}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                        Text(label, style = MaterialTheme.typography.bodyMedium)
+                                        HvSpellCatalog.find(spell.skillId, spell.name)?.summary(language)?.let { summary ->
+                                            Text(
+                                                text = summary,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { inspectingSpell = spell },
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Info,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -3280,6 +3925,122 @@ private fun SkillbookPanel(
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BattleSkillInfoDialog(
+    skillId: Int,
+    skillName: String,
+    iconUrl: String,
+    currentCooldown: Int?,
+    language: String,
+    onDismiss: () -> Unit,
+) {
+    val isZh = HvDictionary.isZh(language)
+    val displayName = BattleNameTranslator.displaySkill(skillName, language)
+    val info = remember(skillId, skillName) { HvSpellCatalog.find(skillId, skillName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(7.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (iconUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = fullIconUrl(iconUrl),
+                            contentDescription = displayName,
+                            modifier = Modifier.size(34.dp),
+                        )
+                    } else {
+                        Text(displayName.take(2), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Column {
+                    Text(displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    if (isZh && displayName != skillName) {
+                        Text(skillName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (info != null) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                            Text(
+                                text = info.category(language),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                        Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                            Text(
+                                text = info.target(language),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                        info.cooldownTurns?.takeIf { it > 0 }?.let { cd ->
+                            Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {
+                                Text(
+                                    text = if (isZh) "冷却 $cd 回合" else "CD ${cd}t",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        info.overchargeCost?.takeIf { it > 0 }?.let { oc ->
+                            Surface(shape = RoundedCornerShape(6.dp), color = Color(0x33FFB300)) {
+                                Text(
+                                    text = if (isZh) "耗 $oc 斗气 (${oc * 25}% OC)" else "$oc OC Orbs (${oc * 25}%)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = OC_COLOR,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = info.detail(language),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else {
+                    Text(
+                        text = if (isZh) "暂无该技能的详细说明（#$skillId）。" else "No description available (#$skillId).",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (currentCooldown != null && currentCooldown > 0) {
+                    Text(
+                        text = if (isZh) "当前剩余冷却：$currentCooldown 回合" else "Remaining cooldown: $currentCooldown turns",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_ok))
+            }
+        },
+    )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

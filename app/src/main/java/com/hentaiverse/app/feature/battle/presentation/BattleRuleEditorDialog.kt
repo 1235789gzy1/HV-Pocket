@@ -102,8 +102,11 @@ import com.hentaiverse.app.feature.character.data.WeaponCategory
 @Composable
 fun BattleRulesPage(
     rules: List<BattleRule>,
+    worldLabel: String = "主世界",
+    onRequestSync: (() -> Unit)? = null,
     equippedWeapon: EquippedWeaponSnapshot,
     carriedItems: List<CarriedBattleItem>,
+    listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
     onBack: () -> Unit,
     onCreateNew: () -> Unit,
     onEditRule: (BattleRule) -> Unit,
@@ -111,7 +114,7 @@ fun BattleRulesPage(
     onMove: (String, Int) -> Unit,
     onDelete: (String) -> Unit,
     onImport: (String, (Result<Int>) -> Unit) -> Unit,
-    onResetDefaults: () -> Unit,
+    onOpenBasicPresets: () -> Unit,
 ) {
     val context = LocalContext.current
     val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
@@ -180,20 +183,53 @@ fun BattleRulesPage(
         topBar = {
             TopAppBar(
                 expandedHeight = 48.dp,
-                title = { Text(stringResource(R.string.battle_rule_manager_title)) },
+                title = { Text("${stringResource(R.string.battle_rule_manager_title)} · $worldLabel", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                     }
                 },
-                actions = {
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(onClick = onCreateNew) {
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.battle_rule_add))
+            }
+        },
+    ) { innerPadding ->
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 84.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(key = "rules_action_bar") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.FilledTonalButton(
+                        onClick = onOpenBasicPresets,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    ) {
+                        Text("基础预设", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    }
                     Box {
-                        TextButton(
+                        OutlinedButton(
                             onClick = { importMenuExpanded = true },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         ) {
-                            Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(stringResource(R.string.battle_rule_import))
+                            Text(stringResource(R.string.battle_rule_import), style = MaterialTheme.typography.labelSmall)
                         }
                         DropdownMenu(
                             expanded = importMenuExpanded,
@@ -215,9 +251,9 @@ fun BattleRulesPage(
                             )
                         }
                     }
-                    TextButton(
+                    OutlinedButton(
                         onClick = {
-                            if (rules.isEmpty()) return@TextButton
+                            if (rules.isEmpty()) return@OutlinedButton
                             writeClipboardText(context, "Hentaiverse Battle Rules", BattleRuleCodec.encodeRules(rules))
                             Toast.makeText(
                                 context,
@@ -225,75 +261,88 @@ fun BattleRulesPage(
                                 Toast.LENGTH_SHORT,
                             ).show()
                         },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.battle_rule_export_all))
+                        Text(stringResource(R.string.battle_rule_export_all), style = MaterialTheme.typography.labelSmall)
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ),
-            )
-        },
-        floatingActionButton = {
-            FloatingActionButton(onClick = onCreateNew) {
-                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.battle_rule_add))
+                    if (onRequestSync != null) {
+                        OutlinedButton(
+                            onClick = onRequestSync,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text("⇄ 同步", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
-        },
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 84.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+
             item(key = "weapon_banner") {
                 Surface(
                     shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Row(
+                    Text(
+                        text = if (equippedWeapon.isKnown) {
+                            stringResource(
+                                R.string.battle_rule_current_weapon,
+                                equippedWeapon.rawName,
+                                equippedWeapon.category.zhLabel,
+                                equippedWeapon.prefixZh.ifBlank { equippedWeapon.prefixEn.ifBlank { "-" } },
+                            )
+                        } else {
+                            stringResource(R.string.battle_rule_weapon_unknown)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = if (equippedWeapon.isKnown) {
-                                stringResource(
-                                    R.string.battle_rule_current_weapon,
-                                    equippedWeapon.rawName,
-                                    equippedWeapon.category.zhLabel,
-                                    equippedWeapon.prefixZh.ifBlank { equippedWeapon.prefixEn.ifBlank { "-" } },
-                                )
-                            } else {
-                                stringResource(R.string.battle_rule_weapon_unknown)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        OutlinedButton(
-                            onClick = onResetDefaults,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        ) {
-                            Text(stringResource(R.string.battle_rule_reset), style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
+                    )
                 }
             }
 
             if (rules.isEmpty()) {
                 item(key = "empty") {
-                    Text(
-                        text = stringResource(R.string.battle_rule_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 24.dp),
-                    )
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "当前还没有战斗条件规则",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "你可以直接从「基础预设」挑选适合自己流派的模板（低血量保护、元素法师循环、三长效+法师魔药快捷按钮等），也可以从零自由拼接积木。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                androidx.compose.material3.Button(
+                                    onClick = onOpenBasicPresets,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("浏览基础预设", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = onCreateNew,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("新建空白规则", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
                 }
             } else {
                 itemsIndexed(rules, key = { _, r -> r.id }) { idx, rule ->
@@ -316,12 +365,37 @@ fun BattleRulesPage(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    text = "${idx + 1}. ${rule.name}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
+                                Column(
                                     modifier = Modifier.weight(1f),
-                                )
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Text(
+                                        text = "${idx + 1}. ${rule.name}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    if (rule.triggerKind == com.hentaiverse.app.feature.battle.domain.RuleTriggerKind.CUSTOM_BUTTON) {
+                                        val gestureText = if (rule.buttonGestureMode == com.hentaiverse.app.feature.battle.domain.ButtonGestureMode.LONG_PRESS) {
+                                            "长按 ${rule.buttonHoldSeconds}秒"
+                                        } else if (rule.buttonTapCount <= 1) {
+                                            "单击"
+                                        } else {
+                                            "连点 ${rule.buttonTapCount}次"
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f),
+                                        ) {
+                                            Text(
+                                                text = "🔘 战斗按钮「${rule.effectiveButtonLabel}」· $gestureText",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                }
                                 Switch(
                                     checked = rule.enabled,
                                     onCheckedChange = { onToggle(rule.id, it) },
@@ -741,6 +815,7 @@ internal fun formatTargetFilter(filter: RuleTargetFilter?): String = when (filte
     RuleTargetFilter.LowestHp -> "【选血量最低怪】"
     RuleTargetFilter.HighestHp -> "【选血量最高怪】"
     RuleTargetFilter.Elite -> "【选精英怪】"
+    is RuleTargetFilter.ByPosition -> if (filter.reverse) "【选倒数第${filter.index}怪】" else "【选正序第${filter.index}怪】"
 }
 
 internal fun formatCondition(c: RuleCondition): String {
@@ -794,6 +869,11 @@ internal fun formatAction(a: RuleAction): String = when (a) {
         }.orEmpty()
         "使用道具「${HvDictionary.item(a.itemQuery, "zh")}」$slotPart"
     }
+    is RuleAction.UseItemsBatch -> {
+        val joined = a.itemQueries.joinToString(" + ") { HvDictionary.item(it, "zh") }
+        val suffix = if (a.skipIfBuffActive) "（<${a.refreshBelowTurns}T 可续）" else ""
+        "同时使用 {$joined}$suffix"
+    }
     is RuleAction.BasicAction -> {
         val modeZh = when (a.mode.lowercase()) {
             "attack" -> "普通攻击"
@@ -802,11 +882,661 @@ internal fun formatAction(a: RuleAction): String = when (a) {
             "focus" -> "专注"
             else -> a.mode
         }
-        "基础动作($modeZh)"
+        "${formatTargetFilter(a.targetFilter)}基础动作($modeZh)"
     }
     is RuleAction.GuiAlert -> "弹窗提醒「${a.title}」"
     is RuleAction.GuiToast -> "提示「${a.message}」"
     is RuleAction.PauseHoldAttack -> if (a.message.isNotBlank()) "暂停长按连击（${a.message}）" else "暂停长按连击"
+    is RuleAction.StopAllLoops -> if (a.message.isNotBlank()) "停止所有循环（${a.message}）" else "停止所有循环"
     is RuleAction.PlaySound -> "提示音「${com.hentaiverse.app.feature.battle.domain.RuleAlertSound.fromName(a.sound).labelZh}」音量 ${a.volumePercent}%"
     is RuleAction.Vibrate -> "振动 ${a.durationMs}ms（强度 ${a.amplitude}）"
+}
+
+/** 安全解析自定义快捷按钮颜色（支持 #RRGGBB 或 #AARRGGBB，无效或为空返回 null）。 */
+internal fun parseShortcutHexColor(raw: String): Color? {
+    val hex = raw.trim()
+    if (hex.isEmpty()) return null
+    val normalized = if (hex.startsWith("#")) hex else "#$hex"
+    return runCatching { Color(android.graphics.Color.parseColor(normalized)) }.getOrNull()
+}
+
+/**
+ * 全屏「基础预设」页面：按分类浏览（全部 / 安全防护 / 流派循环 / 战斗快捷按钮），
+ * 状态（[selectedCategory] 与 [listState]）由外层宿主记忆，预览/编辑返回后精准停留在原位置。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BasicRulePresetsPage(
+    selectedCategory: String,
+    onSelectCategory: (String) -> Unit,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    onBack: () -> Unit,
+    onAddDirectly: (BattleRuleEngine.RulePresetTemplate) -> Unit,
+    onEditBeforeAdd: (BattleRuleEngine.RulePresetTemplate) -> Unit,
+) {
+    val context = LocalContext.current
+    val allTemplates = remember { BattleRuleEngine.basicPresets() }
+    val categories = remember(allTemplates) {
+        listOf("全部") + allTemplates.map { it.category }.distinct()
+    }
+    val visibleTemplates = remember(allTemplates, selectedCategory) {
+        if (selectedCategory == "全部") allTemplates else allTemplates.filter { it.category == selectedCategory }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("基础预设", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
+            )
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            Text(
+                text = "可按需直接添加多个预设，或点「预览并编辑」微调后保存；返回时会自动记住当前浏览位置。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                categories.forEach { cat ->
+                    androidx.compose.material3.FilterChip(
+                        selected = selectedCategory == cat,
+                        onClick = { onSelectCategory(cat) },
+                        label = { Text(cat, style = MaterialTheme.typography.labelSmall) },
+                    )
+                }
+            }
+
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                itemsIndexed(visibleTemplates, key = { _, tpl -> tpl.id }) { _, tpl ->
+                    val isButtonRule = tpl.triggerKind == com.hentaiverse.app.feature.battle.domain.RuleTriggerKind.CUSTOM_BUTTON
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = tpl.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (isButtonRule) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    },
+                                ) {
+                                    Text(
+                                        text = if (isButtonRule) "🔘 战斗按钮" else "🎯 点击怪物",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isButtonRule) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                        },
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = tpl.summary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                TextButton(
+                                    onClick = { onEditBeforeAdd(tpl) },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                ) {
+                                    Text("预览并编辑", style = MaterialTheme.typography.labelMedium)
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                androidx.compose.material3.FilledTonalButton(
+                                    onClick = {
+                                        onAddDirectly(tpl)
+                                        Toast.makeText(context, "已添加预设「${tpl.title}」", Toast.LENGTH_SHORT).show()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("直接添加", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 全屏「快捷按钮栏位」管理页（取代旧版快捷宏）：
+ * 自动汇总条件判断引擎中所有触发方式为「战斗快捷按钮」的积木规则，
+ * 可勾选绑定到战斗快捷栏、调整显示顺序、跳转编辑积木或从基础预设添加。
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun BattleShortcutButtonsPage(
+    buttonRules: List<BattleRule>,
+    worldLabel: String = "主世界",
+    onRequestSync: (() -> Unit)? = null,
+    listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
+    shortcutColumns: Int = 0,
+    shortcutRows: Int = 1,
+    onSetShortcutLayout: (Int, Int) -> Unit = { _, _ -> },
+    onBack: () -> Unit,
+    onToggle: (String, Boolean) -> Unit,
+    onMove: (String, Int) -> Unit,
+    onSaveRule: (BattleRule) -> Unit = {},
+    onEditRule: (BattleRule) -> Unit,
+    onDelete: (String) -> Unit,
+    onCreateNewButtonRule: () -> Unit,
+    onOpenButtonPresets: () -> Unit,
+) {
+    val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
+    var pendingDeleteRule by remember { mutableStateOf<BattleRule?>(null) }
+    var editingStyleRule by remember { mutableStateOf<BattleRule?>(null) }
+    var showLayoutEditor by remember { mutableStateOf(false) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("快捷按钮 · $worldLabel", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(onClick = onCreateNewButtonRule) {
+                Icon(Icons.Default.Add, contentDescription = "新建按钮规则")
+            }
+        },
+    ) { innerPadding ->
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 84.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(key = "buttons_action_bar") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.FilledTonalButton(
+                        onClick = onOpenButtonPresets,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    ) {
+                        Text("基础预设", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = { showLayoutEditor = !showLayoutEditor },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(if (showLayoutEditor) "收起布局" else "布局设置", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    }
+                    if (onRequestSync != null) {
+                        OutlinedButton(
+                            onClick = onRequestSync,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text("⇄ 同步", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            item(key = "header_tip") {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "所有触发方式设为「战斗快捷按钮」的条件积木会自动汇聚到这里。可开关绑定、排序，也可自定义栏位行列数、按钮颜色与 Emoji 文字。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        val colsDesc = if (shortcutColumns == 0) "自动列数" else "${shortcutColumns} 列"
+                        val rowsDesc = if (shortcutRows == 0) "全部铺开" else "最多 ${shortcutRows} 行"
+                        Text(
+                            text = "当前栏位布局：$colsDesc × $rowsDesc（点右上角「布局设置」调整）",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+
+            if (showLayoutEditor) {
+                item(key = "layout_editor_card") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "快捷栏网格布局（竖屏 / 相机旋转生效）",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text("每行列数", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(0 to "自动", 1 to "1 列", 2 to "2 列", 3 to "3 列", 4 to "4 列").forEach { (c, lbl) ->
+                                    androidx.compose.material3.FilterChip(
+                                        selected = shortcutColumns == c,
+                                        onClick = { onSetShortcutLayout(c, shortcutRows) },
+                                        label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                                    )
+                                }
+                            }
+                            Text("显示行数", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(1 to "1 行", 2 to "2 行", 3 to "3 行", 0 to "全部换行").forEach { (r, lbl) ->
+                                    androidx.compose.material3.FilterChip(
+                                        selected = shortcutRows == r,
+                                        onClick = { onSetShortcutLayout(shortcutColumns, r) },
+                                        label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (buttonRules.isEmpty()) {
+                item(key = "empty_buttons") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "还没有战斗快捷按钮规则",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "可以直接从「基础预设」添加现成的快捷按钮（三长效+法师魔药、顺序治疗、一键补卷轴、单轮循环清怪等），或点击下方新建按钮积木。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                androidx.compose.material3.Button(
+                                    onClick = onOpenButtonPresets,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("浏览按钮预设", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = onCreateNewButtonRule,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("新建按钮积木", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                itemsIndexed(buttonRules, key = { _, r -> r.id }) { idx, rule ->
+                    val gestureText = when {
+                        rule.buttonGestureMode == com.hentaiverse.app.feature.battle.domain.ButtonGestureMode.LONG_PRESS ->
+                            "长按 ${rule.buttonHoldSeconds}秒"
+                        rule.buttonTapCount <= 1 -> "单击"
+                        else -> "连点 ${rule.buttonTapCount}次"
+                    }
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(
+                                alpha = if (rule.enabled) 0.58f else 0.28f,
+                            ),
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Text(
+                                        text = "🔘 ${rule.effectiveButtonLabel}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f),
+                                        ) {
+                                            Text(
+                                                text = gestureText,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                        if (rule.repeatInRound) {
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = Color(0xFF00838F).copy(alpha = 0.85f),
+                                            ) {
+                                                Text(
+                                                    text = "🔁 本轮循环",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.White,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = if (rule.enabled) "已绑定到快捷栏" else "未绑定",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (rule.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.align(Alignment.CenterVertically),
+                                        )
+                                    }
+                                }
+                                Switch(
+                                    checked = rule.enabled,
+                                    onCheckedChange = { onToggle(rule.id, it) },
+                                )
+                            }
+
+                            RuleBlockMiniPreview(
+                                rule = rule,
+                                skillCatalog = EquippedBattleItemsCache.DEFAULT_SKILL_CATALOG,
+                                language = language,
+                            )
+
+                            HorizontalDivider(modifier = Modifier.padding(top = 2.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    TextButton(
+                                        onClick = { editingStyleRule = rule },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    ) {
+                                        Text("🎨 外观/文字", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                    TextButton(
+                                        onClick = { onEditRule(rule) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    ) {
+                                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("编辑积木", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { onMove(rule.id, -1) },
+                                        enabled = idx > 0,
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(Icons.Default.KeyboardArrowUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(
+                                        onClick = { onMove(rule.id, 1) },
+                                        enabled = idx < buttonRules.lastIndex,
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(
+                                        onClick = { pendingDeleteRule = rule },
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        editingStyleRule?.let { rule ->
+            var labelText by remember(rule.id) { mutableStateOf(rule.buttonLabel.ifBlank { rule.name }) }
+            var colorHex by remember(rule.id) { mutableStateOf(rule.buttonColorHex) }
+            val colorPresets = remember {
+                listOf(
+                    "" to "默认",
+                    "#00838F" to "青蓝",
+                    "#2E7D32" to "翠绿",
+                    "#D84315" to "烈焰",
+                    "#C62828" to "绯红",
+                    "#1565C0" to "深蓝",
+                    "#6A1B9A" to "紫罗兰",
+                    "#EF6C00" to "琥珀",
+                    "#AD1457" to "玫瑰",
+                )
+            }
+            val emojiPresets = remember {
+                listOf("⚡", "🔥", "❄️", "🌪️", "🧪", "💊", "🛡️", "⚔️", "🔮", "✨", "🔁", "⏹️")
+            }
+            val parsedPreviewColor = remember(colorHex) {
+                parseShortcutHexColor(colorHex)
+            }
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { editingStyleRule = null },
+                title = { Text("自定义按钮外观与文字", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        // 实时预览
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = parsedPreviewColor ?: MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 34.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 6.dp)) {
+                                Text(
+                                    text = labelText.trim().ifBlank { rule.effectiveButtonLabel },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (parsedPreviewColor != null) Color.White else MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                        }
+
+                        androidx.compose.material3.OutlinedTextField(
+                            value = labelText,
+                            onValueChange = { labelText = it },
+                            label = { Text("按钮文字（支持 Emoji）") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            emojiPresets.forEach { emoji ->
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier.clickable { labelText = "$emoji$labelText" },
+                                ) {
+                                    Text(
+                                        text = emoji,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        Text("按钮颜色", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            colorPresets.forEach { (hex, name) ->
+                                val swColor = parseShortcutHexColor(hex)
+                                val selected = colorHex.equals(hex, ignoreCase = true)
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = swColor ?: MaterialTheme.colorScheme.primaryContainer,
+                                    border = BorderStroke(
+                                        width = if (selected) 2.5.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.4f),
+                                    ),
+                                    modifier = Modifier.clickable { colorHex = hex },
+                                ) {
+                                    Text(
+                                        text = name,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (swColor != null) Color.White else MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        androidx.compose.material3.OutlinedTextField(
+                            value = colorHex,
+                            onValueChange = { colorHex = it.trim().take(9) },
+                            label = { Text("自定义色值（如 #00838F，留空恢复默认）") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            onSaveRule(
+                                rule.copy(
+                                    buttonLabel = labelText.trim(),
+                                    buttonColorHex = colorHex.trim(),
+                                ),
+                            )
+                            editingStyleRule = null
+                        },
+                    ) {
+                        Text("保存", fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { editingStyleRule = null }) { Text("取消") }
+                },
+            )
+        }
+
+        pendingDeleteRule?.let { rule ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { pendingDeleteRule = null },
+                title = { Text("删除快捷按钮规则？", fontWeight = FontWeight.Bold) },
+                text = { Text("将删除按钮「${rule.effectiveButtonLabel}」及其条件积木，此操作无法撤销。") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            onDelete(rule.id)
+                            pendingDeleteRule = null
+                        },
+                    ) {
+                        Text("删除", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingDeleteRule = null }) { Text("取消") }
+                },
+            )
+        }
+    }
 }

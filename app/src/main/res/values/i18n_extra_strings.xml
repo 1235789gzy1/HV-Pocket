@@ -37,8 +37,8 @@
 
     <!-- BackupSettingsScreen -->
     <string name="backup_screen_title">Backup &amp; WebDAV Sync</string>
-    <string name="backup_local_card_title">Local File Backup (JSON)</string>
-    <string name="backup_local_card_desc">Includes appearance &amp; network settings, UI layout, battle rules &amp; macros, MoogleMail archive, Monster Lab gift logs &amp; presets, and Shrine history (tagged with account UID, excludes login password hash).</string>
+    <string name="backup_local_card_title">Local File Backup (ZIP)</string>
+    <string name="backup_local_card_desc">Exports selected items into a compact multi-file ZIP archive (each category in its own JSON). Import supports both new .zip and legacy .json backups.</string>
     <string name="backup_current_uid">Signed-in account UID: %1$s</string>
     <string name="backup_export_btn">Export Backup</string>
     <string name="backup_import_btn">Import &amp; Restore</string>
@@ -80,7 +80,45 @@
     <string name="backup_summary_mails">%1$d mail(s)</string>
     <string name="backup_summary_monster_logs">%1$d monster gift(s)</string>
     <string name="backup_summary_shrine">%1$d shrine record(s)</string>
+    <string name="backup_summary_training">%1$d training plan(s)</string>
+    <string name="backup_summary_battle_history">%1$d battle record(s)</string>
+    <string name="backup_summary_cookies">login cookies</string>
     <string name="backup_summary_fallback">configuration</string>
+    <string name="backup_scope_title">Backup Content</string>
+    <string name="backup_scope_desc">Choose which items to include when exporting locally or uploading to WebDAV. Importing automatically restores whatever is in the file.</string>
+    <string name="backup_scope_clear_all">Uncheck All</string>
+    <string name="backup_scope_reset_default">Default</string>
+    <string name="backup_opt_prefs_layout">App Preferences &amp; UI Layout</string>
+    <string name="backup_opt_battle_rules">Battle Condition Engine (Rules)</string>
+    <string name="backup_opt_battle_macros">Battle Quick Macros</string>
+    <string name="backup_opt_monster_lab">Monster Lab Gift Logs &amp; Presets</string>
+    <string name="backup_opt_shrine">Shrine Offering History</string>
+    <string name="backup_opt_mails">MoogleMail Archive</string>
+    <string name="backup_opt_training_plan">Training Plan Queue</string>
+    <string name="backup_opt_battle_history">Battle History Records</string>
+    <string name="backup_opt_battle_history_hint">Off by default; may increase backup file size.</string>
+    <string name="backup_opt_cookies">Login Cookies</string>
+    <string name="backup_opt_cookies_warn">Off by default! Contains sensitive session credentials — never share files with cookies enabled.</string>
+    <string name="backup_webdav_auto_title">Scheduled Auto-Backup (UTC 0)</string>
+    <string name="backup_webdav_auto_desc">Uploads selected items automatically aligned to UTC 00:00 schedule.</string>
+    <string name="backup_webdav_auto_interval_label">Interval</string>
+    <string name="backup_unit_minute">Min</string>
+    <string name="backup_unit_hour">Hour</string>
+    <string name="backup_unit_day">Day</string>
+    <string name="backup_unit_week">Week</string>
+    <string name="backup_unit_month">Month</string>
+    <string name="backup_unit_quarter">Quarter</string>
+    <string name="backup_unit_year">Year</string>
+    <string name="backup_webdav_last_auto">Last auto-backup: %1$s</string>
+    <string name="onboarding_restore_title">Continue from Backup</string>
+    <string name="onboarding_restore_desc">Already have a backup? Restore your settings, rules, logs, or cookies from a local file or WebDAV.</string>
+    <string name="onboarding_restore_local">Local File</string>
+    <string name="onboarding_restore_webdav">WebDAV</string>
+    <string name="onboarding_restore_success_title">Backup Restored</string>
+    <string name="onboarding_restore_enter_app">Enter App</string>
+    <string name="onboarding_rule_tip_title">Tip: Configure Battle Condition Rules</string>
+    <string name="onboarding_rule_tip_desc">Only one safety rule (Low-HP Alert &lt; 30%) is included by default. After signing in, open Settings → Battle Settings → Condition Engine to configure your combat logic — or tap "Basic Presets" to one-tap add templates (Mage rotations, Long Draughts + Mage Infusion button, etc.).</string>
+    <string name="onboarding_rule_tip_path">Path: Settings → Battle Settings → Condition Engine → Basic Presets</string>
 
     <!-- SettingsUiLayoutScreen -->
     <string name="ui_layout_title_persistent">Customize UI · Persistent</string>
@@ -239,4 +277,47 @@
     <!-- Daily Encounter Counter -->
     <string name="encounter_check_with_count">Check Encounter Now (%1$d/24)</string>
     <string name="encounter_daily_full">Daily Encounters Full (%1$d/24)</string>
+
+    <!-- Pre-Battle Quick Repair Preview -->
+    <string name="pre_battle_repair_preview_title">Confirm Quick Repair</string>
+    <string name="pre_battle_repair_preview_loading">Loading required materials &amp; stock…</string>
+    <string name="pre_battle_repair_preview_items_header">Gear to Repair (Active Set: %1$d)</string>
+    <string name="pre_battle_repair_preview_materials_header">Required Materials &amp; Stock</string>
+    <string name="pre_battle_repair_preview_credits">Credits Cost</string>
+    <string name="pre_battle_repair_preview_need_stock">Need %1$s / Stock %2$s</string>
+    <string name="pre_battle_repair_preview_insufficient">Insufficient materials or Credits for this repair.</string>
+    <string name="pre_battle_repair_preview_none">All equipped gear in the active set is at full condition.</string>
+    <string name="pre_battle_repair_preview_confirm">Repair Now</string>
+    <string name="pre_battle_repair_preview_short_badge">Short</string>
+
+    <!-- Battle Settlement: Battle Drops vs Equipment Salvage/Sell -->
+    <string name="settlement_battle_drops_header">Battle Drops &amp; Consumables</string>
+    <string name="settlement_salvage_header">Equipment Salvage &amp; Auto-Sell</string>
+    <string name="settlement_salvage_credits">Salvage / Auto-Sell Credits</string>
+    <string name="settlement_battle_credits">Battle Credits</string>
+    <string name="settlement_subtotal_battle">Battle Drops Subtotal</string>
+    <string name="settlement_subtotal_salvage">Salvage / Sell Subtotal</string>
+
+    <!-- Account Forum & Inferred Username -->
+    <string name="account_inferred_username">Inferred Username</string>
+    <string name="account_inferred_username_hint">From MoogleMail</string>
+    <string name="account_forum_username">Forum Username</string>
+    <string name="account_forum_fetch_btn">Fetch / Update Forum Profile &amp; Avatar</string>
+    <string name="account_forum_fetch_dialog_title">Fetch Forum Profile</string>
+    <string name="account_forum_fetch_dialog_hint">Loading your E-Hentai Forums profile. If Cloudflare verification appears, complete it manually; your username and avatar will be cached automatically once loaded.</string>
+    <string name="account_forum_fetch_success">Forum profile updated: %1$s</string>
+    <string name="account_copied">Copied to clipboard</string>
+
+    <!-- MoogleMail Returned / Recalled Tags -->
+    <string name="sub_mm_tag_returned">Returned</string>
+    <string name="sub_mm_tag_recalled">Recalled</string>
+
+    <!-- Character Abilities Slot Bar & Picker Enhancements -->
+    <string name="sub_ab_expand_slots">Expand</string>
+    <string name="sub_ab_collapse_slots">Collapse</string>
+    <string name="sub_ab_slot_replace">Replace</string>
+    <string name="sub_ab_slot_upgrade_badge">Upgrade</string>
+    <string name="sub_ab_slot_locked_cost">Locked · %1$d MP</string>
+    <string name="sub_ab_slot_locked_short">Locked (Not enough MP)</string>
+    <string name="sub_ab_drag_reorder_hint">Long-press an equipped slot to drag &amp; swap within the same color</string>
 </resources>

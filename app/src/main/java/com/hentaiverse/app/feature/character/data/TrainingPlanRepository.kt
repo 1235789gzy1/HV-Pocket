@@ -76,6 +76,15 @@ class TrainingPlanRepository @Inject constructor(
         update { cur -> cur.copy(items = cur.items.filterNot { it.id == id }) }
     }
 
+    suspend fun exportState(): TrainingPlanState =
+        decode(context.trainingPlanDataStore.data.first()[stateKey])
+
+    suspend fun restoreState(state: TrainingPlanState) {
+        context.trainingPlanDataStore.edit { prefs ->
+            prefs[stateKey] = json.encodeToString(state)
+        }
+    }
+
     suspend fun clearPlans() {
         update { cur -> cur.copy(items = emptyList()) }
     }

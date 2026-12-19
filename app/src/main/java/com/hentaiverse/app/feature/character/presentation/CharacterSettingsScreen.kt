@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -38,6 +39,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.hentaiverse.app.R
 import com.hentaiverse.app.core.hv.HvDictionary
+import com.hentaiverse.app.core.hv.HvSpellCatalog
+import com.hentaiverse.app.core.hv.HvSpellInfo
 import com.hentaiverse.app.core.hv.i18n.SettingsDictZh
 import com.hentaiverse.app.core.ui.components.HvSubTabRow
 import com.hentaiverse.app.feature.character.data.SettingsSelectOption
@@ -67,6 +70,7 @@ fun CharacterSettingsScreen(navController: NavController) {
     val language = ConfigurationCompat.getLocales(LocalConfiguration.current)[0]?.language ?: "en"
 
     var spellPicker by remember { mutableStateOf<ActiveSpellPicker?>(null) }
+    var inspectingSpellInfo by remember { mutableStateOf<Triple<String, String, HvSpellInfo?>?>(null) }
     var autoActionPicker by remember { mutableStateOf<ActiveAutoActionPicker?>(null) }
     var autoSalvageExpanded by remember { mutableStateOf(false) }
 
@@ -705,6 +709,9 @@ fun CharacterSettingsScreen(navController: NavController) {
                             val translated = SettingsDictZh.spellLabel(opt.label, language)
                             val isSelected = opt.value == picker.currentValue
                             val iconBmp = state.spellIcons[opt.value]
+                            val spellInfo = if (opt.value != "0" && opt.value.isNotBlank()) {
+                                HvSpellCatalog.find(opt.value.toIntOrNull(), opt.label)
+                            } else null
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -726,17 +733,46 @@ fun CharacterSettingsScreen(navController: NavController) {
                                     isAssigned = opt.value != "0" && opt.value.isNotBlank(),
                                     size = 32.dp,
                                 )
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = translated,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    )
-                                    if (opt.value != "0" && translated != opt.label && HvDictionary.isZh(language)) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
                                         Text(
-                                            text = opt.label,
+                                            text = translated,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        )
+                                        if (opt.value != "0" && translated != opt.label && HvDictionary.isZh(language)) {
+                                            Text(
+                                                text = opt.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    spellInfo?.summary(language)?.let { summary ->
+                                        Text(
+                                            text = summary,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                if (spellInfo != null) {
+                                    IconButton(
+                                        onClick = { inspectingSpellInfo = Triple(translated, opt.label, spellInfo) },
+                                        modifier = Modifier.size(30.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Info,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
                                         )
                                     }
                                 }
@@ -756,6 +792,51 @@ fun CharacterSettingsScreen(navController: NavController) {
             confirmButton = {
                 TextButton(onClick = { spellPicker = null }) {
                     Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
+    }
+
+    inspectingSpellInfo?.let { (displayName, rawName, info) ->
+        val isZh = HvDictionary.isZh(language)
+        AlertDialog(
+            onDismissRequest = { inspectingSpellInfo = null },
+            title = {
+                Column {
+                    Text(displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    if (isZh && displayName != rawName) {
+                        Text(rawName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (info != null) {
+                        Text(
+                            text = buildString {
+                                append(info.category(language))
+                                append(" · ")
+                                append(info.target(language))
+                                info.cooldownTurns?.takeIf { it > 0 }?.let {
+                                    append(if (isZh) " · 冷却 $it 回合" else " · CD ${it}t")
+                                }
+                                info.overchargeCost?.takeIf { it > 0 }?.let {
+                                    append(if (isZh) " · 耗 $it 斗气" else " · $it OC")
+                                }
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = info.detail(language),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { inspectingSpellInfo = null }) {
+                    Text(stringResource(android.R.string.ok))
                 }
             },
         )

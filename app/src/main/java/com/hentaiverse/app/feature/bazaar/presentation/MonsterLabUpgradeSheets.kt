@@ -204,18 +204,54 @@ internal fun MonsterDetailFullScreen(
                         )
                     }
 
-                    if (monster != null) {
+                    val displayWins = page?.wins ?: monster?.wins
+                    val displayKills = page?.kills ?: monster?.kills
+                    val displayGiftMod = page?.giftChanceModifier ?: monster?.giftChanceModifier
+                    if (displayWins != null || displayKills != null || !displayGiftMod.isNullOrBlank()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (displayWins != null || displayKills != null) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.monsterlab_detail_combat_stats,
+                                        displayWins ?: 0,
+                                        displayKills ?: 0,
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            if (!displayGiftMod.isNullOrBlank()) {
+                                Text(
+                                    text = stringResource(R.string.monsterlab_detail_gift_mod, displayGiftMod),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                )
+                            }
+                        }
+                    }
+
+                    val liveMorale = page?.morale ?: monster?.morale
+                    val liveMoralePct = page?.moralePercent ?: monster?.moralePercent
+                    val liveHunger = page?.hunger ?: monster?.hunger
+                    val liveHungerPct = page?.hungerPercent ?: monster?.hungerPercent
+
+                    if (monster != null && liveMorale != null && liveMoralePct != null && liveHunger != null && liveHungerPct != null) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "${stringResource(R.string.monsterlab_morale)}: ${monster.moralePercent}% (${fmt.format(monster.morale)})",
+                                    text = "${stringResource(R.string.monsterlab_morale)}: $liveMoralePct% (${fmt.format(liveMorale)})",
                                     style = MaterialTheme.typography.labelSmall,
                                 )
                                 Text(
-                                    text = "${stringResource(R.string.monsterlab_hunger)}: ${monster.hungerPercent}% (${fmt.format(monster.hunger)})",
+                                    text = "${stringResource(R.string.monsterlab_hunger)}: $liveHungerPct% (${fmt.format(liveHunger)})",
                                     style = MaterialTheme.typography.labelSmall,
                                 )
                             }
@@ -224,11 +260,11 @@ internal fun MonsterDetailFullScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 LinearProgressIndicator(
-                                    progress = { (monster.moralePercent / 100f).coerceIn(0f, 1f) },
+                                    progress = { (liveMoralePct / 100f).coerceIn(0f, 1f) },
                                     modifier = Modifier.weight(1f).height(6.dp),
                                 )
                                 LinearProgressIndicator(
-                                    progress = { (monster.hungerPercent / 100f).coerceIn(0f, 1f) },
+                                    progress = { (liveHungerPct / 100f).coerceIn(0f, 1f) },
                                     modifier = Modifier.weight(1f).height(6.dp),
                                     color = MaterialTheme.colorScheme.tertiary,
                                 )

@@ -109,9 +109,9 @@ class MonsterLabParserTest {
         assertEquals(822, m1.powerLevel)
         assertEquals("Humanoid", m1.monsterClass)
         assertEquals(17_000, m1.hunger)
-        assertEquals(85, m1.hungerPercent)
+        assertEquals(71, m1.hungerPercent)
         assertEquals(18_400, m1.morale)
-        assertEquals(92, m1.moralePercent)
+        assertEquals(77, m1.moralePercent)
 
         assertTrue(parsed.monsters[1].isEmpty)
         assertEquals("https://hentaiverse.org/?s=Bazaar&ss=ml&slot=2&create=new", parsed.monsters[1].createUrl)
@@ -335,5 +335,83 @@ class MonsterLabParserTest {
         assertEquals(listOf("10", "15"), parsed.classOptions.map { it.id })
         assertEquals(listOf("crushing", "slashing"), parsed.patkOptions.map { it.value })
         assertEquals("Invalid attack type for selected class.", parsed.messageBoxText)
+    }
+
+    @Test
+    fun `parses morale and hunger using 120px full bar and 24000 max scale`() {
+        val html = """
+            <div id="monster_outer">
+              <div id="slot_pane">
+                <div class="msl" onclick="document.location='https://hentaiverse.org/?s=Bazaar&amp;ss=ml&amp;slot=3'">
+                  <div><div class="fc4 far fcb"><div>3</div></div></div>
+                  <div><div class="fc4 fal fcb"><div>Ironclad Bulwark</div></div></div>
+                  <div><div class="fc4 fal fcb"><div>Lvl 751</div></div></div>
+                  <div><div class="fc4 far fcb"><div>Giant</div></div></div>
+                  <div class="msn"><div><img src="bar_green.png" style="width:94px"></div></div>
+                  <div class="msn"><div><img src="bar_green.png" style="width:115px"></div></div>
+                </div>
+                <div class="msl" onclick="document.location='https://hentaiverse.org/?s=Bazaar&amp;ss=ml&amp;slot=4'">
+                  <div><div class="fc4 far fcb"><div>4</div></div></div>
+                  <div><div class="fc4 fal fcb"><div>Maxed</div></div></div>
+                  <div><div class="fc4 fal fcb"><div>Lvl 1000</div></div></div>
+                  <div><div class="fc4 far fcb"><div>Daimon</div></div></div>
+                  <div class="msn"><div><img src="bar_green.png" style="width:120px"></div></div>
+                  <div class="msn"><div><img src="bar_green.png" style="width:120px"></div></div>
+                </div>
+              </div>
+            </div>
+        """.trimIndent()
+
+        val parsed = parser.parse(html)
+        assertEquals(2, parsed.monsters.size)
+
+        val m3 = parsed.monsters[0]
+        assertEquals(18_800, m3.hunger)
+        assertEquals(78, m3.hungerPercent)
+        assertEquals(23_000, m3.morale)
+        assertEquals(96, m3.moralePercent)
+
+        val m4 = parsed.monsters[1]
+        assertEquals(24_000, m4.hunger)
+        assertEquals(100, m4.hungerPercent)
+        assertEquals(24_000, m4.morale)
+        assertEquals(100, m4.moralePercent)
+    }
+
+    @Test
+    fun `parses monster detail page wins kills gift modifier and bars`() {
+        val html = """
+            <div id="monster_head">
+              <div class="msl">
+                <div><div class="fc4 far fcb"><div>1</div></div></div>
+                <div><div class="fc4 fal fcb"><div>Ampera</div></div></div>
+                <div><div class="fc4 fal fcb"><div>Lvl 1067</div></div></div>
+                <div><div class="fc4 far fcb"><div>Daimon</div></div></div>
+                <div class="msn"><div><img src="bar_green.png" style="width:87px"></div></div>
+                <div class="msn"><div><img src="bar_green.png" style="width:91px"></div></div>
+              </div>
+            </div>
+            <div id="monsterstats_top"></div>
+            <div id="monsterstats_right">
+              <div><div class="fc4 fac fcb"><div>Other Stats</div></div></div>
+              <div class="mst"><div><div class="fc2 far fcb"><div>Battle Victories</div></div></div><div><div class="fc2 far fcb"><div>1,234</div></div></div></div>
+              <div class="mst"><div><div class="fc2 far fcb"><div>Monster Kills</div></div></div><div><div class="fc2 far fcb"><div>56</div></div></div></div>
+              <div class="mst"><div><div class="fc2 far fcb"><div>Gift Chance Modifier</div></div></div><div><div class="fc2 far fcb"><div>196%</div></div></div></div>
+            </div>
+        """.trimIndent()
+
+        val detail = parser.parseMonsterDetailPage(html, slot = 1)
+        assertTrue(detail.isLoggedIn)
+        assertEquals(1, detail.slot)
+        assertEquals("Ampera", detail.name)
+        assertEquals(1067, detail.powerLevel)
+        assertEquals("Daimon", detail.monsterClass)
+        assertEquals(17_400, detail.hunger)
+        assertEquals(73, detail.hungerPercent)
+        assertEquals(18_200, detail.morale)
+        assertEquals(76, detail.moralePercent)
+        assertEquals(1234, detail.wins)
+        assertEquals(56, detail.kills)
+        assertEquals("196%", detail.giftChanceModifier)
     }
 }

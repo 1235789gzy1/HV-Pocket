@@ -300,7 +300,7 @@ object JpxConfigImporter {
             "stop" -> {
                 val msg = obj.string("customMessage").orEmpty().ifBlank { "触发 JPX 暂停条件" }
                 actions = listOf(
-                    RuleAction.PauseHoldAttack(message = msg),
+                    RuleAction.StopAllLoops(message = msg),
                     RuleAction.GuiAlert(
                         title = "JPX 规则暂停",
                         message = msg,

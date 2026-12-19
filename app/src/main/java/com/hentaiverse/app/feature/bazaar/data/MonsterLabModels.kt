@@ -25,12 +25,16 @@ data class MonsterSlotInfo(
     val name: String,
     val powerLevel: Int,
     val monsterClass: String,
-    val morale: Int = 20_000,       // 0..20000
+    val morale: Int = 24_000,       // 0..24000
     val moralePercent: Int = 100,   // 0..100
-    val hunger: Int = 20_000,       // 0..20000
+    val hunger: Int = 24_000,       // 0..24000
     val hungerPercent: Int = 100,   // 0..100
     val isEmpty: Boolean = false,
     val createUrl: String? = null,
+    val wins: Int? = null,
+    val kills: Int? = null,
+    val giftChanceModifier: String? = null,
+    val statsUpdatedAtMillis: Long = 0L,
 )
 
 @Serializable
@@ -209,6 +213,31 @@ class MonsterLabRepository @Inject constructor(
                 popupSummary = MonsterGiftPopupSummary(totalMobs, totalItems)
             }
 
+            val mergedMonsters = if (parsed.hasSlotList) {
+                val previousBySlot = current.monsters.associateBy { it.slot }
+                parsed.monsters.map { incoming ->
+                    val prev = previousBySlot[incoming.slot]
+                    if (!incoming.isEmpty && prev != null && !prev.isEmpty &&
+                        prev.name.equals(incoming.name, ignoreCase = true)
+                    ) {
+                        incoming.copy(
+                            wins = incoming.wins ?: prev.wins,
+                            kills = incoming.kills ?: prev.kills,
+                            giftChanceModifier = incoming.giftChanceModifier ?: prev.giftChanceModifier,
+                            statsUpdatedAtMillis = if (incoming.statsUpdatedAtMillis > 0L) {
+                                incoming.statsUpdatedAtMillis
+                            } else {
+                                prev.statsUpdatedAtMillis
+                            },
+                        )
+                    } else {
+                        incoming
+                    }
+                }
+            } else {
+                current.monsters
+            }
+
             val updated = current.copy(
                 lastFetchedAtMillis = nowMillis,
                 lastPopupHash = popupHash,
@@ -220,13 +249,51 @@ class MonsterLabRepository @Inject constructor(
                 latestGainsByMonster = latestGains,
                 totalItemsSummary = updatedSummary,
                 rewardLogs = updatedLogs.take(200),
-                monsters = if (parsed.hasSlotList) parsed.monsters else current.monsters,
+                monsters = mergedMonsters,
                 feedCost = if (parsed.hasSlotList) parsed.feedCost else current.feedCost,
                 unlockSlotCost = if (parsed.hasSlotList) parsed.unlockSlotCost else current.unlockSlotCost,
                 unlockSlotStock = if (parsed.hasSlotList) parsed.unlockSlotStock else current.unlockSlotStock,
             )
             prefs[dataKey] = json.encodeToString(updated)
         }
+    }
+
+    suspend fun updateMonsterStatsBatch(
+        details: List<MonsterDetailPage>,
+        nowMillis: Long = System.currentTimeMillis(),
+    ) {
+        if (details.isEmpty()) return
+        val detailBySlot = details.filter { it.isLoggedIn && it.slot > 0 }.associateBy { it.slot }
+        if (detailBySlot.isEmpty()) return
+        context.monsterLabDataStore.edit { prefs ->
+            val current = prefs[dataKey]?.let {
+                runCatching { json.decodeFromString<MonsterLabPersistedData>(it) }.getOrNull()
+            } ?: return@edit
+            val updatedMonsters = current.monsters.map { slotInfo ->
+                val detail = detailBySlot[slotInfo.slot] ?: return@map slotInfo
+                if (slotInfo.isEmpty) return@map slotInfo
+                slotInfo.copy(
+                    name = detail.name.ifBlank { slotInfo.name },
+                    powerLevel = if (detail.powerLevel > 0) detail.powerLevel else slotInfo.powerLevel,
+                    morale = detail.morale ?: slotInfo.morale,
+                    moralePercent = detail.moralePercent ?: slotInfo.moralePercent,
+                    hunger = detail.hunger ?: slotInfo.hunger,
+                    hungerPercent = detail.hungerPercent ?: slotInfo.hungerPercent,
+                    wins = detail.wins ?: slotInfo.wins,
+                    kills = detail.kills ?: slotInfo.kills,
+                    giftChanceModifier = detail.giftChanceModifier ?: slotInfo.giftChanceModifier,
+                    statsUpdatedAtMillis = nowMillis,
+                )
+            }
+            prefs[dataKey] = json.encodeToString(current.copy(monsters = updatedMonsters))
+        }
+    }
+
+    suspend fun updateMonsterStatsFromDetail(
+        detail: MonsterDetailPage,
+        nowMillis: Long = System.currentTimeMillis(),
+    ) {
+        updateMonsterStatsBatch(listOf(detail), nowMillis)
     }
 
     suspend fun resetRewardLogs(nowMillis: Long = System.currentTimeMillis()) {
@@ -315,6 +382,13 @@ data class MonsterDetailPage(
     val name: String = "",
     val powerLevel: Int = 0,
     val monsterClass: String = "",
+    val morale: Int? = null,
+    val moralePercent: Int? = null,
+    val hunger: Int? = null,
+    val hungerPercent: Int? = null,
+    val wins: Int? = null,
+    val kills: Int? = null,
+    val giftChanceModifier: String? = null,
     val needsActivation: Boolean = false,
     val activationMessage: String? = null,
     val canRename: Boolean = false,

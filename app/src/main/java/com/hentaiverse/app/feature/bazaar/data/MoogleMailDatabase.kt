@@ -422,6 +422,24 @@ class MoogleMailRepository @Inject constructor(
         return enrichedDetail
     }
 
+    suspend fun markReturnedOrRecalled(mailId: String, isRecall: Boolean) {
+        if (mailId.isBlank()) return
+        val world = currentWorld()
+        runCatching {
+            val existing = dao.getById(world, mailId) ?: return
+            dao.upsert(
+                existing.copy(
+                    isOnServer = false,
+                    readState = if (isRecall) "RECALLED" else "RETURNED",
+                    canReturn = false,
+                    canRecall = false,
+                    canTakeAttachments = false,
+                    updatedAtMillis = System.currentTimeMillis(),
+                ),
+            )
+        }.onFailure { Timber.w(it, "Failed to mark mail %s returned/recalled", mailId) }
+    }
+
     fun decodeAttachments(attachmentsJson: String): List<MailAttachment> {
         if (attachmentsJson.isBlank() || attachmentsJson == "[]") return emptyList()
         return runCatching { json.decodeFromString<List<MailAttachment>>(attachmentsJson) }
@@ -434,9 +452,11 @@ class MoogleMailRepository @Inject constructor(
         senderOrRecipient = entity.senderOrRecipient,
         subject = entity.subject,
         sentTime = entity.sentTime,
-        readState = entity.readState,
+        readState = if (entity.readState == "RETURNED" || entity.readState == "RECALLED") "" else entity.readState,
         isUnread = entity.isUnread,
         isArchivedLocally = !entity.isOnServer,
+        isReturned = entity.readState == "RETURNED",
+        isRecalled = entity.readState == "RECALLED",
     )
 
     fun toDetailPage(entity: MoogleMailEntity): MoogleMailDetailPage = MoogleMailDetailPage(

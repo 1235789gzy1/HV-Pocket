@@ -237,6 +237,11 @@ fun DraggableBattleLogDrawer(
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Text(
+                        text = "↓",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                    )
                     if (!showFeed && latestSummary.isNotBlank()) {
                         Text(
                             text = latestSummary,
@@ -264,12 +269,22 @@ fun DraggableBattleLogDrawer(
 
             if (showFeed) {
                 HorizontalDivider(thickness = 0.5.dp)
-                BattleLogFeed(
-                    log = log,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    BattleLogFeed(
+                        log = log,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                    Text(
+                        text = "↓",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 6.dp, bottom = 2.dp),
+                    )
+                }
             }
         }
     }
@@ -287,6 +302,9 @@ fun BattleLogFeed(
 ) {
     val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val knownMonsterNames = remember(log) {
+        BattleLogStyler.extractMonsterNames(log)
+    }
 
     LazyColumn(
         modifier = modifier,
@@ -294,14 +312,19 @@ fun BattleLogFeed(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         items(log.asReversed()) { entry ->
-            val text = remember(entry.raw, language) {
-                BattleLogTranslator.displayText(entry.raw, language)
-            }
             val styled = remember(entry.raw) {
                 BattleLogStyler.style(entry.raw)
             }
-            val accentColor = (if (isDark) styled.accentColorDark else styled.accentColorLight)
-                .copy(alpha = textAlpha)
+            val annotatedText = remember(entry.raw, language, isDark, knownMonsterNames, textAlpha) {
+                val displayText = BattleLogTranslator.displayText(entry.raw, language, knownMonsterNames)
+                BattleLogStyler.buildAnnotatedLog(
+                    raw = entry.raw,
+                    displayText = displayText,
+                    isDark = isDark,
+                    knownMonsterNames = knownMonsterNames,
+                    textAlpha = textAlpha,
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
                 verticalAlignment = Alignment.Top,
@@ -312,10 +335,8 @@ fun BattleLogFeed(
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
-                    text = text,
+                    text = annotatedText,
                     style = MaterialTheme.typography.bodySmall,
-                    fontWeight = if (styled.isBold) FontWeight.SemiBold else FontWeight.Normal,
-                    color = accentColor,
                     modifier = Modifier.weight(1f),
                 )
             }

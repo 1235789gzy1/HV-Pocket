@@ -1,11 +1,13 @@
 package com.hentaiverse.app.feature.battle.presentation
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -46,17 +48,41 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.hv.HvDictionary
+import com.hentaiverse.app.core.hv.i18n.EquipmentNameTranslator
 import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
 import com.hentaiverse.app.core.ui.rotation.rotateDialogWithDevice
-import com.hentaiverse.app.core.hv.HvDictionary
+import com.hentaiverse.app.core.ui.rotation.rotateViewportWithDevice
+import com.hentaiverse.app.feature.battle.data.PreBattleCheckRepository
 import com.hentaiverse.app.feature.battle.data.PreBattleCheckState
 import com.hentaiverse.app.feature.battle.data.PreBattleEquipDurability
 import com.hentaiverse.app.feature.battle.data.PreBattleItemSlot
 import com.hentaiverse.app.feature.battle.data.QuickRepairOutcome
+import com.hentaiverse.app.feature.battle.data.QuickRepairPreviewState
+import com.hentaiverse.app.feature.bazaar.data.ArmoryStatusTranslator
 import com.hentaiverse.app.feature.character.data.InventoryCategory
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
+import javax.inject.Inject
+
+@HiltViewModel
+internal class PreBattleQuickRepairViewModel @Inject constructor(
+    private val repo: PreBattleCheckRepository,
+) : ViewModel() {
+    fun confirmQuickRepair() {
+        viewModelScope.launch { repo.confirmQuickRepair() }
+    }
+
+    fun dismissQuickRepairPreview() {
+        repo.dismissQuickRepairPreview()
+    }
+}
 
 /**
  * Unified pre-battle confirmation dialog used by Arena, Ring of Blood, GrindFest, and Item World.
@@ -84,23 +110,30 @@ internal fun PreBattleConfirmDialog(
     val numberFormat = NumberFormat.getIntegerInstance(Locale.US)
     val isLandscape = LocalIsLandscape.current
     val isPlaceholder = !checkState.hasLoaded
+    val quickRepairVm: PreBattleQuickRepairViewModel = hiltViewModel()
 
     if (isLandscape) {
-        // 原生横屏专用宽屏双列弹窗：采用 Dialog + 固定头尾 + 中间 weight(1f) 双列独立滚动，
-        // 彻底避免横屏高度有限时 AlertDialog 底部确认/取消按钮被挤出屏幕。
+        // 横屏专用宽屏双列弹窗：用 rotateViewportWithDevice() 兼容相机式横屏（旋转 90° 并交换宽高，
+        // 原生横屏下为无操作），避免相机式横屏把双列强塞进竖屏宽度导致截断。
         Dialog(
             onDismissRequest = onDismiss,
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 6.dp,
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.90f)
-                    .widthIn(max = 780.dp)
-                    .fillMaxHeight(0.90f),
+                    .fillMaxSize()
+                    .rotateViewportWithDevice(),
+                contentAlignment = Alignment.Center,
             ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 6.dp,
+                    modifier = Modifier
+                        .fillMaxWidth(0.90f)
+                        .widthIn(max = 780.dp)
+                        .fillMaxHeight(0.90f),
+                ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -221,11 +254,10 @@ internal fun PreBattleConfirmDialog(
                     }
                 }
             }
+            }
         }
-        return
-    }
-
-    AlertDialog(
+    } else {
+        AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.rotateDialogWithDevice(),
         title = {
@@ -308,6 +340,220 @@ internal fun PreBattleConfirmDialog(
         confirmButton = {
             Button(onClick = onConfirm, enabled = !isEntering) {
                 Text(stringResource(R.string.battle_enter_confirm_cta))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_cancel))
+            }
+        },
+    )
+    }
+
+    checkState.repairPreview?.let { preview ->
+        QuickRepairPreviewDialog(
+            preview = preview,
+            language = language,
+            numberFormat = numberFormat,
+            onDismiss = { quickRepairVm.dismissQuickRepairPreview() },
+            onConfirm = { quickRepairVm.confirmQuickRepair() },
+        )
+    }
+}
+
+@Composable
+private fun QuickRepairPreviewDialog(
+    preview: QuickRepairPreviewState,
+    language: String,
+    numberFormat: NumberFormat,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val isZh = language.startsWith("zh")
+    val okGreen = Color(0xFF4CAF50)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.rotateDialogWithDevice(),
+        title = {
+            Text(
+                text = stringResource(R.string.pre_battle_repair_preview_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                when {
+                    preview.isLoading -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text(
+                                text = stringResource(R.string.pre_battle_repair_preview_loading),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    preview.errorMessage != null -> {
+                        Text(
+                            text = preview.errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    preview.items.isEmpty() -> {
+                        Text(
+                            text = stringResource(R.string.pre_battle_repair_preview_none),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    else -> {
+                        Text(
+                            text = stringResource(R.string.pre_battle_repair_preview_items_header, preview.items.size),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            preview.items.forEach { item ->
+                                val displayName = if (isZh) {
+                                    EquipmentNameTranslator.translate(item.name) ?: item.name
+                                } else {
+                                    item.name
+                                }
+                                Text(
+                                    text = "• $displayName",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+
+                        HorizontalDivider()
+
+                        Text(
+                            text = stringResource(R.string.pre_battle_repair_preview_materials_header),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            preview.materials.forEach { mat ->
+                                val matLabel = ArmoryStatusTranslator.translateMaterial(mat.name, language)
+                                val statusColor = if (mat.isSufficient) okGreen else MaterialTheme.colorScheme.error
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = matLabel,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(
+                                            text = stringResource(
+                                                R.string.pre_battle_repair_preview_need_stock,
+                                                numberFormat.format(mat.needed),
+                                                numberFormat.format(mat.stock),
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = statusColor,
+                                        )
+                                        if (!mat.isSufficient) {
+                                            Surface(
+                                                shape = RoundedCornerShape(4.dp),
+                                                color = MaterialTheme.colorScheme.errorContainer,
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.pre_battle_repair_preview_short_badge),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (preview.totalCredits > 0L) {
+                                val credColor = if (preview.hasEnoughCredits) okGreen else MaterialTheme.colorScheme.error
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.pre_battle_repair_preview_credits),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Text(
+                                        text = if (preview.creditBalance != null) {
+                                            stringResource(
+                                                R.string.pre_battle_repair_preview_need_stock,
+                                                "${numberFormat.format(preview.totalCredits)} C",
+                                                "${numberFormat.format(preview.creditBalance)} C",
+                                            )
+                                        } else {
+                                            "${numberFormat.format(preview.totalCredits)} C"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = credColor,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!preview.hasEnoughMaterials || !preview.hasEnoughCredits) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.pre_battle_repair_preview_insufficient),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                enabled = preview.canConfirmRepair,
+            ) {
+                Text(stringResource(R.string.pre_battle_repair_preview_confirm))
             }
         },
         dismissButton = {
@@ -424,9 +670,12 @@ private fun PreBattleEquipSection(
         QuickRepairOutcome.FAILED -> stringResource(R.string.pre_battle_repair_failed)
         null -> ""
     }
+    val translatedRepairMsg = checkState.repairMessage
+        ?.takeIf { it.isNotBlank() }
+        ?.let { ArmoryStatusTranslator.translate(it, language) }
     val repairFeedback = listOfNotNull(
         repairBaseText.takeIf { it.isNotBlank() },
-        checkState.repairMessage?.takeIf { it.isNotBlank() },
+        translatedRepairMsg,
     ).joinToString(" — ")
     if (repairFeedback.isNotBlank()) {
         val (bgColor, fgColor) = when (checkState.repairOutcome) {

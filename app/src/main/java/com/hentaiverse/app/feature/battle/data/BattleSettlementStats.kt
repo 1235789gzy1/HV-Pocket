@@ -36,6 +36,8 @@ internal data class BattleSettlement(
     val loot: Map<BattleLoot, Long>,
     val lines: List<BattleLogLine>,
     val peakSpeed: Double? = null,
+    val salvageLoot: Map<BattleLoot, Long> = emptyMap(),
+    val salvageCredits: Long = 0L,
 )
 
 /** 只统计服务器日志中有证据的事件；分析始终基于原始英文而不是显示文案。 */
@@ -53,12 +55,12 @@ internal object BattleSettlementStats {
     private val zeroTurn = rx("""\b(?:Gem|Draught|Potion|Elixir|Drink|Candy|Infusion|Scroll|Vase|Bubble|Gum|Soul Stone)\b""")
     private val init = rx("""^Initializing (.+?)\s*\.{2,}""")
     private val expGain = rx("""\bgain(?:ed)?\s+($amount)\s+EXP\b""")
-    private val creditGain = rx("""\bgain(?:ed)?\s+($amount)\s+Credits?\b""")
+    private val creditGain = rx("""\b(?:gain(?:ed)?|gives you)\s+($amount)\s+Credits?\b""")
     private val proficiencyGain = rx("""($amount(?:\.\d+)?)\s+points? of ([a-z][a-z -]+?) proficiency\b""")
     private val drop = rx("""\[([^\]]+)\]""")
     private val quantity = rx("""^($amount)\s*x?\s+(.*)$""")
     private val multiplier = rx("""\b($amount)\s*x\s*$""")
-    private val dropVerb = rx("""\b(?:drops?|dropped|obtained|found|loot(?:ed)?)\b""")
+    private val dropVerb = rx("""\b(?:drops?|dropped|obtained|found|loot(?:ed)?|salvages?|salvaged|sold|bonus)\b""")
     private val quality = rx("""^(?:Crude|Fair|Average|Superior|Exquisite|Magnificent|Legendary|Peerless)\b""")
 
     fun compute(
@@ -76,6 +78,7 @@ internal object BattleSettlementStats {
         val debuffs = linkedMapOf<Int, Int>()
         val proficiency = linkedMapOf<String, BigDecimal>()
         val loot = linkedMapOf<BattleLoot, Long>()
+        val salvageLoot = linkedMapOf<BattleLoot, Long>()
         var battleName: String? = null
         var actions = 0
         var turns = 0
@@ -84,6 +87,7 @@ internal object BattleSettlementStats {
         var spirit = 0L
         var exp = 0L
         var credits = 0L
+        var salvageCredits = 0L
         for (group in groups) {
             val text = group.lines.map { it.text }
             val castName = text.firstNotNullOfOrNull { cast.find(it)?.groupValues?.get(1) }
@@ -124,8 +128,12 @@ internal object BattleSettlementStats {
                     raw.contains("partially resists the effects of your spell", true) -> debuffs.add(1)
                     raw.contains(" gains the effect ", true) && !raw.startsWith("You ", true) && !raw.contains("Coalesced Mana", true) -> debuffs.add(0)
                 }
+                val isSalvageOrAutoSellLine = raw.contains("salvage", ignoreCase = true) ||
+                    raw.contains("salesmoogle", ignoreCase = true)
                 exp += expGain.findAll(raw).sumOf { it.groupValues[1].number() }
-                credits += creditGain.findAll(raw).sumOf { it.groupValues[1].number() }
+                val lineCredits = creditGain.findAll(raw).sumOf { it.groupValues[1].number() }
+                credits += lineCredits
+                if (isSalvageOrAutoSellLine) salvageCredits += lineCredits
                 proficiencyGain.findAll(raw).forEach { match ->
                     val points = match.groupValues[1].replace(",", "").toBigDecimalOrNull() ?: return@forEach
                     val name = match.groupValues[2].lowercase(Locale.ROOT)
@@ -142,9 +150,16 @@ internal object BattleSettlementStats {
                         ?: if (preceding.endsWith(" five", true)) 5L else 1L
                     if (name.equals("Credit", true) || name.equals("Credits", true) || line.lootColor == "A89000") {
                         credits += count
+                        if (isSalvageOrAutoSellLine) {
+                            salvageCredits += count
+                        }
                     } else if (!name.endsWith(" Gem", true)) {
                         val key = BattleLoot(name, lootKind(name, line.lootColor))
-                        loot[key] = (loot[key] ?: 0L) + count
+                        if (isSalvageOrAutoSellLine) {
+                            salvageLoot[key] = (salvageLoot[key] ?: 0L) + count
+                        } else {
+                            loot[key] = (loot[key] ?: 0L) + count
+                        }
                     }
                 }
                 classify(raw, castName != null)?.let { result ->
@@ -159,9 +174,31 @@ internal object BattleSettlementStats {
                 }
             }
         }
-        return BattleSettlement(outcome, round, battleName, actions, turns, elapsedMillis, riddles, sparks,
-            dealt.mapValues { it.value.finish() }, taken.mapValues { it.value.finish() }, stacks, debuffs,
-            spirit, basic, skills, items, exp, credits, proficiency, loot, groups.flatMap { it.lines })
+        return BattleSettlement(
+            outcome = outcome,
+            round = round,
+            battleName = battleName,
+            actions = actions,
+            turns = turns,
+            elapsedMillis = elapsedMillis,
+            riddles = riddles,
+            sparks = sparks,
+            dealt = dealt.mapValues { it.value.finish() },
+            taken = taken.mapValues { it.value.finish() },
+            critStacks = stacks,
+            debuffResists = debuffs,
+            spiritShield = spirit,
+            basicActions = basic,
+            skills = skills,
+            items = items,
+            exp = exp,
+            credits = credits,
+            proficiency = proficiency,
+            loot = loot,
+            lines = groups.flatMap { it.lines },
+            salvageLoot = salvageLoot,
+            salvageCredits = salvageCredits,
+        )
     }
 
     private data class Classified(

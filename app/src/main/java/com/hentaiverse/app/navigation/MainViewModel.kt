@@ -32,6 +32,7 @@ class MainViewModel @Inject constructor(
 ) : ViewModel() {
 
     val inBattle: StateFlow<Boolean> = battleStateManager.inBattle
+    val forceOpenBattleToken: StateFlow<Long> = battleStateManager.forceOpenBattleToken
     val battleWorldIsIsekai: StateFlow<Boolean?> = battleWorldSession.isekaiFlow
     val preBattleCheck: StateFlow<PreBattleCheckState> = preBattleCheckRepository.state
     val mailMonitorState: StateFlow<MailMonitorState> = mailMonitorManager.state
@@ -78,6 +79,7 @@ class MainViewModel @Inject constructor(
                 if (battleStateManager.isInPersistentBattle()) {
                     battleWorldSession.enter(isekai = false, forceSwitch = true)
                     battleStateManager.markInBattle()
+                    battleStateManager.requestOpenBattle()
                     return@launch
                 }
 
@@ -85,6 +87,7 @@ class MainViewModel @Inject constructor(
                     is EncounterEnterResult.EnteredBattle -> {
                         newsMonitorManager.clearCurrentEncounter()
                         battleStateManager.markInBattle()
+                        battleStateManager.requestOpenBattle()
                     }
                     is EncounterEnterResult.MarkedInvalid -> {
                         // 失败时不删除也不拉黑缓存 key，保留在主页供退出当前战斗后重试或手动刷新

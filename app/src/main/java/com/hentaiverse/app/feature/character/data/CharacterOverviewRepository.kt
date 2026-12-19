@@ -71,6 +71,8 @@ class CharacterOverviewRepository @Inject constructor(
     @Volatile
     private var characterFetchGeneration: Long = 0L
 
+    private val ensuringInitialLoad = java.util.concurrent.atomic.AtomicBoolean(false)
+
     private fun CharacterOverviewPage.matchesWorld(isIsekai: Boolean): Boolean {
         val w = worldName.trim()
         if (w.isBlank()) return true
@@ -128,13 +130,18 @@ class CharacterOverviewRepository @Inject constructor(
     }
 
     suspend fun ensureLoadedIfNeeded() {
-        val isIsekai = runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
-        val staleWorld = _state.value.page?.let { !it.matchesWorld(isIsekai) } == true
-        hydrateFromCacheIfEmpty(forceApply = staleWorld)
-        val current = _state.value
-        if (!staleWorld && (!needsRefresh || current.isLoadingCharacter || current.isLoadingCurrencies)) return
-        needsRefresh = false
-        refreshAll(force = staleWorld)
+        if (!ensuringInitialLoad.compareAndSet(false, true)) return
+        try {
+            val isIsekai = runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
+            val staleWorld = _state.value.page?.let { !it.matchesWorld(isIsekai) } == true
+            hydrateFromCacheIfEmpty(forceApply = staleWorld)
+            val current = _state.value
+            if (!staleWorld && (!needsRefresh || current.isLoadingCharacter || current.isLoadingCurrencies)) return
+            needsRefresh = false
+            refreshAll(force = staleWorld)
+        } finally {
+            ensuringInitialLoad.set(false)
+        }
     }
 
     suspend fun refreshAll(force: Boolean = false) {

@@ -67,6 +67,8 @@ import com.hentaiverse.app.core.ui.theme.HvColors
 import com.hentaiverse.app.feature.battle.data.BattleDamage
 import com.hentaiverse.app.feature.battle.data.BattleDamageKind
 import com.hentaiverse.app.feature.battle.data.BattleHit
+import com.hentaiverse.app.feature.battle.data.BattleLogEntry
+import com.hentaiverse.app.feature.battle.data.BattleLogStyler
 import com.hentaiverse.app.feature.battle.data.BattleLogTranslator
 import com.hentaiverse.app.feature.battle.data.BattleLootKind
 import com.hentaiverse.app.feature.battle.data.BattleNameTranslator
@@ -152,14 +154,14 @@ private val SUPPORT_SPELLS = setOf(
 
 private val DEBUFF_SPELLS = setOf(
     "drain", "weaken", "imperil", "blind", "silence", "magically net",
-    "magnet", "mag. net", "slow", "sleep", "confuse",
+    "magnet", "mag.net", "mag. net", "slow", "sleep", "confuse", "immobilize",
 )
 
 private val OFFENSE_SPELLS = setOf(
     "fiery blast", "inferno", "flames of loki",
     "freeze", "blizzard", "fimbulvetr",
-    "gale", "downburst", "njord's gale", "storm of njord",
-    "shockblast", "chain lightning", "wrath of thor",
+    "gale", "downburst", "njord's gale", "storm of njord", "storms of njord",
+    "shockblast", "chain lightning", "chained lightning", "wrath of thor",
     "smite", "banishment", "paradise lost",
     "corruption", "disintegrate", "ragnarok",
     "orbital friendship cannon",
@@ -171,7 +173,8 @@ private fun classifyUsedSkill(rawName: String): UsedSkillCategory {
         lower in SUPPORT_SPELLS -> UsedSkillCategory.SUPPORT_MAGIC
         lower in DEBUFF_SPELLS -> UsedSkillCategory.DEBUFF_MAGIC
         lower in OFFENSE_SPELLS -> UsedSkillCategory.OFFENSE_MAGIC
-        lower.contains("cloak of the fallen") || lower.contains("riddle") -> UsedSkillCategory.MISC
+        lower == "scan" || lower == "flee" ||
+            lower.contains("cloak of the fallen") || lower.contains("riddle") -> UsedSkillCategory.MISC
         else -> UsedSkillCategory.WEAPON_SKILL
     }
 }
@@ -249,8 +252,37 @@ internal fun BattleSettlementDialog(
         )
     }
 
-    val totalItemNetValue = remember(itemBalanceRows) { itemBalanceRows.sumOf { it.netValue } }
-    val finalNetProfit = stats.credits.toDouble() + totalItemNetValue
+    // 最终结算自动分解装备得到的材料收益明细（与战斗内掉落隔开展示）
+    val salvageRows = remember(stats.salvageLoot, itemPrices) {
+        val lowerPrices = itemPrices.entries.associate { (k, v) -> k.lowercase(Locale.ROOT) to v }
+        val byLower = linkedMapOf<String, SettlementItemBalanceRow>()
+        stats.salvageLoot.entries
+            .filter { looksLikeItemName(it.key.name) }
+            .forEach { (lootItem, count) ->
+                val key = lootItem.name.lowercase(Locale.ROOT)
+                val price = itemPrices[lootItem.name] ?: lowerPrices[key] ?: 0.0
+                val prev = byLower[key]
+                byLower[key] = SettlementItemBalanceRow(
+                    rawName = prev?.rawName ?: lootItem.name,
+                    kind = lootItem.kind,
+                    dropped = (prev?.dropped ?: 0L) + count,
+                    consumed = 0L,
+                    unitPrice = if (price > 0.0) price else (prev?.unitPrice ?: 0.0),
+                )
+            }
+        byLower.values.sortedWith(
+            compareByDescending<SettlementItemBalanceRow> { it.netValue }
+                .thenBy { it.rawName },
+        )
+    }
+
+    val battleCredits = (stats.credits - stats.salvageCredits).coerceAtLeast(0L)
+    val totalBattleItemNetValue = remember(itemBalanceRows) { itemBalanceRows.sumOf { it.netValue } }
+    val totalSalvageItemValue = remember(salvageRows) { salvageRows.sumOf { it.netValue } }
+    val battleDropSubtotal = battleCredits.toDouble() + totalBattleItemNetValue
+    val salvageSubtotal = stats.salvageCredits.toDouble() + totalSalvageItemValue
+    val hasSalvageSection = salvageRows.isNotEmpty() || stats.salvageCredits > 0L
+    val finalNetProfit = battleDropSubtotal + salvageSubtotal
 
     // 伤害与攻击结果汇总
     val dealtPhys = stats.dealt[BattleDamageKind.Physical]
@@ -398,13 +430,21 @@ internal fun BattleSettlementDialog(
                                 )
                             }
                         }
-                        // 信用点
+                        // 信用点（若有自动分解/出售 Credits，与战斗 Credits 分开展示）
                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        KeyValueBannerRow(
-                            label = stringResource(R.string.battle_summary_credits),
-                            value = HvDictionary.formatCredits(stats.credits),
-                            valueColor = SettlementAmberText,
-                        )
+                        if (stats.salvageCredits > 0L) {
+                            KeyValueBannerRow(
+                                label = stringResource(R.string.settlement_battle_credits),
+                                value = HvDictionary.formatCredits(battleCredits),
+                                valueColor = SettlementAmberText,
+                            )
+                        } else {
+                            KeyValueBannerRow(
+                                label = stringResource(R.string.battle_summary_credits),
+                                value = HvDictionary.formatCredits(stats.credits),
+                                valueColor = SettlementAmberText,
+                            )
+                        }
 
                         // 装备掉落（沿用全应用品质配色）
                         if (equipmentDrops.isNotEmpty()) {
@@ -453,9 +493,18 @@ internal fun BattleSettlementDialog(
                             }
                         }
 
-                        // 物品收支明细表（名称 | 掉落 | 消耗 | 结余 | 单价 | 收益）
+                        // 战斗掉落与消耗明细表（名称 | 掉落 | 消耗 | 结余 | 单价 | 收益）
                         if (itemBalanceRows.isNotEmpty()) {
                             HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                            if (hasSalvageSection) {
+                                Text(
+                                    text = stringResource(R.string.settlement_battle_drops_header),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = SettlementCyanText,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -529,10 +578,99 @@ internal fun BattleSettlementDialog(
                                     }
                                 }
                             }
+                            if (hasSalvageSection) {
+                                Spacer(Modifier.height(4.dp))
+                                KeyValueBannerRow(
+                                    label = stringResource(R.string.settlement_subtotal_battle),
+                                    value = "${formatSignedCredits(battleDropSubtotal)} C",
+                                    valueColor = if (battleDropSubtotal >= 0.0) SettlementGreenText else SettlementRedText,
+                                )
+                            }
+                        }
+
+                        // 装备自动分解 / 出售收益（与战斗掉落隔开独立统计）
+                        if (hasSalvageSection) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                            Text(
+                                text = stringResource(R.string.settlement_salvage_header),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = SettlementAmberText,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            if (stats.salvageCredits > 0L) {
+                                KeyValueBannerRow(
+                                    label = stringResource(R.string.settlement_salvage_credits),
+                                    value = HvDictionary.formatCredits(stats.salvageCredits),
+                                    valueColor = SettlementAmberText,
+                                )
+                                if (salvageRows.isNotEmpty()) {
+                                    Spacer(Modifier.height(4.dp))
+                                }
+                            }
+                            if (salvageRows.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                ) {
+                                    TableCell(stringResource(R.string.settlement_col_name), 2.4f, TextAlign.Start, bold = true)
+                                    TableCell(stringResource(R.string.settlement_col_drop), 0.8f, TextAlign.End, bold = true)
+                                    TableCell(stringResource(R.string.settlement_col_price), 0.9f, TextAlign.End, bold = true)
+                                    TableCell(stringResource(R.string.settlement_col_value), 1.1f, TextAlign.End, bold = true)
+                                }
+                                Spacer(Modifier.height(2.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    salvageRows.forEach { row ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(SettlementGreenBg)
+                                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            TableCell(
+                                                BattleNameTranslator.displayLoot(row.rawName, language),
+                                                weight = 2.4f,
+                                                align = TextAlign.Start,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            TableCell(
+                                                "+${numbers.format(row.dropped)}",
+                                                weight = 0.8f,
+                                                align = TextAlign.End,
+                                                color = SettlementGreenText,
+                                                bold = true,
+                                            )
+                                            TableCell(
+                                                text = if (row.unitPrice > 0.0) formatCompactCredits(row.unitPrice) else "—",
+                                                weight = 0.9f,
+                                                align = TextAlign.End,
+                                            )
+                                            TableCell(
+                                                text = if (row.unitPrice > 0.0) formatSignedCredits(row.netValue) else "—",
+                                                weight = 1.1f,
+                                                align = TextAlign.End,
+                                                color = if (row.unitPrice > 0.0) SettlementGreenText else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                bold = row.unitPrice > 0.0,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            KeyValueBannerRow(
+                                label = stringResource(R.string.settlement_subtotal_salvage),
+                                value = "${formatSignedCredits(salvageSubtotal)} C",
+                                valueColor = SettlementAmberText,
+                            )
                         }
 
                         // 最终收益汇总栏
-                        if (totalItemNetValue != 0.0 || stats.credits > 0L) {
+                        if (totalBattleItemNetValue != 0.0 || totalSalvageItemValue != 0.0 || stats.credits > 0L) {
                             Spacer(Modifier.height(6.dp))
                             val profitPositive = finalNetProfit >= 0.0
                             Surface(
@@ -1075,6 +1213,9 @@ internal fun BattleSettlementDialog(
                         )
                     }
                 } else if (showLog) {
+                    val settlementMonsterNames = BattleLogStyler.extractMonsterNames(
+                        stats.lines.map { BattleLogEntry(it.text) },
+                    )
                     item {
                         Text(
                             text = stringResource(R.string.battle_log_title),
@@ -1085,10 +1226,17 @@ internal fun BattleSettlementDialog(
                         )
                     }
                     items(stats.lines) { line ->
+                        val isDark = MaterialTheme.colorScheme.background.red < 0.5f
+                        val display = BattleLogTranslator.displayText(line.text, language, settlementMonsterNames)
+                        val annotated = BattleLogStyler.buildAnnotatedLog(
+                            raw = line.text,
+                            displayText = display,
+                            isDark = isDark,
+                            knownMonsterNames = settlementMonsterNames,
+                        )
                         Text(
-                            text = BattleLogTranslator.displayText(line.text, language),
+                            text = annotated,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 1.dp),
                         )
                     }

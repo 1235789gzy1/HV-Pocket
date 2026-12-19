@@ -39,6 +39,14 @@ class BattleStateManager @Inject constructor(
     private val _inBattle = MutableStateFlow(false)
     val inBattle: StateFlow<Boolean> = _inBattle.asStateFlow()
 
+    private val _forceOpenBattleToken = MutableStateFlow(0L)
+    val forceOpenBattleToken: StateFlow<Long> = _forceOpenBattleToken.asStateFlow()
+
+    /** 显式请求导航层立即切入战斗页（即使当前位于设置等战斗期可停留页面）。 */
+    fun requestOpenBattle() {
+        _forceOpenBattleToken.value += 1L
+    }
+
     /** 记录进入战斗前的页面路由（如竞技场/塔楼/浴血擂台/压榨界/道具界），战斗结束后自动返回原处。 */
     @Volatile
     private var returnRoute: String? = null

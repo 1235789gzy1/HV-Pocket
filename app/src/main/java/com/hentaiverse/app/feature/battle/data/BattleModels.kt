@@ -23,6 +23,8 @@ data class BattleVitals(
     val overchargePercent: Int = 0,
     val overchargeOrbs: Float = 0f,
     val spiritStanceActive: Boolean = false,
+    /** 当前等级经验进度（0f..1f，来自战斗页底部 #expbar），未知时为 null。 */
+    val expPercent: Float? = null,
 )
 
 /** 基础战斗动作（attack/skill/items/spirit/defend/focus）。 */
@@ -119,11 +121,20 @@ data class BattleEnemy(
     val targetIndex: Int,       // commit_target(N)，N=1..6 对应 A..F
     val effects: List<BattleEffect> = emptyList(),
     val hpPercent: Int = 100,   // 血条百分比（nbargreen width / 120）
+    val hpBarPx: Float = 120f,  // 绿条精确像素宽（0..120px，供估算当前血量使用）
     val mpPercent: Int = 0,     // 蓝条百分比（nbarblue）
     val spPercent: Int = 0,     // 红条百分比（nbarred）
     val isElite: Boolean = false,
     val eliteColorHex: String? = null,
-)
+    val monsterId: Int? = null,
+    val maxHp: Int? = null,
+) {
+    /** 参照 MB 算法：用绿条宽度比例 × 开局日志中的最大血量估算当前血量（精度约 1/120）。 */
+    val estimatedHp: Int?
+        get() = maxHp?.takeIf { it > 0 }?.let { max ->
+            kotlin.math.round((hpBarPx / 120f) * max).toInt().coerceIn(1, max)
+        }
+}
 
 /** 战斗日志保留网页原文，用于统计和按当前语言显示。 */
 data class BattleLogEntry(val raw: String)
@@ -173,6 +184,8 @@ data class BattlePage(
     val quickSkills: List<QuickSkill> = emptyList(),
     val items: List<BattleItem> = emptyList(),
     val enemies: List<BattleEnemy> = emptyList(),
+    /** 本轮血条缩放基准最大血量（优先取非 Boss 怪物的最大 MaxHP，全为精英时回退取全体最大 MaxHP）。 */
+    val monsterRefMaxHp: Int? = null,
     val spells: List<Spell> = emptyList(),   // Skillbook 法术列表（含图标）
     val log: List<BattleLogEntry> = emptyList(),
     val riddle: BattleRiddleData? = null,

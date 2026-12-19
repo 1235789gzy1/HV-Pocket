@@ -5,16 +5,21 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
@@ -23,9 +28,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,7 +80,7 @@ private fun slotAccentColor(type: AbilitySlotType): Color = when (type) {
  *  2. 16 个官方技能分类横向切换（含二天一流，点击通过真实 &tree=<slug> 切换）
  *  3. 技能列表：同色槽位标记 + 原版风格分段等级进度条 + 升级(AP消耗/等级要求) + 同色装备/卸下 + 单技能重置
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun CharacterAbilitiesScreen(navController: NavController) {
     val viewModel: CharacterAbilitiesViewModel = hiltViewModel()
@@ -75,6 +89,7 @@ fun CharacterAbilitiesScreen(navController: NavController) {
     val isLandscape = LocalIsLandscape.current
     val isZh = HvDictionary.isZh(language)
 
+    var slotsExpanded by remember { mutableStateOf(false) }
     var pendingUpgrade by remember { mutableStateOf<AbilityEntry?>(null) }
     var pendingResetAbility by remember { mutableStateOf<AbilityEntry?>(null) }
     var pendingResetAll by remember { mutableStateOf(false) }
@@ -83,6 +98,9 @@ fun CharacterAbilitiesScreen(navController: NavController) {
     var pendingEquipAbility by remember { mutableStateOf<AbilityEntry?>(null) }
 
     val page = state.page
+    val abilitiesByNameLower = remember(page.abilities) {
+        page.abilities.associateBy { it.name.lowercase() }
+    }
     val majorSlots = remember(page.slots) { page.slots.filter { it.slotType == AbilitySlotType.MAJOR_RED } }
     val supportiveSlots = remember(page.slots) { page.slots.filter { it.slotType == AbilitySlotType.SUPPORTIVE_GREEN } }
     val specialSlots = remember(page.slots) {
@@ -189,12 +207,19 @@ fun CharacterAbilitiesScreen(navController: NavController) {
                                     title = stringResource(R.string.sub_ab_slot_row_major, used, open),
                                     accent = SLOT_RED,
                                     slots = majorSlots,
+                                    expanded = slotsExpanded,
                                     spriteSheets = state.spriteSheets,
+                                    abilitiesByNameLower = abilitiesByNameLower,
+                                    availableAp = page.abilityPoints,
+                                    playerLevel = page.playerLevel,
                                     language = language,
                                     enabled = !state.isSubmitting,
                                     onSlotClick = { s ->
                                         if (s.isLocked) pendingUnlockSlot = s else if (!s.isEmpty) pendingUnequipSlot = s
                                     },
+                                    onSlotUpgrade = { ab -> pendingUpgrade = ab },
+                                    onSlotUnequip = { s -> pendingUnequipSlot = s },
+                                    onSlotMoveOrSwap = { src, dst -> viewModel.moveOrSwapSlot(src, dst) },
                                 )
                             }
                             if (supportiveSlots.isNotEmpty()) {
@@ -204,12 +229,19 @@ fun CharacterAbilitiesScreen(navController: NavController) {
                                     title = stringResource(R.string.sub_ab_slot_row_supportive, used, open),
                                     accent = SLOT_GREEN,
                                     slots = supportiveSlots,
+                                    expanded = slotsExpanded,
                                     spriteSheets = state.spriteSheets,
+                                    abilitiesByNameLower = abilitiesByNameLower,
+                                    availableAp = page.abilityPoints,
+                                    playerLevel = page.playerLevel,
                                     language = language,
                                     enabled = !state.isSubmitting,
                                     onSlotClick = { s ->
                                         if (s.isLocked) pendingUnlockSlot = s else if (!s.isEmpty) pendingUnequipSlot = s
                                     },
+                                    onSlotUpgrade = { ab -> pendingUpgrade = ab },
+                                    onSlotUnequip = { s -> pendingUnequipSlot = s },
+                                    onSlotMoveOrSwap = { src, dst -> viewModel.moveOrSwapSlot(src, dst) },
                                 )
                             }
                             if (specialSlots.isNotEmpty()) {
@@ -217,18 +249,32 @@ fun CharacterAbilitiesScreen(navController: NavController) {
                                     title = stringResource(R.string.sub_ab_slot_row_special),
                                     accent = SLOT_BLUE,
                                     slots = specialSlots,
+                                    expanded = slotsExpanded,
                                     spriteSheets = state.spriteSheets,
+                                    abilitiesByNameLower = abilitiesByNameLower,
+                                    availableAp = page.abilityPoints,
+                                    playerLevel = page.playerLevel,
                                     language = language,
                                     enabled = !state.isSubmitting,
                                     onSlotClick = { s ->
                                         if (s.isLocked) pendingUnlockSlot = s else if (!s.isEmpty) pendingUnequipSlot = s
                                     },
+                                    onSlotUpgrade = { ab -> pendingUpgrade = ab },
+                                    onSlotUnequip = { s -> pendingUnequipSlot = s },
+                                    onSlotMoveOrSwap = { src, dst -> viewModel.moveOrSwapSlot(src, dst) },
+                                )
+                            }
+                            if (slotsExpanded) {
+                                Text(
+                                    text = stringResource(R.string.sub_ab_drag_reorder_hint),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
 
                             HorizontalDivider(thickness = 0.5.dp)
 
-                            // AP / MP 数值 + RESET ALL 按钮
+                            // AP / MP 数值 + 展开平铺 + RESET ALL 按钮
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -243,18 +289,45 @@ fun CharacterAbilitiesScreen(navController: NavController) {
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.weight(1f),
                                 )
-                                if (page.canResetAll) {
-                                    OutlinedButton(
-                                        onClick = { pendingResetAll = true },
-                                        enabled = !state.isSubmitting,
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
-                                    ) {
-                                        Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(15.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(stringResource(R.string.sub_ab_reset_all_btn), style = MaterialTheme.typography.labelSmall)
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (page.slots.isNotEmpty()) {
+                                        FilledTonalButton(
+                                            onClick = { slotsExpanded = !slotsExpanded },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                            modifier = Modifier.heightIn(min = 30.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (slotsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(Modifier.width(2.dp))
+                                            Text(
+                                                text = stringResource(
+                                                    if (slotsExpanded) R.string.sub_ab_collapse_slots
+                                                    else R.string.sub_ab_expand_slots,
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall,
+                                            )
+                                        }
+                                    }
+                                    if (page.canResetAll) {
+                                        OutlinedButton(
+                                            onClick = { pendingResetAll = true },
+                                            enabled = !state.isSubmitting,
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                                        ) {
+                                            Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(15.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(stringResource(R.string.sub_ab_reset_all_btn), style = MaterialTheme.typography.labelSmall)
+                                        }
                                     }
                                 }
                             }
@@ -314,23 +387,19 @@ fun CharacterAbilitiesScreen(navController: NavController) {
                     }
                 } else {
                     adaptiveItems(page.abilities, isLandscape = isLandscape, key = { "ab_${it.id}_${it.name}" }) { ab ->
-                        val matchingEmptySlots = page.slots.filter {
-                            !it.isLocked && it.isEmpty && it.slotType == ab.slotType
-                        }
+                        val matchingSlots = page.slots.filter { it.slotType == ab.slotType }
                         AbilityItemCard(
                             ab = ab,
                             spriteSheet = state.spriteSheets[ab.iconSheetUrl],
                             language = language,
                             isZh = isZh,
-                            hasFreeMatchingSlot = matchingEmptySlots.isNotEmpty(),
+                            hasFreeMatchingSlot = matchingSlots.isNotEmpty(),
                             availableAp = page.abilityPoints,
                             playerLevel = page.playerLevel,
                             isSubmitting = state.isSubmitting,
                             onUpgradeClick = { pendingUpgrade = ab },
                             onEquipClick = {
-                                if (matchingEmptySlots.size == 1) {
-                                    viewModel.equipAbility(ab.id, matchingEmptySlots.first().slotId)
-                                } else if (matchingEmptySlots.isNotEmpty()) {
+                                if (matchingSlots.isNotEmpty()) {
                                     pendingEquipAbility = ab
                                 }
                             },
@@ -466,24 +535,137 @@ fun CharacterAbilitiesScreen(navController: NavController) {
         )
     }
 
-    // 同色空槽选择弹窗
+    // 同色槽位选择弹窗（支持空闲直接装备、已装备直接替换、未解锁槽位直接解锁）
     pendingEquipAbility?.let { ab ->
         val displayName = AbilityDictZh.displayName(ab.name, language)
-        val sameColorFree = page.slots.filter { !it.isLocked && it.isEmpty && it.slotType == ab.slotType }
+        val sameColorSlots = page.slots.filter { it.slotType == ab.slotType }
+        val chipAccent = slotAccentColor(ab.slotType)
+        val availMp = page.masteryPoints
         AlertDialog(
             onDismissRequest = { pendingEquipAbility = null },
             title = { Text(stringResource(R.string.sub_ab_choose_slot_title, displayName)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    sameColorFree.forEach { slot ->
-                        OutlinedButton(
-                            onClick = {
-                                viewModel.equipAbility(ab.id, slot.slotId)
-                                pendingEquipAbility = null
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    sameColorSlots.forEach { slot ->
+                        val unlockCost = slot.unlockCostMasteryPoints
+                        val canUnlock = slot.isLocked && (unlockCost == null || availMp == null || availMp >= unlockCost)
+                        val rowEnabled = !slot.isLocked || canUnlock
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = when {
+                                slot.isLocked -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                slot.isEmpty -> chipAccent.copy(alpha = 0.10f)
+                                else -> chipAccent.copy(alpha = 0.16f)
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            border = BorderStroke(
+                                1.dp,
+                                chipAccent.copy(alpha = if (slot.isLocked) 0.35f else 0.75f),
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = rowEnabled) {
+                                    if (slot.isLocked) {
+                                        pendingEquipAbility = null
+                                        pendingUnlockSlot = slot
+                                    } else {
+                                        viewModel.equipAbility(ab.id, slot.slotId)
+                                        pendingEquipAbility = null
+                                    }
+                                },
                         ) {
-                            Text("${AbilityDictZh.displayCategory(slot.group, language)} · #${slot.slotId}")
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "#${slot.slotId}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = chipAccent,
+                                )
+                                when {
+                                    slot.isLocked -> {
+                                        Icon(
+                                            imageVector = Icons.Default.Lock,
+                                            contentDescription = null,
+                                            tint = if (canUnlock) chipAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Text(
+                                            text = if (canUnlock && unlockCost != null) {
+                                                stringResource(R.string.sub_ab_slot_locked_cost, unlockCost)
+                                            } else if (canUnlock) {
+                                                stringResource(R.string.sub_ab_unlock_slot)
+                                            } else {
+                                                stringResource(R.string.sub_ab_slot_locked_short)
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (canUnlock) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (canUnlock) {
+                                            Text(
+                                                text = stringResource(R.string.sub_ab_unlock_slot),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                    slot.isEmpty -> {
+                                        Text(
+                                            text = stringResource(R.string.sub_inv_slot_empty),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = chipAccent,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.sub_ab_equip_btn),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = chipAccent,
+                                        )
+                                    }
+                                    else -> {
+                                        if (slot.iconSheetUrl.isNotBlank()) {
+                                            AbilitySpriteIcon(
+                                                sheet = state.spriteSheets[slot.iconSheetUrl],
+                                                offsetX = slot.iconOffsetX,
+                                                size = 22.dp,
+                                                accent = chipAccent,
+                                            )
+                                        }
+                                        Text(
+                                            text = AbilityDictZh.displayName(slot.name, language),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(4.dp),
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.sub_ab_slot_replace),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -532,16 +714,233 @@ private fun AbilitySpriteIcon(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SlotBarRow(
     title: String,
     accent: Color,
     slots: List<AbilitySlotEntry>,
+    expanded: Boolean,
     spriteSheets: Map<String, ImageBitmap>,
+    abilitiesByNameLower: Map<String, AbilityEntry>,
+    availableAp: Int?,
+    playerLevel: Int?,
     language: String,
     enabled: Boolean,
     onSlotClick: (AbilitySlotEntry) -> Unit,
+    onSlotUpgrade: (AbilityEntry) -> Unit,
+    onSlotUnequip: (AbilitySlotEntry) -> Unit,
+    onSlotMoveOrSwap: (AbilitySlotEntry, AbilitySlotEntry) -> Unit,
 ) {
+    val upgradeBlue = Color(0xFF29B6F6)
+    val haptic = LocalHapticFeedback.current
+    val slotBounds = remember { mutableStateMapOf<String, Rect>() }
+    var draggingSlotId by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    var hoveredTargetSlotId by remember { mutableStateOf<String?>(null) }
+    val currentSlots by rememberUpdatedState(slots)
+
+    val renderChips: @Composable () -> Unit = {
+        slots.forEach { slot ->
+            val chipAccent = slotAccentColor(slot.slotType)
+            val isDraggingThis = draggingSlotId == slot.slotId
+            val isHoveredTarget = hoveredTargetSlotId == slot.slotId && draggingSlotId != null && draggingSlotId != slot.slotId
+            val matchedAb = if (!slot.isLocked && !slot.isEmpty && slot.name.isNotBlank()) {
+                abilitiesByNameLower[slot.name.lowercase()]
+            } else null
+            val upgradeAbilityId = matchedAb?.id?.takeIf { it.isNotBlank() } ?: slot.equippedAbilityId
+            val nextAp = matchedAb?.nextApCost ?: slot.nextApCost
+            val nextLv = matchedAb?.nextLevelReq ?: slot.nextLevelReq
+            val hasEnoughAp = nextAp == null || availableAp == null || availableAp >= nextAp
+            val hasEnoughLevel = nextLv == null || nextLv == 0 || playerLevel == null || playerLevel >= nextLv
+            val baseCanUpgrade = if (matchedAb != null) matchedAb.canUpgrade else slot.canUpgrade
+            val canUpgradeNow = !slot.isLocked && !slot.isEmpty &&
+                baseCanUpgrade &&
+                upgradeAbilityId.isNotBlank() &&
+                hasEnoughAp && hasEnoughLevel
+
+            val bg = when {
+                isHoveredTarget -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                slot.isLocked -> MaterialTheme.colorScheme.surface.copy(alpha = 0.5f)
+                slot.isEmpty -> chipAccent.copy(alpha = 0.06f)
+                canUpgradeNow -> upgradeBlue.copy(alpha = 0.18f)
+                else -> chipAccent.copy(alpha = 0.16f)
+            }
+            val borderColor = when {
+                isHoveredTarget -> MaterialTheme.colorScheme.primary
+                isDraggingThis -> MaterialTheme.colorScheme.tertiary
+                canUpgradeNow -> upgradeBlue
+                slot.isLocked -> chipAccent.copy(alpha = 0.35f)
+                else -> chipAccent.copy(alpha = 0.75f)
+            }
+            val canDragSlot = expanded && enabled && !slot.isLocked && !slot.isEmpty
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = bg,
+                border = BorderStroke(if (canUpgradeNow || isHoveredTarget || isDraggingThis) 1.8.dp else 1.dp, borderColor),
+                shadowElevation = if (isDraggingThis) 8.dp else 0.dp,
+                modifier = Modifier
+                    .zIndex(if (isDraggingThis) 10f else 0f)
+                    .graphicsLayer {
+                        if (isDraggingThis) {
+                            translationX = dragOffset.x
+                            translationY = dragOffset.y
+                            scaleX = 1.06f
+                            scaleY = 1.06f
+                            alpha = 0.92f
+                        } else if (isHoveredTarget) {
+                            scaleX = 1.04f
+                            scaleY = 1.04f
+                        }
+                    }
+                    .onGloballyPositioned { coords ->
+                        if (!slot.isLocked && draggingSlotId != slot.slotId) {
+                            slotBounds[slot.slotId] = coords.boundsInRoot()
+                        }
+                    }
+                    .then(
+                        if (canDragSlot) {
+                            Modifier.pointerInput(slot.slotId, expanded, enabled) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        draggingSlotId = slot.slotId
+                                        dragOffset = Offset.Zero
+                                        hoveredTargetSlotId = null
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        dragOffset += dragAmount
+                                        val origin = slotBounds[slot.slotId]
+                                        if (origin != null) {
+                                            val pointerInRoot = origin.center + dragOffset
+                                            val hit = currentSlots.firstOrNull { candidate ->
+                                                !candidate.isLocked &&
+                                                    candidate.slotType == slot.slotType &&
+                                                    candidate.slotId != slot.slotId &&
+                                                    slotBounds[candidate.slotId]?.contains(pointerInRoot) == true
+                                            }
+                                            hoveredTargetSlotId = hit?.slotId
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        val targetId = hoveredTargetSlotId
+                                        val src = currentSlots.firstOrNull { it.slotId == slot.slotId }
+                                        val dst = targetId?.let { tid -> currentSlots.firstOrNull { it.slotId == tid } }
+                                        draggingSlotId = null
+                                        dragOffset = Offset.Zero
+                                        hoveredTargetSlotId = null
+                                        if (src != null && dst != null && src.slotId != dst.slotId) {
+                                            onSlotMoveOrSwap(src, dst)
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        draggingSlotId = null
+                                        dragOffset = Offset.Zero
+                                        hoveredTargetSlotId = null
+                                    },
+                                )
+                            }
+                        } else Modifier,
+                    )
+                    .clickable(enabled = enabled && draggingSlotId == null && (slot.isLocked || !slot.isEmpty)) {
+                    if (canUpgradeNow) {
+                        val targetAb = matchedAb ?: AbilityEntry(
+                            id = upgradeAbilityId,
+                            name = slot.name,
+                            description = slot.description,
+                            effectText = slot.effectText,
+                            statusText = slot.statusText,
+                            group = slot.group,
+                            canUpgrade = true,
+                            isMaxed = false,
+                            slotType = slot.slotType,
+                            nextApCost = nextAp,
+                            nextLevelReq = nextLv,
+                            isSlotted = true,
+                            slottedInSlotId = slot.slotId,
+                        )
+                        onSlotUpgrade(targetAb)
+                    } else {
+                        onSlotClick(slot)
+                    }
+                },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    when {
+                        slot.isLocked -> {
+                            Icon(Icons.Default.Lock, null, modifier = Modifier.size(12.dp), tint = chipAccent)
+                            val costTxt = slot.unlockCostMasteryPoints?.let { "${it}MP" } ?: ""
+                            Text(costTxt, style = MaterialTheme.typography.labelSmall, color = chipAccent)
+                        }
+                        slot.isEmpty -> {
+                            Text(
+                                stringResource(R.string.sub_inv_slot_empty),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = chipAccent.copy(alpha = 0.7f),
+                            )
+                        }
+                        else -> {
+                            if (slot.iconSheetUrl.isNotBlank()) {
+                                AbilitySpriteIcon(
+                                    sheet = spriteSheets[slot.iconSheetUrl],
+                                    offsetX = slot.iconOffsetX,
+                                    size = 24.dp,
+                                    accent = if (canUpgradeNow) upgradeBlue else chipAccent,
+                                )
+                            }
+                            Text(
+                                text = AbilityDictZh.displayName(slot.name, language),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (canUpgradeNow) {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = upgradeBlue.copy(alpha = 0.25f),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(1.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ArrowUpward,
+                                            contentDescription = null,
+                                            tint = upgradeBlue,
+                                            modifier = Modifier.size(11.dp),
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.sub_ab_slot_upgrade_badge),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = upgradeBlue,
+                                        )
+                                    }
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = null,
+                                tint = chipAccent,
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clickable(enabled = enabled) { onSlotUnequip(slot) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = title,
@@ -549,68 +948,23 @@ private fun SlotBarRow(
             fontWeight = FontWeight.SemiBold,
             color = accent,
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            slots.forEach { slot ->
-                val chipAccent = slotAccentColor(slot.slotType)
-                val bg = when {
-                    slot.isLocked -> MaterialTheme.colorScheme.surface.copy(alpha = 0.5f)
-                    slot.isEmpty -> chipAccent.copy(alpha = 0.06f)
-                    else -> chipAccent.copy(alpha = 0.16f)
-                }
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = bg,
-                    border = BorderStroke(1.dp, chipAccent.copy(alpha = if (slot.isLocked) 0.35f else 0.75f)),
-                    modifier = Modifier.clickable(enabled = enabled && (slot.isLocked || !slot.isEmpty)) {
-                        onSlotClick(slot)
-                    },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        when {
-                            slot.isLocked -> {
-                                Icon(Icons.Default.Lock, null, modifier = Modifier.size(12.dp), tint = chipAccent)
-                                val costTxt = slot.unlockCostMasteryPoints?.let { "${it}MP" } ?: ""
-                                Text(costTxt, style = MaterialTheme.typography.labelSmall, color = chipAccent)
-                            }
-                            slot.isEmpty -> {
-                                Text(
-                                    stringResource(R.string.sub_inv_slot_empty),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = chipAccent.copy(alpha = 0.7f),
-                                )
-                            }
-                            else -> {
-                                if (slot.iconSheetUrl.isNotBlank()) {
-                                    AbilitySpriteIcon(
-                                        sheet = spriteSheets[slot.iconSheetUrl],
-                                        offsetX = slot.iconOffsetX,
-                                        size = 24.dp,
-                                        accent = chipAccent,
-                                    )
-                                }
-                                Text(
-                                    text = AbilityDictZh.displayName(slot.name, language),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Icon(Icons.Default.Close, null, modifier = Modifier.size(12.dp), tint = chipAccent)
-                            }
-                        }
-                    }
-                }
+        if (expanded) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                renderChips()
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                renderChips()
             }
         }
     }

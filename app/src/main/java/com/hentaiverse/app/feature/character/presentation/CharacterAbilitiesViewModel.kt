@@ -38,6 +38,7 @@ class CharacterAbilitiesViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val spriteCache = ConcurrentHashMap<String, ImageBitmap>()
+    private val observedAbilityIds = ConcurrentHashMap<String, String>()
     private val _uiState = MutableStateFlow(CharacterAbilitiesUiState(isLoading = true))
     val uiState: StateFlow<CharacterAbilitiesUiState> = _uiState.asStateFlow()
 
@@ -56,6 +57,7 @@ class CharacterAbilitiesViewModel @Inject constructor(
                 }
             } else {
                 val parsed = withContext(Dispatchers.Default) { parser.parseAbilities(res.body, url) }
+                recordObservedAbilityIds(parsed)
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -142,6 +144,114 @@ class CharacterAbilitiesViewModel @Inject constructor(
         )
     }
 
+    /**
+     * 长按拖动调整同色技能槽位（支持插入式顺序重排）：
+     * - 拖到空槽：先卸下源槽，再装备到目标槽；
+     * - 拖到已装备槽：将源技能插入目标位置，区间内其余槽位顺延平移（而非仅两两互换）。
+     */
+    fun moveOrSwapSlot(
+        source: com.hentaiverse.app.feature.character.data.AbilitySlotEntry,
+        target: com.hentaiverse.app.feature.character.data.AbilitySlotEntry,
+    ) {
+        if (_uiState.value.isSubmitting) return
+        if (source.isLocked || target.isLocked || source.isEmpty) return
+        if (source.slotType != target.slotType || source.slotId == target.slotId) return
+
+        val unlockedSameColor = _uiState.value.page.slots.filter {
+            !it.isLocked && it.slotType == source.slotType
+        }
+        val srcIdx = unlockedSameColor.indexOfFirst { it.slotId == source.slotId }
+        val dstIdx = unlockedSameColor.indexOfFirst { it.slotId == target.slotId }
+
+        val steps = if (target.isEmpty || srcIdx < 0 || dstIdx < 0) {
+            val sourceAbId = resolveAbilityId(source)
+            if (sourceAbId.isNullOrBlank()) {
+                _uiState.update { it.copy(statusMessage = "未识别到技能 ID，请先切换一次对应技能分类后再拖动") }
+                return
+            }
+            listOf(
+                mapOf("equip_slot" to source.slotId, "equip_ability" to "0"),
+                mapOf("equip_slot" to target.slotId, "equip_ability" to sourceAbId),
+            )
+        } else {
+            // 区间内所有涉及槽位做插入式平移：先校验涉及的已装备技能 ID 全部已知
+            val rangeStart = minOf(srcIdx, dstIdx)
+            val rangeEnd = maxOf(srcIdx, dstIdx)
+            val affectedSlots = unlockedSameColor.subList(rangeStart, rangeEnd + 1)
+            val abIdsBySlot = affectedSlots.associate { s ->
+                s.slotId to if (s.isEmpty) null else resolveAbilityId(s)
+            }
+            if (affectedSlots.any { !it.isEmpty && abIdsBySlot[it.slotId].isNullOrBlank() }) {
+                _uiState.update { it.copy(statusMessage = "区间内存在未识别 ID 的技能，请先切换一次对应技能分类后再拖动") }
+                return
+            }
+            val desiredAbIds = affectedSlots.map { abIdsBySlot[it.slotId] }.toMutableList()
+            val relSrc = srcIdx - rangeStart
+            val relDst = dstIdx - rangeStart
+            val moved = desiredAbIds.removeAt(relSrc)
+            desiredAbIds.add(relDst, moved)
+
+            buildList {
+                // 先释放源槽，随后按从源侧向目标侧的顺序依次写入，保证每个技能写入新槽时旧槽不会冲突
+                add(mapOf("equip_slot" to source.slotId, "equip_ability" to "0"))
+                val writeOrder = if (relSrc > relDst) {
+                    (relSrc downTo relDst).toList()
+                } else {
+                    (relSrc..relDst).toList()
+                }
+                for (i in writeOrder) {
+                    val slotId = affectedSlots[i].slotId
+                    val abId = desiredAbIds[i]
+                    add(mapOf("equip_slot" to slotId, "equip_ability" to (abId ?: "0")))
+                }
+            }
+        }
+
+        val url = _uiState.value.currentUrl
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmitting = true, errorMessage = null, statusMessage = null) }
+            var lastBody: String? = null
+            for (params in steps) {
+                val res = httpClient.postForm(url, params)
+                if (!res.isSuccess) {
+                    _uiState.update {
+                        it.copy(isSubmitting = false, errorMessage = res.errorMessage ?: "HTTP ${res.statusCode}")
+                    }
+                    return@launch
+                }
+                lastBody = res.body
+            }
+            val body = lastBody ?: return@launch
+            val parsed = withContext(Dispatchers.Default) { parser.parseAbilities(body, url) }
+            recordObservedAbilityIds(parsed)
+            _uiState.update {
+                it.copy(
+                    isSubmitting = false,
+                    page = parsed,
+                    spriteSheets = spriteCache.toMap(),
+                    statusMessage = parsed.serverMessage,
+                )
+            }
+            loadMissingSpriteSheets(parsed)
+        }
+    }
+
+    private fun resolveAbilityId(slot: com.hentaiverse.app.feature.character.data.AbilitySlotEntry): String? {
+        val key = slot.name.trim().lowercase()
+        return slot.equippedAbilityId.takeIf { it.isNotBlank() }
+            ?: observedAbilityIds[key]
+            ?: _uiState.value.page.abilities.firstOrNull { it.name.equals(slot.name, ignoreCase = true) }?.id?.takeIf { it.isNotBlank() }
+            ?: com.hentaiverse.app.core.hv.i18n.AbilityDictZh.findAbilityId(slot.name)
+    }
+
+    private fun recordObservedAbilityIds(page: CharacterAbilitiesPage) {
+        page.abilities.forEach { ab ->
+            if (ab.name.isNotBlank() && ab.id.isNotBlank()) {
+                observedAbilityIds[ab.name.trim().lowercase()] = ab.id
+            }
+        }
+    }
+
     private fun submitPost(
         params: Map<String, String>,
         fallbackMessage: ((CharacterAbilitiesPage) -> String?)? = null,
@@ -156,6 +266,7 @@ class CharacterAbilitiesViewModel @Inject constructor(
                 }
             } else {
                 val parsed = withContext(Dispatchers.Default) { parser.parseAbilities(res.body, url) }
+                recordObservedAbilityIds(parsed)
                 _uiState.update {
                     it.copy(
                         isSubmitting = false,

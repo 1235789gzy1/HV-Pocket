@@ -86,6 +86,15 @@
     <string name="monsterlab_sort_morale">Morale</string>
     <string name="monsterlab_sort_hunger">Hunger</string>
     <string name="monsterlab_sort_pl">PL</string>
+    <string name="monsterlab_sort_wins">Wins</string>
+    <string name="monsterlab_sort_kills">Kills</string>
+    <string name="monsterlab_update_stats_btn">Update Wins</string>
+    <string name="monsterlab_updating_stats_progress">Updating wins %1$d/%2$d…</string>
+    <string name="monsterlab_updating_stats_cancel">Stop</string>
+    <string name="monsterlab_stats_updated_msg">Updated wins/kills for %1$d monsters</string>
+    <string name="monsterlab_wins_kills_badge">W %1$d / K %2$d</string>
+    <string name="monsterlab_detail_combat_stats">Wins %1$d · Kills %2$d</string>
+    <string name="monsterlab_detail_gift_mod">Gift Mod %1$s</string>
     <string name="monsterlab_prev_page">Prev</string>
     <string name="monsterlab_next_page">Next</string>
     <string name="monsterlab_page_indicator">Page %1$d / %2$d</string>
@@ -460,6 +469,10 @@
     <string name="battle_settings_rules_summary">%1$d enabled · Tap to manage, import or share</string>
     <string name="battle_settings_section_display">Display</string>
     <string name="battle_settings_show_hit_effects">Damage Popups</string>
+    <string name="battle_settings_show_monster_hp">Show Monster HP (Est. / Max)</string>
+    <string name="battle_settings_show_monster_hp_hint">Parse max HP from spawn log and estimate current HP from bar width.</string>
+    <string name="battle_settings_shorten_monster_hp_bars">Scale Monster HP Bars</string>
+    <string name="battle_settings_shorten_monster_hp_bars_hint">Shorten HP bars relative to the round\'s baseline max HP (excluding elites).</string>
     <string name="battle_settings_show_log_drawer">Battle Log</string>
     <string name="battle_settings_show_log_hint">Hiding only conceals the UI; raw logs remain active in background.</string>
     <string name="battle_settings_layout_title">Layout &amp; Modules</string>

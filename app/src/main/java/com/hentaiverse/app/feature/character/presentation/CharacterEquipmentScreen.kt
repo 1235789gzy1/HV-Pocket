@@ -280,9 +280,13 @@ fun CharacterEquipmentScreen(navController: NavController) {
     }
 
     // Slot candidate picker dialog
+    val playerLevel by viewModel.playerLevel.collectAsState()
     state.activeSlotPicker?.let { picker ->
+        val currentSlotItem = state.page?.slots?.firstOrNull { it.slotId == picker.slotId }
         SlotCandidatePickerDialog(
             picker = picker,
+            currentSlotItem = currentSlotItem,
+            playerLevel = playerLevel,
             language = language,
             isZh = isZh,
             onDismiss = { viewModel.dismissSlotPicker() },
@@ -292,6 +296,15 @@ fun CharacterEquipmentScreen(navController: NavController) {
                 viewModel.dismissSlotPicker()
                 viewModel.cacheInlineDetail(candidate.inlineDetail)
                 navController.navigate(Screen.EquipmentDetail.createRoute(candidate.equipId, candidate.equipKey))
+            },
+            onInspectCurrent = { eqId, eqKey, inline ->
+                viewModel.dismissSlotPicker()
+                viewModel.cacheInlineDetail(inline)
+                if (eqId != null) {
+                    navController.navigate(Screen.EquipmentDetail.createRoute(eqId, eqKey))
+                } else {
+                    viewModel.openEquipmentDetail(eqId, eqKey, inline)
+                }
             },
         )
     }
@@ -435,17 +448,37 @@ private fun CombatStatSectionCard(
 @Composable
 private fun SlotCandidatePickerDialog(
     picker: EquipSlotSelectionPage,
+    currentSlotItem: EquipmentSlotItem?,
+    playerLevel: Int?,
     language: String,
     isZh: Boolean,
     onDismiss: () -> Unit,
     onEquip: (CandidateEquipItem) -> Unit,
     onUnequip: () -> Unit,
     onInspect: (CandidateEquipItem) -> Unit,
+    onInspectCurrent: (Long?, String?, EquipmentDetail?) -> Unit,
 ) {
     val slotTitle = HvDictionary.equipTerm(picker.slotName.ifBlank { "Slot ${picker.slotId}" }, language)
+    // 将当前正在穿戴的装备单独拎出，不再混在待选列表里
+    val currentEquippedCandidate = remember(picker) { picker.candidates.firstOrNull { it.isEquipped } }
+    val currentEquipId = currentEquippedCandidate?.equipId ?: currentSlotItem?.equipId
+    val currentEquipKey = currentEquippedCandidate?.equipKey ?: currentSlotItem?.equipKey
+    val currentEquipName = currentEquippedCandidate?.name
+        ?: currentSlotItem?.takeUnless { it.isEmpty }?.itemName.orEmpty()
+    val currentEquipQuality = currentEquippedCandidate?.quality
+        ?: currentSlotItem?.quality ?: EquipmentQuality.UNKNOWN
+    val currentEquipDetail = currentEquippedCandidate?.inlineDetail ?: currentSlotItem?.inlineDetail
+    val hasCurrentEquipped = currentEquipName.isNotBlank()
+
+    val swapCandidates = remember(picker, currentEquipId) {
+        picker.candidates.filterNot { item ->
+            item.isEquipped || (currentEquipId != null && item.equipId == currentEquipId)
+        }
+    }
+
     var filterState by remember(picker.slotId) { mutableStateOf(EquipFilterState()) }
     val filteredResult = rememberFilteredEquipment(
-        items = picker.candidates,
+        items = swapCandidates,
         filterState = filterState,
         language = language,
         nameSelector = { it.name },
@@ -453,14 +486,15 @@ private fun SlotCandidatePickerDialog(
     )
     val displayedCandidates = filteredResult.items
     val isLandscape = LocalIsLandscape.current
+    var comparingCandidate by remember(picker.slotId) { mutableStateOf<CandidateEquipItem?>(null) }
 
     val candidateCard: @Composable (CandidateEquipItem) -> Unit = { item ->
         val badges = buildString {
-            if (item.isEquipped) append("🗡️")
             if (item.isPinned) append("📌")
             if (item.isLocked) append("🔒")
             if (item.isProtected) append("🛡️")
         }
+        val canCompare = currentEquipDetail != null && item.inlineDetail != null
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(
@@ -473,6 +507,7 @@ private fun SlotCandidatePickerDialog(
                     .clickable { onEquip(item) }
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     if (badges.isNotEmpty()) {
@@ -491,6 +526,19 @@ private fun SlotCandidatePickerDialog(
                         showEnglishSubtitle = isZh,
                     )
                 }
+                if (canCompare) {
+                    OutlinedButton(
+                        onClick = { comparingCandidate = item },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.heightIn(min = 28.dp),
+                    ) {
+                        Text(
+                            text = if (isZh) "比较" else "Diff",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
                 IconButton(
                     onClick = { onInspect(item) },
                     modifier = Modifier.size(32.dp),
@@ -505,109 +553,115 @@ private fun SlotCandidatePickerDialog(
         }
     }
 
-    if (isLandscape) {
-        // 横屏宽屏换装弹窗：90% 屏宽（最大 780dp）× 90% 屏高，双列候选装备充裕不挤压
-        Dialog(
-            onDismissRequest = onDismiss,
-            properties = DialogProperties(usePlatformDefaultWidth = false),
+    // 统一大尺寸弹窗（竖屏 96%×88%，横屏 92% 最大 840dp × 92%），告别局促小窗
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        androidx.compose.material3.Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth(if (isLandscape) 0.92f else 0.96f)
+                .then(if (isLandscape) Modifier.widthIn(max = 840.dp) else Modifier)
+                .fillMaxHeight(if (isLandscape) 0.92f else 0.88f),
         ) {
-            androidx.compose.material3.Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 6.dp,
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth(0.90f)
-                    .widthIn(max = 780.dp)
-                    .fillMaxHeight(0.90f),
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.eqa_select_for_slot, slotTitle),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (picker.canUnequip) {
-                            OutlinedButton(
-                                onClick = onUnequip,
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                            ) {
-                                Text(stringResource(R.string.eqa_unequip), style = MaterialTheme.typography.labelMedium)
-                            }
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        TextButton(onClick = onDismiss) {
-                            Text(stringResource(R.string.eqa_close))
-                        }
-                    }
-
-                    if (picker.candidates.isEmpty()) {
-                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Text(
-                                text = stringResource(R.string.eqa_no_candidates),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    } else {
-                        EquipmentFilterSortBar(
-                            state = filterState,
-                            facets = filteredResult.facets,
-                            matchedCount = displayedCandidates.size,
-                            totalCount = filteredResult.totalCount,
-                            onStateChange = { filterState = it },
-                        )
-                        if (displayedCandidates.isEmpty()) {
-                            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                EquipFilterEmptyState(onReset = { filterState = filterState.reset() })
-                            }
-                        } else {
-                            LazyColumn(
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                adaptiveItems(displayedCandidates, isLandscape = true, key = { it.equipId }) { item ->
-                                    candidateCard(item)
-                                }
-                            }
-                        }
+                    Text(
+                        text = stringResource(R.string.eqa_select_for_slot, slotTitle),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.eqa_close))
                     }
                 }
-            }
-        }
-        return
-    }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.eqa_select_for_slot, slotTitle)) },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                if (picker.canUnequip) {
+                // 顶部独立「当前穿戴」卡片（与待选列表彻底分离）
+                if (hasCurrentEquipped) {
+                    androidx.compose.material3.Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = currentEquipQuality.color.copy(alpha = 0.14f),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            currentEquipQuality.color.copy(alpha = 0.55f),
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = if (isZh) "🗡️ 当前穿戴" else "🗡️ Equipped",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                EquipmentStyledName(
+                                    rawName = currentEquipName,
+                                    quality = currentEquipQuality,
+                                    language = language,
+                                    detail = currentEquipDetail,
+                                    nameStyle = MaterialTheme.typography.bodySmall,
+                                    maxLines = 2,
+                                    showEnglishSubtitle = isZh,
+                                )
+                            }
+                            if (picker.canUnequip) {
+                                OutlinedButton(
+                                    onClick = onUnequip,
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                    modifier = Modifier.heightIn(min = 28.dp),
+                                ) {
+                                    Text(stringResource(R.string.eqa_unequip), style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                            IconButton(
+                                onClick = { onInspectCurrent(currentEquipId, currentEquipKey, currentEquipDetail) },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Info,
+                                    contentDescription = stringResource(R.string.eqa_info),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                } else if (picker.canUnequip) {
                     OutlinedButton(
                         onClick = onUnequip,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(stringResource(R.string.eqa_unequip))
                     }
-                    Spacer(Modifier.height(8.dp))
                 }
-                if (picker.candidates.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.eqa_no_candidates),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+
+                if (swapCandidates.isEmpty()) {
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = stringResource(R.string.eqa_no_candidates),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 } else {
                     EquipmentFilterSortBar(
                         state = filterState,
@@ -616,30 +670,281 @@ private fun SlotCandidatePickerDialog(
                         totalCount = filteredResult.totalCount,
                         onStateChange = { filterState = it },
                     )
-                    Spacer(Modifier.height(6.dp))
                     if (displayedCandidates.isEmpty()) {
-                        EquipFilterEmptyState(onReset = { filterState = filterState.reset() })
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            EquipFilterEmptyState(onReset = { filterState = filterState.reset() })
+                        }
                     } else {
                         LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 360.dp),
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            adaptiveItems(displayedCandidates, isLandscape = false, key = { it.equipId }) { item ->
+                            adaptiveItems(displayedCandidates, isLandscape = isLandscape, key = { it.equipId }) { item ->
                                 candidateCard(item)
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.eqa_close))
+        }
+    }
+
+    // 装备属性对比弹窗（无等级装备默认按当前玩家等级缩放）
+    val cmpCandidate = comparingCandidate
+    val cmpCurDetail = currentEquipDetail
+    val cmpCandDetail = cmpCandidate?.inlineDetail
+    if (cmpCandidate != null && cmpCurDetail != null && cmpCandDetail != null) {
+        EquipmentCompareDialog(
+            currentDetail = cmpCurDetail,
+            candidateDetail = cmpCandDetail,
+            playerLevel = playerLevel,
+            language = language,
+            isZh = isZh,
+            onDismiss = { comparingCandidate = null },
+            onEquipCandidate = {
+                comparingCandidate = null
+                onEquip(cmpCandidate)
+            },
+        )
+    }
+}
+
+@Composable
+private fun EquipmentCompareDialog(
+    currentDetail: EquipmentDetail,
+    candidateDetail: EquipmentDetail,
+    playerLevel: Int?,
+    language: String,
+    isZh: Boolean,
+    onDismiss: () -> Unit,
+    onEquipCandidate: () -> Unit,
+) {
+    var scaleUnassigned by remember(currentDetail.equipId, candidateDetail.equipId) { mutableStateOf(true) }
+    val comparison = remember(currentDetail, candidateDetail, playerLevel, scaleUnassigned) {
+        com.hentaiverse.app.feature.character.data.EquipmentStatScaler.compareEquipments(
+            current = currentDetail,
+            candidate = candidateDetail,
+            playerLevel = playerLevel,
+            scaleUnassigned = scaleUnassigned,
+        )
+    }
+    val hasUnassigned = remember(currentDetail, candidateDetail) {
+        com.hentaiverse.app.feature.character.data.EquipmentStatScaler.isUnassignedLevel(currentDetail) ||
+            com.hentaiverse.app.feature.character.data.EquipmentStatScaler.isUnassignedLevel(candidateDetail)
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        androidx.compose.material3.Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 8.dp,
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 760.dp)
+                .fillMaxHeight(0.86f),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (isZh) "装备属性对比" else "Equipment Comparison",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.eqa_close))
+                    }
+                }
+
+                // 顶部双列装备摘要
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(
+                        Triple(if (isZh) "当前穿戴" else "Current", currentDetail, comparison.currentScaledToLevel),
+                        Triple(if (isZh) "待选装备" else "Candidate", candidateDetail, comparison.candidateScaledToLevel),
+                    ).forEach { (tag, det, scaledLv) ->
+                        androidx.compose.material3.Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = det.quality.color.copy(alpha = 0.12f),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = tag,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                EquipmentStyledName(
+                                    rawName = det.name,
+                                    quality = det.quality,
+                                    language = language,
+                                    detail = det,
+                                    nameStyle = MaterialTheme.typography.labelMedium,
+                                    maxLines = 2,
+                                    showEnglishSubtitle = false,
+                                )
+                                val lvText = if (scaledLv != null) {
+                                    "Lv.$scaledLv（缩放）"
+                                } else {
+                                    det.levelOrTier.ifBlank { "-" }
+                                }
+                                Text(
+                                    text = lvText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (scaledLv != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 无等级装备缩放提示与切换
+                if (hasUnassigned && playerLevel != null && playerLevel > 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (scaleUnassigned) {
+                                "⚡ 无等级装备已按当前 Lv.$playerLevel 自动缩放"
+                            } else {
+                                "当前显示原始未缩放数值"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        androidx.compose.material3.FilterChip(
+                            selected = scaleUnassigned,
+                            onClick = { scaleUnassigned = !scaleUnassigned },
+                            label = {
+                                Text(
+                                    if (scaleUnassigned) "按 Lv.$playerLevel 缩放" else "原始数值",
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            },
+                        )
+                    }
+                }
+
+                // 表头
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text("属性", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.35f))
+                    Text("当前", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.85f))
+                    Text("待选", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.85f))
+                    Text("差值", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.85f))
+                }
+                HorizontalDivider()
+
+                // 属性逐行对比列表
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    items(comparison.rows.size) { idx ->
+                        val row = comparison.rows[idx]
+                        val deltaColor = when (row.tone) {
+                            com.hentaiverse.app.feature.character.data.StatHighlightTone.GOOD -> Color(0xFF4CAF50)
+                            com.hentaiverse.app.feature.character.data.StatHighlightTone.LOW -> Color(0xFFEF5350)
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = HvDictionary.equipTerm(row.label, language),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1.35f),
+                            )
+                            Column(modifier = Modifier.weight(0.85f)) {
+                                Text(
+                                    text = row.currentText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                row.currentSubLabel?.let { sub ->
+                                    Text(
+                                        text = HvDictionary.equipTerm(sub, language)
+                                            .removeSuffix("伤害")
+                                            .removeSuffix(" Damage"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(0.85f)) {
+                                Text(
+                                    text = row.candidateText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                row.candidateSubLabel?.let { sub ->
+                                    Text(
+                                        text = HvDictionary.equipTerm(sub, language)
+                                            .removeSuffix("伤害")
+                                            .removeSuffix(" Damage"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = row.deltaText,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = deltaColor,
+                                modifier = Modifier.weight(0.85f),
+                            )
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                    }
+                }
+
+                // 底部快捷换装按钮
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(if (isZh) "返回列表" else "Back")
+                    }
+                    androidx.compose.material3.Button(
+                        onClick = onEquipCandidate,
+                        modifier = Modifier.weight(1.3f),
+                    ) {
+                        Text(if (isZh) "更换为此装备" else "Equip This", fontWeight = FontWeight.Bold)
+                    }
+                }
             }
-        },
-    )
+        }
+    }
 }
 
 /**

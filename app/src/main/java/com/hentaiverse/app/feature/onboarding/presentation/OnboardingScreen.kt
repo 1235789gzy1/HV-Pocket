@@ -1,5 +1,7 @@
 package com.hentaiverse.app.feature.onboarding.presentation
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -12,13 +14,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Router
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -36,6 +43,26 @@ fun OnboardingScreen(
     viewModel: OnboardingViewModel = hiltViewModel(),
 ) {
     val prefs by viewModel.prefs.collectAsStateWithLifecycle()
+    val restoreState by viewModel.restoreState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    var showWebDavRestoreDialog by remember { mutableStateOf(false) }
+    var webdavUrl by remember(prefs.webdavUrl) { mutableStateOf(prefs.webdavUrl) }
+    var webdavUser by remember(prefs.webdavUser) { mutableStateOf(prefs.webdavUser) }
+    var webdavPass by remember(prefs.webdavPass) { mutableStateOf(prefs.webdavPass) }
+    var webdavFileName by remember(prefs.webdavFileName) { mutableStateOf(prefs.webdavFileName.ifBlank { "hentaiverse_backup.zip" }) }
+
+    val openBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: error(context.getString(R.string.backup_err_read_file))
+        }.onSuccess { bytes ->
+            viewModel.restoreFromLocalBytes(bytes)
+        }
+    }
 
     var hvBaseUrl    by remember(prefs.hvBaseUrl)    { mutableStateOf(prefs.hvBaseUrl) }
     var proxyEnabled by remember(prefs.proxyEnabled) { mutableStateOf(prefs.proxyEnabled) }
@@ -85,6 +112,66 @@ fun OnboardingScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            // ── Quick Entry: Continue from Backup (Local ZIP/JSON or WebDAV) ──
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)),
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Outlined.Restore, null, tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            text = stringResource(R.string.onboarding_restore_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.onboarding_restore_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (restoreState.isBusy) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    restoreState.errorMessage?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilledTonalButton(
+                            onClick = {
+                                openBackupLauncher.launch(arrayOf("application/zip", "application/json", "application/octet-stream", "*/*"))
+                            },
+                            enabled = !restoreState.isBusy,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Outlined.Download, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.onboarding_restore_local), style = MaterialTheme.typography.labelMedium)
+                        }
+                        OutlinedButton(
+                            onClick = { showWebDavRestoreDialog = true },
+                            enabled = !restoreState.isBusy,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Outlined.CloudDownload, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.onboarding_restore_webdav), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
             }
 
             // ── Step 1: Language Selection ────────────────────────────────────
@@ -323,6 +410,45 @@ fun OnboardingScreen(
                 }
             }
 
+            // ── Tip Card: Battle Condition Engine & Basic Presets ─────────────
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f),
+                ),
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Outlined.Tune, null, tint = MaterialTheme.colorScheme.tertiary)
+                        Text(
+                            text = stringResource(R.string.onboarding_rule_tip_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.onboarding_rule_tip_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.onboarding_rule_tip_path),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+
             Spacer(Modifier.height(4.dp))
 
             // ── Primary Continue Button ───────────────────────────────────────
@@ -371,5 +497,124 @@ fun OnboardingScreen(
                 Text(stringResource(R.string.onboarding_skip_direct))
             }
         }
+    }
+
+    if (showWebDavRestoreDialog) {
+        var showWebDavPass by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { if (!restoreState.isBusy) showWebDavRestoreDialog = false },
+            title = { Text(stringResource(R.string.onboarding_restore_webdav)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = webdavUrl,
+                        onValueChange = { webdavUrl = it },
+                        label = { Text(stringResource(R.string.backup_webdav_url_label)) },
+                        placeholder = { Text("https://dav.jianguoyun.com/dav/HV/") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = webdavUser,
+                        onValueChange = { webdavUser = it },
+                        label = { Text(stringResource(R.string.backup_webdav_user_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = webdavPass,
+                        onValueChange = { webdavPass = it },
+                        label = { Text(stringResource(R.string.backup_webdav_pass_label)) },
+                        singleLine = true,
+                        visualTransformation = if (showWebDavPass) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            TextButton(onClick = { showWebDavPass = !showWebDavPass }) {
+                                Text(
+                                    stringResource(
+                                        if (showWebDavPass) R.string.proxy_hide else R.string.proxy_show
+                                    )
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = webdavFileName,
+                        onValueChange = { webdavFileName = it },
+                        label = { Text(stringResource(R.string.backup_webdav_filename_label)) },
+                        placeholder = { Text("hentaiverse_backup.zip") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showWebDavRestoreDialog = false
+                        viewModel.restoreFromWebDav(
+                            url = webdavUrl.trim(),
+                            user = webdavUser.trim(),
+                            pass = webdavPass,
+                            fileName = webdavFileName.trim().ifBlank { "hentaiverse_backup.zip" },
+                        )
+                    },
+                    enabled = webdavUrl.isNotBlank() && !restoreState.isBusy,
+                ) {
+                    Text(stringResource(R.string.onboarding_restore_webdav))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showWebDavRestoreDialog = false },
+                    enabled = !restoreState.isBusy,
+                ) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
+    }
+
+    restoreState.restoredSummary?.let { s ->
+        val summaryText = remember(s, context) {
+            val parts = mutableListOf<String>()
+            if (s.restoredPrefs) parts += context.getString(R.string.backup_summary_prefs)
+            if (s.restoredLayout) parts += context.getString(R.string.backup_summary_layout)
+            if (s.rulesCount > 0) parts += context.getString(R.string.backup_summary_rules, s.rulesCount)
+            if (s.macrosCount > 0) parts += context.getString(R.string.backup_summary_macros, s.macrosCount)
+            if (s.mailCount > 0) parts += context.getString(R.string.backup_summary_mails, s.mailCount)
+            if (s.monsterLogCount > 0) parts += context.getString(R.string.backup_summary_monster_logs, s.monsterLogCount)
+            if (s.shrineSessionCount > 0) parts += context.getString(R.string.backup_summary_shrine, s.shrineSessionCount)
+            if (s.trainingPlanCount > 0) parts += context.getString(R.string.backup_summary_training, s.trainingPlanCount)
+            if (s.battleHistoryCount > 0) parts += context.getString(R.string.backup_summary_battle_history, s.battleHistoryCount)
+            if (s.restoredCookies) parts += context.getString(R.string.backup_summary_cookies)
+            val joined = if (parts.isEmpty()) {
+                context.getString(R.string.backup_summary_fallback)
+            } else {
+                parts.joinToString(" · ")
+            }
+            val prefix = s.memberId?.let { "[UID $it] " }.orEmpty()
+            prefix + context.getString(R.string.backup_summary_prefix, joined)
+        }
+        AlertDialog(
+            onDismissRequest = { viewModel.clearRestoreState() },
+            title = { Text(stringResource(R.string.onboarding_restore_success_title)) },
+            text = { Text(summaryText) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.clearRestoreState()
+                        viewModel.finishAfterRestore(onFinished)
+                    },
+                ) {
+                    Text(stringResource(R.string.onboarding_restore_enter_app))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.clearRestoreState() }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
     }
 }

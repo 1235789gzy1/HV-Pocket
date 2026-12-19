@@ -85,14 +85,17 @@ private sealed interface BattleSettingsSubPage {
     data object Rules : BattleSettingsSubPage {
         override val depth: Int = 1
     }
-    data class EditRule(val existing: BattleRule?) : BattleSettingsSubPage {
+    data class BasicPresets(val returnTo: BattleSettingsSubPage = Rules) : BattleSettingsSubPage {
         override val depth: Int = 2
     }
-    data object Macros : BattleSettingsSubPage {
+    data class EditRule(
+        val existing: BattleRule?,
+        val returnTo: BattleSettingsSubPage = Rules,
+    ) : BattleSettingsSubPage {
+        override val depth: Int = 3
+    }
+    data object ShortcutButtons : BattleSettingsSubPage {
         override val depth: Int = 1
-    }
-    data class EditMacro(val existing: BattleMacro?) : BattleSettingsSubPage {
-        override val depth: Int = 2
     }
 }
 
@@ -108,6 +111,7 @@ fun BattleSettingsFullScreenHost(
     visible: Boolean = true,
     prefs: AppPreferences,
     rules: List<BattleRule>,
+    isekaiRules: List<BattleRule> = emptyList(),
     macros: List<BattleMacro>,
     isInBattle: Boolean,
     equippedWeapon: EquippedWeaponSnapshot,
@@ -115,15 +119,18 @@ fun BattleSettingsFullScreenHost(
     skillCatalog: List<RuleSkillCatalogEntry>,
     onSetBuffDisplay: (String) -> Unit,
     onSetShowHitEffects: (Boolean) -> Unit,
+    onSetShowMonsterHp: (Boolean) -> Unit,
+    onSetShortenMonsterHpBars: (Boolean) -> Unit,
     onSetShowLogDrawer: (Boolean) -> Unit,
     onSetShowSlot: (BattleModuleSlot, Boolean) -> Unit,
     onSetLayoutOrder: (List<BattleModuleSlot>) -> Unit,
-    onToggleRule: (String, Boolean) -> Unit,
-    onMoveRule: (String, Int) -> Unit,
-    onDeleteRule: (String) -> Unit,
-    onSaveRule: (BattleRule) -> Unit,
-    onImportRules: (String, (Result<Int>) -> Unit) -> Unit,
-    onResetRules: () -> Unit,
+    onSetShortcutLayout: (Int, Int) -> Unit = { _, _ -> },
+    onToggleRule: (String, Boolean, Boolean) -> Unit,
+    onMoveRule: (String, Int, Boolean) -> Unit,
+    onDeleteRule: (String, Boolean) -> Unit,
+    onSaveRule: (BattleRule, Boolean) -> Unit,
+    onImportRules: (String, Boolean, (Result<Int>) -> Unit) -> Unit,
+    onSyncWorlds: (Boolean, Boolean, (Int) -> Unit) -> Unit = { _, _, _ -> },
     onToggleMacro: (String, Boolean) -> Unit,
     onMoveMacro: (String, Int) -> Unit,
     onDeleteMacro: (String) -> Unit,
@@ -133,6 +140,19 @@ fun BattleSettingsFullScreenHost(
     onClose: () -> Unit,
 ) {
     var currentPage by remember { mutableStateOf<BattleSettingsSubPage>(BattleSettingsSubPage.Root) }
+    // 当前正在编辑的战斗配置世界（主世界 vs 异世界，相互隔离，顶部支持一键同步）
+    var editingIsekaiWorld by remember(visible, prefs.isekaiMode) { mutableStateOf(prefs.isekaiMode) }
+    var showSyncConfirmDialog by remember { mutableStateOf(false) }
+    val activeRules = if (editingIsekaiWorld) isekaiRules else rules
+    val worldLabel = if (editingIsekaiWorld) "异世界" else "主世界"
+    val otherWorldLabel = if (editingIsekaiWorld) "主世界" else "异世界"
+    val hostContext = androidx.compose.ui.platform.LocalContext.current
+
+    // 记忆规则列表、基础预设、快捷按钮栏位三页的滚动位置：编辑积木返回后精准停留在原处
+    var presetSelectedCategory by remember { mutableStateOf("全部") }
+    val rulesListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val presetListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val shortcutButtonsListState = androidx.compose.foundation.lazy.rememberLazyListState()
 
     LaunchedEffect(visible) {
         if (visible) {
@@ -141,15 +161,15 @@ fun BattleSettingsFullScreenHost(
     }
 
     BackHandler(enabled = visible) {
-        currentPage = when (currentPage) {
+        currentPage = when (val p = currentPage) {
             BattleSettingsSubPage.Root -> {
                 onClose()
                 return@BackHandler
             }
             BattleSettingsSubPage.Rules -> BattleSettingsSubPage.Root
-            is BattleSettingsSubPage.EditRule -> BattleSettingsSubPage.Rules
-            BattleSettingsSubPage.Macros -> BattleSettingsSubPage.Root
-            is BattleSettingsSubPage.EditMacro -> BattleSettingsSubPage.Macros
+            is BattleSettingsSubPage.BasicPresets -> p.returnTo
+            is BattleSettingsSubPage.EditRule -> p.returnTo
+            BattleSettingsSubPage.ShortcutButtons -> BattleSettingsSubPage.Root
         }
     }
 
@@ -199,15 +219,25 @@ fun BattleSettingsFullScreenHost(
             ) { page ->
                 when (page) {
             BattleSettingsSubPage.Root -> {
+                val buttonRuleCount = activeRules.count {
+                    it.enabled && it.triggerKind == com.hentaiverse.app.feature.battle.domain.RuleTriggerKind.CUSTOM_BUTTON
+                }
                 BattleSettingsPage(
                     prefs = prefs,
-                    enabledRuleCount = rules.count { it.enabled },
-                    enabledMacroCount = macros.count { it.enabled },
+                    editingIsekaiWorld = editingIsekaiWorld,
+                    onSelectWorld = { editingIsekaiWorld = it },
+                    onRequestSync = { showSyncConfirmDialog = true },
+                    enabledRuleCount = activeRules.count {
+                        it.enabled && it.triggerKind == com.hentaiverse.app.feature.battle.domain.RuleTriggerKind.ENEMY_TAP
+                    },
+                    enabledMacroCount = buttonRuleCount,
                     onBack = onClose,
                     onOpenRules = { currentPage = BattleSettingsSubPage.Rules },
-                    onOpenMacros = { currentPage = BattleSettingsSubPage.Macros },
+                    onOpenMacros = { currentPage = BattleSettingsSubPage.ShortcutButtons },
                     onSetBuffDisplay = onSetBuffDisplay,
                     onSetShowHitEffects = onSetShowHitEffects,
+                    onSetShowMonsterHp = onSetShowMonsterHp,
+                    onSetShortenMonsterHpBars = onSetShortenMonsterHpBars,
                     onSetShowLogDrawer = onSetShowLogDrawer,
                     onSetShowSlot = onSetShowSlot,
                     onSetLayoutOrder = onSetLayoutOrder,
@@ -215,63 +245,172 @@ fun BattleSettingsFullScreenHost(
             }
 
             BattleSettingsSubPage.Rules -> {
+                // 战斗规则列表仅展示「点击怪物触发」的规则，不混入按钮积木（按钮统一在快捷按钮栏位管理）
+                val tapOnlyRules = activeRules.filter {
+                    it.triggerKind == com.hentaiverse.app.feature.battle.domain.RuleTriggerKind.ENEMY_TAP
+                }
                 BattleRulesPage(
-                    rules = rules,
+                    rules = tapOnlyRules,
+                    worldLabel = worldLabel,
+                    onRequestSync = { showSyncConfirmDialog = true },
                     equippedWeapon = equippedWeapon,
                     carriedItems = carriedItems,
+                    listState = rulesListState,
                     onBack = { currentPage = BattleSettingsSubPage.Root },
-                    onCreateNew = { currentPage = BattleSettingsSubPage.EditRule(null) },
-                    onEditRule = { rule -> currentPage = BattleSettingsSubPage.EditRule(rule) },
-                    onToggle = onToggleRule,
-                    onMove = onMoveRule,
-                    onDelete = onDeleteRule,
-                    onImport = onImportRules,
-                    onResetDefaults = onResetRules,
+                    onCreateNew = { currentPage = BattleSettingsSubPage.EditRule(null, returnTo = BattleSettingsSubPage.Rules) },
+                    onEditRule = { rule -> currentPage = BattleSettingsSubPage.EditRule(rule, returnTo = BattleSettingsSubPage.Rules) },
+                    onToggle = { id, en -> onToggleRule(id, en, editingIsekaiWorld) },
+                    onMove = { id, d -> onMoveRule(id, d, editingIsekaiWorld) },
+                    onDelete = { id -> onDeleteRule(id, editingIsekaiWorld) },
+                    onImport = { raw, cb -> onImportRules(raw, editingIsekaiWorld, cb) },
+                    onOpenBasicPresets = {
+                        currentPage = BattleSettingsSubPage.BasicPresets(returnTo = BattleSettingsSubPage.Rules)
+                    },
+                )
+            }
+
+            is BattleSettingsSubPage.BasicPresets -> {
+                BasicRulePresetsPage(
+                    selectedCategory = presetSelectedCategory,
+                    onSelectCategory = { presetSelectedCategory = it },
+                    listState = presetListState,
+                    onBack = { currentPage = page.returnTo },
+                    onAddDirectly = { tpl -> onSaveRule(tpl.buildRule(), editingIsekaiWorld) },
+                    onEditBeforeAdd = { tpl ->
+                        currentPage = BattleSettingsSubPage.EditRule(
+                            existing = tpl.buildRule(),
+                            returnTo = page,
+                        )
+                    },
                 )
             }
 
             is BattleSettingsSubPage.EditRule -> {
                 BattleRuleEditPage(
                     existingRule = page.existing,
+                    allRules = activeRules,
                     carriedItems = carriedItems,
                     skillCatalog = skillCatalog,
-                    onBack = { currentPage = BattleSettingsSubPage.Rules },
+                    onBack = { currentPage = page.returnTo },
                     onSave = { saved ->
-                        onSaveRule(saved)
-                        currentPage = BattleSettingsSubPage.Rules
+                        onSaveRule(saved, editingIsekaiWorld)
+                        currentPage = page.returnTo
                     },
+                    onExtractStandaloneRule = { extracted -> onSaveRule(extracted, editingIsekaiWorld) },
+                    onDeleteMergedSourceRule = { mergedId -> onDeleteRule(mergedId, editingIsekaiWorld) },
                 )
             }
 
-            BattleSettingsSubPage.Macros -> {
-                BattleMacrosPage(
-                    macros = macros,
-                    carriedItems = carriedItems,
+            BattleSettingsSubPage.ShortcutButtons -> {
+                val buttonRules = activeRules.filter {
+                    it.triggerKind == com.hentaiverse.app.feature.battle.domain.RuleTriggerKind.CUSTOM_BUTTON
+                }
+                BattleShortcutButtonsPage(
+                    buttonRules = buttonRules,
+                    worldLabel = worldLabel,
+                    onRequestSync = { showSyncConfirmDialog = true },
+                    listState = shortcutButtonsListState,
+                    shortcutColumns = prefs.battleShortcutColumns,
+                    shortcutRows = prefs.battleShortcutRows,
+                    onSetShortcutLayout = onSetShortcutLayout,
                     onBack = { currentPage = BattleSettingsSubPage.Root },
-                    onCreateNew = { currentPage = BattleSettingsSubPage.EditMacro(null) },
-                    onEditMacro = { macro -> currentPage = BattleSettingsSubPage.EditMacro(macro) },
-                    onToggle = onToggleMacro,
-                    onMove = onMoveMacro,
-                    onDelete = onDeleteMacro,
-                    onImport = onImportMacros,
-                    onResetDefaults = onResetMacros,
-                )
-            }
-
-            is BattleSettingsSubPage.EditMacro -> {
-                BattleMacroEditPage(
-                    existingMacro = page.existing,
-                    isInBattle = isInBattle,
-                    carriedItems = carriedItems,
-                    skillCatalog = skillCatalog,
-                    onBack = { currentPage = BattleSettingsSubPage.Macros },
-                    onSave = { saved ->
-                        onSaveMacro(saved)
-                        currentPage = BattleSettingsSubPage.Macros
+                    onToggle = { id, en -> onToggleRule(id, en, editingIsekaiWorld) },
+                    onMove = { id, d -> onMoveRule(id, d, editingIsekaiWorld) },
+                    onSaveRule = { r -> onSaveRule(r, editingIsekaiWorld) },
+                    onEditRule = { rule ->
+                        currentPage = BattleSettingsSubPage.EditRule(
+                            existing = rule,
+                            returnTo = BattleSettingsSubPage.ShortcutButtons,
+                        )
+                    },
+                    onDelete = { id -> onDeleteRule(id, editingIsekaiWorld) },
+                    onCreateNewButtonRule = {
+                        currentPage = BattleSettingsSubPage.EditRule(
+                            existing = BattleRule(
+                                id = java.util.UUID.randomUUID().toString(),
+                                name = "",
+                                enabled = true,
+                                triggerKind = com.hentaiverse.app.feature.battle.domain.RuleTriggerKind.CUSTOM_BUTTON,
+                            ),
+                            returnTo = BattleSettingsSubPage.ShortcutButtons,
+                        )
+                    },
+                    onOpenButtonPresets = {
+                        presetSelectedCategory = "战斗快捷按钮"
+                        currentPage = BattleSettingsSubPage.BasicPresets(returnTo = BattleSettingsSubPage.ShortcutButtons)
                     },
                 )
             }
                 }
+            }
+
+            if (showSyncConfirmDialog) {
+                var syncOverwrite by remember { mutableStateOf(false) }
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { showSyncConfirmDialog = false },
+                    title = { Text("同步战斗配置（二次确认）", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = "来源：「$worldLabel」（共 ${activeRules.size} 条） → 目标：「$otherWorldLabel」",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = !syncOverwrite,
+                                    onClick = { syncOverwrite = false },
+                                    label = { Text("增量同步", style = MaterialTheme.typography.labelSmall) },
+                                )
+                                FilterChip(
+                                    selected = syncOverwrite,
+                                    onClick = { syncOverwrite = true },
+                                    label = { Text("覆盖同步", style = MaterialTheme.typography.labelSmall) },
+                                )
+                            }
+                            Text(
+                                text = if (syncOverwrite) {
+                                    "⚠ 覆盖模式：将清空「$otherWorldLabel」原有全部规则与快捷按钮，完全替换为「$worldLabel」配置。"
+                                } else {
+                                    "增量模式：保留「$otherWorldLabel」原有配置，仅追加目标中尚未存在的规则与快捷按钮。"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (syncOverwrite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                val overwriteMode = syncOverwrite
+                                showSyncConfirmDialog = false
+                                onSyncWorlds(editingIsekaiWorld, overwriteMode) { count ->
+                                    val msg = if (overwriteMode) {
+                                        "已覆盖同步 $count 条配置到「$otherWorldLabel」"
+                                    } else {
+                                        "已增量追加 $count 条新配置到「$otherWorldLabel」"
+                                    }
+                                    android.widget.Toast.makeText(
+                                        hostContext,
+                                        msg,
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            },
+                        ) {
+                            Text(
+                                if (syncOverwrite) "确认覆盖同步" else "确认增量同步",
+                                color = if (syncOverwrite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(onClick = { showSyncConfirmDialog = false }) {
+                            Text("取消")
+                        }
+                    },
+                )
             }
         }
     }
@@ -281,6 +420,9 @@ fun BattleSettingsFullScreenHost(
 @Composable
 private fun BattleSettingsPage(
     prefs: AppPreferences,
+    editingIsekaiWorld: Boolean,
+    onSelectWorld: (Boolean) -> Unit,
+    onRequestSync: () -> Unit,
     enabledRuleCount: Int,
     enabledMacroCount: Int,
     onBack: () -> Unit,
@@ -288,9 +430,12 @@ private fun BattleSettingsPage(
     onOpenMacros: () -> Unit,
     onSetBuffDisplay: (String) -> Unit,
     onSetShowHitEffects: (Boolean) -> Unit,
+    onSetShowMonsterHp: (Boolean) -> Unit,
+    onSetShortenMonsterHpBars: (Boolean) -> Unit,
     onSetShowLogDrawer: (Boolean) -> Unit,
     onSetShowSlot: (BattleModuleSlot, Boolean) -> Unit,
     onSetLayoutOrder: (List<BattleModuleSlot>) -> Unit,
+    onSetShortcutLayout: (Int, Int) -> Unit = { _, _ -> },
 ) {
     var localOrder by remember { mutableStateOf(prefs.battleLayoutOrder) }
     val density = LocalDensity.current
@@ -330,6 +475,44 @@ private fun BattleSettingsPage(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            // ── 主世界 / 异世界 独立配置切换栏 ──────────────────────────────────
+            Surface(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = !editingIsekaiWorld,
+                            onClick = { onSelectWorld(false) },
+                            label = { Text("主世界配置", style = MaterialTheme.typography.labelSmall) },
+                        )
+                        FilterChip(
+                            selected = editingIsekaiWorld,
+                            onClick = { onSelectWorld(true) },
+                            label = { Text("异世界配置", style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                    androidx.compose.material3.TextButton(
+                        onClick = onRequestSync,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    ) {
+                        Text(
+                            text = if (editingIsekaiWorld) "同步→主世界" else "同步→异世界",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+
             // ── 战斗规则入口卡片 ────────────────────────────────────────────────
             Card(
                 modifier = Modifier
@@ -394,12 +577,12 @@ private fun BattleSettingsPage(
                     )
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "快捷宏栏位",
+                            text = "快捷按钮栏位",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "已启用 $enabledMacroCount 个快捷宏（仅限自身物品/卷轴与治疗增益魔法）",
+                            text = "已绑定 $enabledMacroCount 个战斗快捷按钮（由条件判断引擎统一管理）",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -433,6 +616,18 @@ private fun BattleSettingsPage(
                         subtitle = null,
                         checked = prefs.battleShowHitEffects,
                         onCheckedChange = onSetShowHitEffects,
+                    )
+                    SettingSwitchRow(
+                        title = stringResource(R.string.battle_settings_show_monster_hp),
+                        subtitle = stringResource(R.string.battle_settings_show_monster_hp_hint),
+                        checked = prefs.battleShowMonsterHp,
+                        onCheckedChange = onSetShowMonsterHp,
+                    )
+                    SettingSwitchRow(
+                        title = stringResource(R.string.battle_settings_shorten_monster_hp_bars),
+                        subtitle = stringResource(R.string.battle_settings_shorten_monster_hp_bars_hint),
+                        checked = prefs.battleShortenMonsterHpBars,
+                        onCheckedChange = onSetShortenMonsterHpBars,
                     )
                     SettingSwitchRow(
                         title = stringResource(R.string.battle_settings_show_log_drawer),

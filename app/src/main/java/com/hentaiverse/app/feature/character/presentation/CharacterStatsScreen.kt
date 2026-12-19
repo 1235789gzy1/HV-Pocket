@@ -1197,7 +1197,9 @@ private fun PrimaryAttributesCard(
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 24.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1220,38 +1222,56 @@ private fun PrimaryAttributesCard(
                     text = stringResource(R.string.character_usable_exp, usableExpText),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (hasPendingChanges && usableExp != null && remainingExp != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
+            // 固定单行高度的信息槽：未加点时显示编辑提示，加点后原地切换为消耗/剩余经验，
+            // 保证上方高度恒定，避免点击「+ / -」时下方整块属性行与按钮发生位移。
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp)
+                    .height(18.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (hasPendingChanges && usableExp != null && remainingExp != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (pendingExpCost >= 0L) {
+                                stringResource(R.string.character_exp_cost, AttributeExpCalculator.formatExp(pendingExpCost))
+                            } else {
+                                stringResource(R.string.character_exp_refund, AttributeExpCalculator.formatExp(-pendingExpCost))
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (pendingExpCost <= 0L) HvColors.HpBar else MaterialTheme.colorScheme.tertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = stringResource(R.string.character_exp_remaining, AttributeExpCalculator.formatExp(remainingExp)),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (hasEnoughExp) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
                     Text(
-                        text = if (pendingExpCost >= 0L) {
-                            stringResource(R.string.character_exp_cost, AttributeExpCalculator.formatExp(pendingExpCost))
-                        } else {
-                            stringResource(R.string.character_exp_refund, AttributeExpCalculator.formatExp(-pendingExpCost))
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (pendingExpCost <= 0L) HvColors.HpBar else MaterialTheme.colorScheme.tertiary,
-                    )
-                    Text(
-                        text = stringResource(R.string.character_exp_remaining, AttributeExpCalculator.formatExp(remainingExp)),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (hasEnoughExp) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        text = stringResource(R.string.character_tap_edit_hint),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-
-            Text(
-                text = stringResource(R.string.character_tap_edit_hint),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                modifier = Modifier.padding(top = 2.dp),
-            )
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
             Row(modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {

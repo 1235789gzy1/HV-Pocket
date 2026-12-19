@@ -1,14 +1,20 @@
 package com.hentaiverse.app.feature.settings.presentation
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Base64
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.rememberScrollState
@@ -18,8 +24,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
@@ -29,12 +37,15 @@ import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -44,14 +55,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
+import coil3.compose.AsyncImage
 import com.hentaiverse.app.BuildConfig
 import com.hentaiverse.app.R
+import com.hentaiverse.app.core.data.preferences.AppPreferences
+import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
+import com.hentaiverse.app.core.network.HvHttpClient
 import com.hentaiverse.app.core.network.SessionCookieJar
+import com.hentaiverse.app.feature.bazaar.data.BazaarSubPagesParser
+import com.hentaiverse.app.feature.bazaar.data.MoogleMailDao
 import com.hentaiverse.app.feature.character.data.EquipStatEntry
 import com.hentaiverse.app.feature.character.data.EquipStatGroup
 import com.hentaiverse.app.feature.character.data.EquipmentDetail
@@ -61,19 +80,175 @@ import com.hentaiverse.app.feature.settings.data.AppUpdateChecker
 import com.hentaiverse.app.feature.settings.data.UpdateCheckResult
 import com.hentaiverse.app.navigation.Screen
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.jsoup.Jsoup
+import java.io.File
 import javax.inject.Inject
+
+data class AccountProfileUiState(
+    val isInferringFromMail: Boolean = false,
+    val avatarVersion: Long = 0L,
+)
 
 @HiltViewModel
 class AccountViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val cookieJar: SessionCookieJar,
+    private val prefsRepo: AppPreferencesRepository,
+    private val moogleMailDao: MoogleMailDao,
+    private val httpClient: HvHttpClient,
+    private val mailParser: BazaarSubPagesParser,
 ) : ViewModel() {
+
+    val prefs: StateFlow<AppPreferences> = prefsRepo.prefs.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = AppPreferences(),
+    )
+
+    private val _uiState = MutableStateFlow(AccountProfileUiState())
+    val uiState: StateFlow<AccountProfileUiState> = _uiState.asStateFlow()
+
+    fun getMemberId(): String? = cookieJar.getMemberId()
     fun getAccountSummary(): String? = cookieJar.getAccountSummary()
     fun hasSession(): Boolean = cookieJar.hasValidSession()
-    fun logout() = cookieJar.clearAll()
+
+    fun syncCookiesToWebView() {
+        runCatching {
+            val cm = CookieManager.getInstance()
+            cm.setAcceptCookie(true)
+            cookieJar.exportPersistedCookies().forEach { c ->
+                val cookieStr = "${c.name}=${c.value}; domain=${c.domain}; path=${c.path}"
+                cm.setCookie("https://forums.e-hentai.org/", cookieStr)
+                cm.setCookie("https://e-hentai.org/", cookieStr)
+            }
+            cm.flush()
+        }
+    }
+
+    /**
+     * 免 CF 自动推测用户名：
+     * 1) 优先读取本地已缓存的莫古力邮件（已发邮件的 From / 已读邮件的 To）；
+     * 2) 若本地尚无详情，则静默读取 1 封已读或已发邮件（绝不触碰未读收件箱）。
+     */
+    fun resolveInferredUsernameIfNeeded() {
+        val uid = cookieJar.getMemberId() ?: return
+        if (!cookieJar.hasValidSession()) return
+        if (_uiState.value.isInferringFromMail) return
+        viewModelScope.launch {
+            val curPrefs = prefsRepo.prefs.first()
+            if (curPrefs.accountProfileUid == uid && curPrefs.accountInferredUsername.isNotBlank()) {
+                return@launch
+            }
+            _uiState.value = _uiState.value.copy(isInferringFromMail = true)
+            try {
+                // 1) 本地莫古力邮件数据库（0 网络请求）
+                val cached = withContext(Dispatchers.IO) { moogleMailDao.getAll() }
+                val fromDb = cached.firstOrNull { it.hasDetail && it.folder == "sent" && it.detailFrom.isNotBlank() }
+                    ?.detailFrom?.trim()
+                    ?: cached.firstOrNull { it.hasDetail && (it.folder == "read" || it.folder == "inbox") && it.detailTo.isNotBlank() }
+                        ?.detailTo?.trim()
+                if (!fromDb.isNullOrBlank()) {
+                    prefsRepo.saveInferredUsername(uid, fromDb)
+                    return@launch
+                }
+
+                // 2) 静默查询 1 封已读或已发邮件（不碰未读邮件）
+                val fetched = withContext(Dispatchers.IO) {
+                    fetchUsernameFromSafeMailFolder("read")
+                        ?: fetchUsernameFromSafeMailFolder("sent")
+                }
+                if (!fetched.isNullOrBlank()) {
+                    prefsRepo.saveInferredUsername(uid, fetched)
+                }
+            } finally {
+                _uiState.value = _uiState.value.copy(isInferringFromMail = false)
+            }
+        }
+    }
+
+    private suspend fun fetchUsernameFromSafeMailFolder(folder: String): String? {
+        val listUrl = "https://hentaiverse.org/?s=Bazaar&ss=mm&filter=$folder"
+        val listRes = httpClient.getPersistent(listUrl)
+        if (!listRes.isSuccess) return null
+        val listPage = mailParser.parseMoogleMailList(listRes.body, fallbackFilter = folder)
+        val firstMail = listPage.messages.firstOrNull { it.detailUrl.isNotBlank() } ?: return null
+        val detailRes = httpClient.getPersistent(firstMail.detailUrl)
+        if (!detailRes.isSuccess) return null
+        val doc = Jsoup.parse(detailRes.body)
+        val targetLabel = if (folder == "sent") "From:" else "To:"
+        doc.select("#mmail_left tr").forEach { tr ->
+            val label = tr.selectFirst("td")?.text()?.trim().orEmpty()
+            if (label.equals(targetLabel, ignoreCase = true)) {
+                val value = tr.selectFirst("input[value]")?.attr("value")?.trim()
+                if (!value.isNullOrBlank()) return value
+            }
+        }
+        return null
+    }
+
+    fun saveForumProfileFromWebView(
+        username: String,
+        avatarDataUri: String?,
+        avatarUrl: String?,
+        onSaved: (String) -> Unit,
+    ) {
+        val uid = cookieJar.getMemberId() ?: return
+        val cleanName = username.trim()
+        if (cleanName.isBlank()) return
+        viewModelScope.launch {
+            val savedAvatarPath = withContext(Dispatchers.IO) {
+                saveAvatarLocally(uid, avatarDataUri, avatarUrl)
+            }
+            prefsRepo.saveForumProfile(uid = uid, username = cleanName, avatarPath = savedAvatarPath)
+            _uiState.value = _uiState.value.copy(avatarVersion = System.currentTimeMillis())
+            onSaved(cleanName)
+        }
+    }
+
+    private suspend fun saveAvatarLocally(uid: String, dataUri: String?, fallbackUrl: String?): String? {
+        val outFile = File(appContext.filesDir, "forum_avatar_$uid.img")
+        if (!dataUri.isNullOrBlank() && dataUri.startsWith("data:image", ignoreCase = true)) {
+            val commaIdx = dataUri.indexOf(',')
+            if (commaIdx > 0) {
+                val bytes = runCatching {
+                    Base64.decode(dataUri.substring(commaIdx + 1), Base64.DEFAULT)
+                }.getOrNull()
+                if (bytes != null && bytes.size > 64) {
+                    runCatching { outFile.writeBytes(bytes) }.onSuccess { return outFile.absolutePath }
+                }
+            }
+        }
+        if (!fallbackUrl.isNullOrBlank() && fallbackUrl.startsWith("http", ignoreCase = true)) {
+            val bytes = runCatching { httpClient.getBytes(fallbackUrl) }.getOrNull()
+            if (bytes != null && bytes.size > 64) {
+                runCatching { outFile.writeBytes(bytes) }.onSuccess { return outFile.absolutePath }
+            }
+        }
+        return null
+    }
+
+    fun logout() {
+        val uid = cookieJar.getMemberId()
+        cookieJar.clearAll()
+        viewModelScope.launch {
+            prefsRepo.clearAccountProfile()
+            if (!uid.isNullOrBlank()) {
+                withContext(Dispatchers.IO) {
+                    runCatching { File(appContext.filesDir, "forum_avatar_$uid.img").delete() }
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -82,8 +257,35 @@ fun AccountSettingsScreen(
     navController: NavController,
     viewModel: AccountViewModel = hiltViewModel(),
 ) {
-    val summary = viewModel.getAccountSummary()
+    val prefs by viewModel.prefs.collectAsStateWithLifecycle()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val memberId = viewModel.getMemberId()
     val hasSession = viewModel.hasSession()
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val copiedToast = stringResource(R.string.account_copied)
+
+    val uidMatches = !memberId.isNullOrBlank() && prefs.accountProfileUid == memberId
+    val inferredUsername = if (uidMatches) prefs.accountInferredUsername.takeIf { it.isNotBlank() } else null
+    val forumUsername = if (uidMatches) prefs.accountForumUsername.takeIf { it.isNotBlank() } else null
+    val avatarFile = remember(uidMatches, prefs.accountForumAvatarPath, uiState.avatarVersion) {
+        if (uidMatches && prefs.accountForumAvatarPath.isNotBlank()) {
+            File(prefs.accountForumAvatarPath).takeIf { it.exists() && it.length() > 0L }
+        } else null
+    }
+
+    var showForumFetchDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(memberId, hasSession) {
+        if (hasSession && !memberId.isNullOrBlank()) {
+            viewModel.resolveInferredUsernameIfNeeded()
+        }
+    }
+
+    fun copyValue(text: String) {
+        clipboard.setText(AnnotatedString(text))
+        Toast.makeText(context, copiedToast, Toast.LENGTH_SHORT).show()
+    }
 
     Scaffold(
         topBar = {
@@ -99,20 +301,109 @@ fun AccountSettingsScreen(
         }
     ) { ip ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(ip).padding(16.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(ip)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = if (hasSession) stringResource(R.string.account_logged_in)
-                        else stringResource(R.string.account_not_logged_in),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    if (summary != null) {
-                        Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        if (avatarFile != null) {
+                            AsyncImage(
+                                model = "${avatarFile.absolutePath}?v=${uiState.avatarVersion}",
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(54.dp)
+                                    .clip(CircleShape),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.AccountCircle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(54.dp),
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = if (hasSession) stringResource(R.string.account_logged_in)
+                                else stringResource(R.string.account_not_logged_in),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            if (!memberId.isNullOrBlank()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = "UID: $memberId",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    IconButton(
+                                        onClick = { copyValue(memberId) },
+                                        modifier = Modifier.size(24.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.ContentCopy,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
+
+                    if (hasSession && !memberId.isNullOrBlank()) {
+                        HorizontalDivider()
+
+                        AccountCopyableFieldRow(
+                            label = stringResource(R.string.account_inferred_username),
+                            subtitle = stringResource(R.string.account_inferred_username_hint),
+                            value = inferredUsername,
+                            isLoading = uiState.isInferringFromMail && inferredUsername == null,
+                            onCopy = { copyValue(it) },
+                        )
+
+                        AccountCopyableFieldRow(
+                            label = stringResource(R.string.account_forum_username),
+                            subtitle = null,
+                            value = forumUsername,
+                            isLoading = false,
+                            onCopy = { copyValue(it) },
+                        )
+
+                        FilledTonalButton(
+                            onClick = {
+                                viewModel.syncCookiesToWebView()
+                                showForumFetchDialog = true
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CloudDownload,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.account_forum_fetch_btn))
+                        }
+                    }
+
                     Text(
                         stringResource(R.string.account_cookie_desc),
                         style = MaterialTheme.typography.bodySmall,
@@ -135,6 +426,234 @@ fun AccountSettingsScreen(
                 ),
             ) {
                 Text(stringResource(R.string.account_logout_relogin))
+            }
+        }
+    }
+
+    if (showForumFetchDialog && !memberId.isNullOrBlank()) {
+        ForumProfileFetchDialog(
+            memberId = memberId,
+            onExtracted = { username, avatarDataUri, avatarUrl ->
+                showForumFetchDialog = false
+                viewModel.saveForumProfileFromWebView(
+                    username = username,
+                    avatarDataUri = avatarDataUri,
+                    avatarUrl = avatarUrl,
+                ) { savedName ->
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.account_forum_fetch_success, savedName),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            },
+            onDismiss = { showForumFetchDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun AccountCopyableFieldRow(
+    label: String,
+    subtitle: String?,
+    value: String?,
+    isLoading: Boolean,
+    onCopy: (String) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (!value.isNullOrBlank()) Modifier.clickable { onCopy(value) } else Modifier,
+            )
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (isLoading) {
+                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 1.8.dp)
+            } else {
+                Text(
+                    text = value ?: "-",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (!value.isNullOrBlank()) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (!value.isNullOrBlank()) MaterialTheme.colorScheme.onSurface
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!value.isNullOrBlank()) {
+                    IconButton(
+                        onClick = { onCopy(value) },
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ContentCopy,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun ForumProfileFetchDialog(
+    memberId: String,
+    onExtracted: (username: String, avatarDataUri: String?, avatarUrl: String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val profileUrl = "https://forums.e-hentai.org/index.php?showuser=$memberId"
+    var isPageLoading by remember { mutableStateOf(true) }
+    val extractedOnce = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .fillMaxHeight(0.82f),
+            shape = MaterialTheme.shapes.large,
+            tonalElevation = 6.dp,
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.account_forum_fetch_dialog_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.account_forum_fetch_dialog_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                )
+                if (isPageLoading) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                }
+                HorizontalDivider(modifier = Modifier.padding(top = 6.dp))
+                AndroidView(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.loadWithOverviewMode = true
+                            settings.useWideViewPort = true
+                            val bridge = object {
+                                @JavascriptInterface
+                                fun onProfileResult(username: String, avatarDataUri: String, avatarUrl: String) {
+                                    val clean = username.trim()
+                                    if (clean.isNotEmpty() && extractedOnce.compareAndSet(false, true)) {
+                                        post {
+                                            onExtracted(
+                                                clean,
+                                                avatarDataUri.takeIf { it.isNotBlank() },
+                                                avatarUrl.takeIf { it.isNotBlank() },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            addJavascriptInterface(bridge, "HvForumBridge")
+                            webViewClient = object : WebViewClient() {
+                                override fun onPageFinished(view: WebView, url: String?) {
+                                    isPageLoading = false
+                                    if (url.orEmpty().contains("forums.e-hentai.org", ignoreCase = true)) {
+                                        val js = """
+                                            (function() {
+                                              var title = document.title || '';
+                                              if (/just a moment|attention required|cloudflare/i.test(title)) return;
+                                              if (document.getElementById('challenge-form') || document.getElementById('turnstile-wrapper')) return;
+                                              var name = '';
+                                              var pn = document.getElementById('profilename');
+                                              if (pn && pn.innerText) name = pn.innerText.trim();
+                                              if (!name) {
+                                                var ul = document.querySelector('#userlinks a[href*="showuser=$memberId"]');
+                                                if (ul && ul.innerText) name = ul.innerText.trim();
+                                              }
+                                              if (!name) {
+                                                var m = title.match(/Viewing Profile:\s*(.+?)(?:\s*[-–|]|$)/i);
+                                                if (m && m[1]) name = m[1].trim();
+                                              }
+                                              if (!name) {
+                                                var ulAny = document.querySelector('#userlinks b a');
+                                                if (ulAny && ulAny.innerText) name = ulAny.innerText.trim();
+                                              }
+                                              if (!name) return;
+                                              var avEl = document.querySelector('img[src*="/uploads/av-"]')
+                                                || document.querySelector('img[alt*="Avatar" i]')
+                                                || document.querySelector('.avatar img')
+                                                || document.querySelector('td.row2 img[src*="uploads/"]');
+                                              var avUrl = avEl ? (avEl.src || '') : '';
+                                              if (avUrl) {
+                                                fetch(avUrl, { credentials: 'include' })
+                                                  .then(function(r) { return r.blob(); })
+                                                  .then(function(b) {
+                                                    var fr = new FileReader();
+                                                    fr.onloadend = function() {
+                                                      HvForumBridge.onProfileResult(name, fr.result || '', avUrl);
+                                                    };
+                                                    fr.onerror = function() {
+                                                      HvForumBridge.onProfileResult(name, '', avUrl);
+                                                    };
+                                                    fr.readAsDataURL(b);
+                                                  })
+                                                  .catch(function() {
+                                                    HvForumBridge.onProfileResult(name, '', avUrl);
+                                                  });
+                                              } else {
+                                                HvForumBridge.onProfileResult(name, '', '');
+                                              }
+                                            })();
+                                        """.trimIndent()
+                                        view.evaluateJavascript(js, null)
+                                    }
+                                }
+                            }
+                            loadUrl(profileUrl)
+                        }
+                    },
+                )
             }
         }
     }

@@ -785,7 +785,22 @@ fun BazaarMoogleMailScreen(navController: NavController) {
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
-                                            if (msg.isArchivedLocally) {
+                                            if (msg.isReturned || msg.isRecalled) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(4.dp),
+                                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(
+                                                            if (msg.isReturned) R.string.sub_mm_tag_returned
+                                                            else R.string.sub_mm_tag_recalled,
+                                                        ),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                                    )
+                                                }
+                                            } else if (msg.isArchivedLocally) {
                                                 Surface(
                                                     shape = RoundedCornerShape(4.dp),
                                                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -1388,6 +1403,8 @@ private fun translateMailServerMessage(message: String, language: String): Strin
             trimmed.contains("moved to your inventory", ignoreCase = true) -> "附件已领取至背包。"
         trimmed.contains("returned to sender", ignoreCase = true) -> "邮件已退回给发件人。"
         trimmed.contains("recalled", ignoreCase = true) -> "邮件已撤回。"
+        trimmed.contains("invalid or missing recipient", ignoreCase = true) ->
+            "收件人无效或为空：请填写对方的 E-Hentai 论坛用户名（非数字 UID / 人格名），且不能发给自己。"
         trimmed.contains("recipient", ignoreCase = true) && trimmed.contains("not found", ignoreCase = true) -> "未找到该收件人。"
         trimmed.contains("subject", ignoreCase = true) && trimmed.contains("required", ignoreCase = true) -> "请填写邮件主题。"
         else -> trimmed

@@ -48,12 +48,16 @@ object PrefKeys {
     /** 0f..1f — 战斗日志抽屉高度比例（0=收起，1=全展开，默认 0.44f） */
     val BATTLE_LOG_HEIGHT_FRACTION = floatPreferencesKey("battle_log_height_fraction")
     val BATTLE_SHOW_HIT_EFFECTS = booleanPreferencesKey("battle_show_hit_effects")
+    val BATTLE_SHOW_MONSTER_HP = booleanPreferencesKey("battle_show_monster_hp")
+    val BATTLE_SHORTEN_MONSTER_HP_BARS = booleanPreferencesKey("battle_shorten_monster_hp_bars")
     val BATTLE_SHOW_STATUS_BAR = booleanPreferencesKey("battle_show_status_bar")
     val BATTLE_SHOW_ENEMY_LIST = booleanPreferencesKey("battle_show_enemy_list")
     val BATTLE_SHOW_QUICK_BAR = booleanPreferencesKey("battle_show_quick_bar")
     val BATTLE_SHOW_ACTION_BAR = booleanPreferencesKey("battle_show_action_bar")
     val BATTLE_SHOW_LOG_DRAWER = booleanPreferencesKey("battle_show_log_drawer")
     val BATTLE_SHOW_CUSTOM_BAR = booleanPreferencesKey("battle_show_custom_bar")
+    val BATTLE_SHORTCUT_COLUMNS = intPreferencesKey("battle_shortcut_columns")
+    val BATTLE_SHORTCUT_ROWS = intPreferencesKey("battle_shortcut_rows")
     /** 逗号分隔的 BattleModuleSlot.key 顺序 */
     val BATTLE_LAYOUT_ORDER = stringPreferencesKey("battle_layout_order")
     /** "name" | "effect" | "both" — 装备前/后缀展示方式（默认 both: 名称(效果)） */
@@ -108,6 +112,15 @@ object PrefKeys {
     val WEBDAV_USER     = stringPreferencesKey("webdav_user")
     val WEBDAV_PASS     = stringPreferencesKey("webdav_pass")
     val WEBDAV_FILENAME = stringPreferencesKey("webdav_filename")
+    val WEBDAV_AUTO_BACKUP_ENABLED = booleanPreferencesKey("webdav_auto_backup_enabled")
+    val WEBDAV_AUTO_BACKUP_INTERVAL_VALUE = intPreferencesKey("webdav_auto_backup_interval_value")
+    val WEBDAV_AUTO_BACKUP_INTERVAL_UNIT = stringPreferencesKey("webdav_auto_backup_interval_unit")
+    val WEBDAV_LAST_AUTO_BACKUP_MILLIS = androidx.datastore.preferences.core.longPreferencesKey("webdav_last_auto_backup_millis")
+    val BACKUP_EXPORT_OPTIONS_JSON = stringPreferencesKey("backup_export_options_json")
+    val ACCOUNT_PROFILE_UID = stringPreferencesKey("account_profile_uid")
+    val ACCOUNT_INFERRED_USERNAME = stringPreferencesKey("account_inferred_username")
+    val ACCOUNT_FORUM_USERNAME = stringPreferencesKey("account_forum_username")
+    val ACCOUNT_FORUM_AVATAR_PATH = stringPreferencesKey("account_forum_avatar_path")
 }
 
 /** 战斗界面可自由排序的五大模块槽位。 */
@@ -151,12 +164,18 @@ data class AppPreferences(
     val battleBuffDisplay: String = "icon",
     val battleLogHeightFraction: Float = 0.44f,
     val battleShowHitEffects: Boolean = true,
+    val battleShowMonsterHp: Boolean = true,
+    val battleShortenMonsterHpBars: Boolean = true,
     val battleShowStatusBar: Boolean = true,
     val battleShowEnemyList: Boolean = true,
     val battleShowQuickBar: Boolean = true,
     val battleShowActionBar: Boolean = true,
     val battleShowLogDrawer: Boolean = true,
     val battleShowCustomBar: Boolean = false,
+    /** 战斗快捷按钮栏每行列数（0 = 自动按数量均分，1..4 = 固定列数）。 */
+    val battleShortcutColumns: Int = 0,
+    /** 战斗快捷按钮栏显示行数（1..3 = 固定行数，0 = 自动换行铺开）。 */
+    val battleShortcutRows: Int = 1,
     val battleLayoutOrder: List<BattleModuleSlot> = BattleModuleSlot.DEFAULT_ORDER,
     val equipAffixDisplay: String = "both",
     val lastMainHandName: String = "",
@@ -200,7 +219,16 @@ data class AppPreferences(
     val webdavUrl: String   = "",
     val webdavUser: String  = "",
     val webdavPass: String  = "",
-    val webdavFileName: String = "hentaiverse_backup.json",
+    val webdavFileName: String = "hentaiverse_backup.zip",
+    val webdavAutoBackupEnabled: Boolean = false,
+    val webdavAutoBackupIntervalValue: Int = 1,
+    val webdavAutoBackupIntervalUnit: String = "day",
+    val webdavLastAutoBackupMillis: Long = 0L,
+    val backupExportOptionsJson: String = "",
+    val accountProfileUid: String = "",
+    val accountInferredUsername: String = "",
+    val accountForumUsername: String = "",
+    val accountForumAvatarPath: String = "",
 ) {
     /** 按 UTC 日期返回当日有效遭遇战计数（跨 UTC 0 点自动归零）。 */
     fun effectiveEncounterDailyCount(nowUtcDate: String = currentUtcDateString()): Int =
@@ -266,12 +294,16 @@ class AppPreferencesRepository @Inject constructor(
             battleBuffDisplay = p[PrefKeys.BATTLE_BUFF_DISPLAY] ?: "icon",
             battleLogHeightFraction = (p[PrefKeys.BATTLE_LOG_HEIGHT_FRACTION] ?: 0.44f).coerceIn(0f, 1f),
             battleShowHitEffects = p[PrefKeys.BATTLE_SHOW_HIT_EFFECTS] ?: true,
+            battleShowMonsterHp = p[PrefKeys.BATTLE_SHOW_MONSTER_HP] ?: true,
+            battleShortenMonsterHpBars = p[PrefKeys.BATTLE_SHORTEN_MONSTER_HP_BARS] ?: true,
             battleShowStatusBar = p[PrefKeys.BATTLE_SHOW_STATUS_BAR] ?: true,
             battleShowEnemyList = p[PrefKeys.BATTLE_SHOW_ENEMY_LIST] ?: true,
             battleShowQuickBar = p[PrefKeys.BATTLE_SHOW_QUICK_BAR] ?: true,
             battleShowActionBar = p[PrefKeys.BATTLE_SHOW_ACTION_BAR] ?: true,
             battleShowLogDrawer = p[PrefKeys.BATTLE_SHOW_LOG_DRAWER] ?: true,
             battleShowCustomBar = p[PrefKeys.BATTLE_SHOW_CUSTOM_BAR] ?: false,
+            battleShortcutColumns = (p[PrefKeys.BATTLE_SHORTCUT_COLUMNS] ?: 0).coerceIn(0, 4),
+            battleShortcutRows = (p[PrefKeys.BATTLE_SHORTCUT_ROWS] ?: 1).coerceIn(0, 3),
             battleLayoutOrder = BattleModuleSlot.parseOrder(p[PrefKeys.BATTLE_LAYOUT_ORDER]),
             equipAffixDisplay = p[PrefKeys.EQUIP_AFFIX_DISPLAY] ?: "both",
             lastMainHandName = p[PrefKeys.LAST_MAIN_HAND_NAME] ?: "",
@@ -313,7 +345,16 @@ class AppPreferencesRepository @Inject constructor(
             webdavUrl    = p[PrefKeys.WEBDAV_URL]    ?: "",
             webdavUser   = p[PrefKeys.WEBDAV_USER]   ?: "",
             webdavPass   = p[PrefKeys.WEBDAV_PASS]   ?: "",
-            webdavFileName = (p[PrefKeys.WEBDAV_FILENAME] ?: "").ifBlank { "hentaiverse_backup.json" },
+            webdavFileName = (p[PrefKeys.WEBDAV_FILENAME] ?: "").ifBlank { "hentaiverse_backup.zip" },
+            webdavAutoBackupEnabled = p[PrefKeys.WEBDAV_AUTO_BACKUP_ENABLED] ?: false,
+            webdavAutoBackupIntervalValue = (p[PrefKeys.WEBDAV_AUTO_BACKUP_INTERVAL_VALUE] ?: 1).coerceAtLeast(1),
+            webdavAutoBackupIntervalUnit = (p[PrefKeys.WEBDAV_AUTO_BACKUP_INTERVAL_UNIT] ?: "day").ifBlank { "day" },
+            webdavLastAutoBackupMillis = p[PrefKeys.WEBDAV_LAST_AUTO_BACKUP_MILLIS] ?: 0L,
+            backupExportOptionsJson = p[PrefKeys.BACKUP_EXPORT_OPTIONS_JSON] ?: "",
+            accountProfileUid = p[PrefKeys.ACCOUNT_PROFILE_UID] ?: "",
+            accountInferredUsername = p[PrefKeys.ACCOUNT_INFERRED_USERNAME] ?: "",
+            accountForumUsername = p[PrefKeys.ACCOUNT_FORUM_USERNAME] ?: "",
+            accountForumAvatarPath = p[PrefKeys.ACCOUNT_FORUM_AVATAR_PATH] ?: "",
         )
     }
 
@@ -338,6 +379,10 @@ class AppPreferencesRepository @Inject constructor(
         context.dataStore.edit { it[PrefKeys.BATTLE_LOG_HEIGHT_FRACTION] = fraction.coerceIn(0f, 1f) }
     suspend fun setBattleShowHitEffects(enabled: Boolean) =
         context.dataStore.edit { it[PrefKeys.BATTLE_SHOW_HIT_EFFECTS] = enabled }
+    suspend fun setBattleShowMonsterHp(enabled: Boolean) =
+        context.dataStore.edit { it[PrefKeys.BATTLE_SHOW_MONSTER_HP] = enabled }
+    suspend fun setBattleShortenMonsterHpBars(enabled: Boolean) =
+        context.dataStore.edit { it[PrefKeys.BATTLE_SHORTEN_MONSTER_HP_BARS] = enabled }
     suspend fun setBattleShowStatusBar(enabled: Boolean) =
         context.dataStore.edit { it[PrefKeys.BATTLE_SHOW_STATUS_BAR] = enabled }
     suspend fun setBattleShowEnemyList(enabled: Boolean) =
@@ -350,6 +395,11 @@ class AppPreferencesRepository @Inject constructor(
         context.dataStore.edit { it[PrefKeys.BATTLE_SHOW_LOG_DRAWER] = enabled }
     suspend fun setBattleShowCustomBar(enabled: Boolean) =
         context.dataStore.edit { it[PrefKeys.BATTLE_SHOW_CUSTOM_BAR] = enabled }
+    suspend fun setBattleShortcutLayout(columns: Int, rows: Int) =
+        context.dataStore.edit {
+            it[PrefKeys.BATTLE_SHORTCUT_COLUMNS] = columns.coerceIn(0, 4)
+            it[PrefKeys.BATTLE_SHORTCUT_ROWS] = rows.coerceIn(0, 3)
+        }
     suspend fun setBattleLayoutOrder(order: List<BattleModuleSlot>) =
         context.dataStore.edit { it[PrefKeys.BATTLE_LAYOUT_ORDER] = BattleModuleSlot.serializeOrder(order) }
     suspend fun setEquipAffixDisplay(mode: String) = context.dataStore.edit { it[PrefKeys.EQUIP_AFFIX_DISPLAY] = mode }
@@ -449,8 +499,24 @@ class AppPreferencesRepository @Inject constructor(
         p[PrefKeys.WEBDAV_URL] = url.trim().trimEnd('/')
         p[PrefKeys.WEBDAV_USER] = user.trim()
         p[PrefKeys.WEBDAV_PASS] = pass
-        p[PrefKeys.WEBDAV_FILENAME] = fileName.trim().ifBlank { "hentaiverse_backup.json" }
+        p[PrefKeys.WEBDAV_FILENAME] = fileName.trim().ifBlank { "hentaiverse_backup.zip" }
     }
+
+    suspend fun saveWebDavAutoBackupConfig(
+        enabled: Boolean,
+        intervalValue: Int,
+        intervalUnit: String,
+    ) = context.dataStore.edit { p ->
+        p[PrefKeys.WEBDAV_AUTO_BACKUP_ENABLED] = enabled
+        p[PrefKeys.WEBDAV_AUTO_BACKUP_INTERVAL_VALUE] = intervalValue.coerceIn(1, 9999)
+        p[PrefKeys.WEBDAV_AUTO_BACKUP_INTERVAL_UNIT] = intervalUnit.ifBlank { "day" }
+    }
+
+    suspend fun setWebDavLastAutoBackupMillis(millis: Long) =
+        context.dataStore.edit { it[PrefKeys.WEBDAV_LAST_AUTO_BACKUP_MILLIS] = millis }
+
+    suspend fun saveBackupExportOptionsJson(rawJson: String) =
+        context.dataStore.edit { it[PrefKeys.BACKUP_EXPORT_OPTIONS_JSON] = rawJson }
 
     suspend fun restoreCoreSettings(
         language: String,
@@ -510,5 +576,36 @@ class AppPreferencesRepository @Inject constructor(
         p[PrefKeys.PROXY_PORT] = proxyPort
         p[PrefKeys.PROXY_USER] = proxyUser
         p[PrefKeys.PROXY_PASS] = proxyPass
+    }
+
+    suspend fun saveInferredUsername(uid: String, username: String) = context.dataStore.edit { p ->
+        val prevUid = p[PrefKeys.ACCOUNT_PROFILE_UID] ?: ""
+        if (prevUid != uid) {
+            p[PrefKeys.ACCOUNT_PROFILE_UID] = uid
+            p[PrefKeys.ACCOUNT_FORUM_USERNAME] = ""
+            p[PrefKeys.ACCOUNT_FORUM_AVATAR_PATH] = ""
+        }
+        p[PrefKeys.ACCOUNT_INFERRED_USERNAME] = username.trim()
+    }
+
+    suspend fun saveForumProfile(uid: String, username: String, avatarPath: String?) = context.dataStore.edit { p ->
+        val prevUid = p[PrefKeys.ACCOUNT_PROFILE_UID] ?: ""
+        if (prevUid != uid) {
+            p[PrefKeys.ACCOUNT_PROFILE_UID] = uid
+            p[PrefKeys.ACCOUNT_INFERRED_USERNAME] = ""
+        }
+        if (username.isNotBlank()) {
+            p[PrefKeys.ACCOUNT_FORUM_USERNAME] = username.trim()
+        }
+        if (!avatarPath.isNullOrBlank()) {
+            p[PrefKeys.ACCOUNT_FORUM_AVATAR_PATH] = avatarPath
+        }
+    }
+
+    suspend fun clearAccountProfile() = context.dataStore.edit { p ->
+        p[PrefKeys.ACCOUNT_PROFILE_UID] = ""
+        p[PrefKeys.ACCOUNT_INFERRED_USERNAME] = ""
+        p[PrefKeys.ACCOUNT_FORUM_USERNAME] = ""
+        p[PrefKeys.ACCOUNT_FORUM_AVATAR_PATH] = ""
     }
 }

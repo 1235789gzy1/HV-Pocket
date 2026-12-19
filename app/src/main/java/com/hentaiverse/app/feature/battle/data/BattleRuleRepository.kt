@@ -73,61 +73,101 @@ object BattleRuleCodec {
 class BattleRuleRepository @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
-    val rules: Flow<List<BattleRule>> = context.battleRulesDataStore.data.map { prefs ->
-        val raw = prefs[KEY_RULES_JSON]
-        if (raw.isNullOrBlank()) {
-            BattleRuleEngine.defaultPresets()
-        } else {
-            BattleRuleCodec.decodeImportedRules(raw)
-                .onFailure { Timber.w(it, "Failed to decode battle rules; falling back to defaults") }
-                .getOrElse { BattleRuleEngine.defaultPresets() }
+    private fun decodeWorldRules(raw: String?): List<BattleRule> {
+        val trimmed = raw?.trim()
+        return when {
+            trimmed == null -> BattleRuleEngine.initialDefaultRules()
+            trimmed.isEmpty() || trimmed == "[]" -> emptyList()
+            else -> BattleRuleCodec.decodeImportedRules(trimmed)
+                .onFailure { Timber.w(it, "Failed to decode battle rules; returning empty list") }
+                .getOrElse { emptyList() }
         }
     }
 
-    suspend fun saveRules(list: List<BattleRule>) {
+    /** 主世界战斗规则流（兼容旧调用方）。 */
+    val rules: Flow<List<BattleRule>> = context.battleRulesDataStore.data.map { prefs ->
+        decodeWorldRules(prefs[KEY_RULES_JSON])
+    }
+
+    /** 异世界（赛季服）战斗规则流，与主世界完全隔离。 */
+    val isekaiRules: Flow<List<BattleRule>> = context.battleRulesDataStore.data.map { prefs ->
+        decodeWorldRules(prefs[KEY_RULES_JSON_ISEKAI])
+    }
+
+    fun rulesForWorld(isIsekai: Boolean): Flow<List<BattleRule>> =
+        if (isIsekai) isekaiRules else rules
+
+    private fun keyForWorld(isIsekai: Boolean): Preferences.Key<String> =
+        if (isIsekai) KEY_RULES_JSON_ISEKAI else KEY_RULES_JSON
+
+    suspend fun saveRules(list: List<BattleRule>, isIsekai: Boolean = false) {
         val encoded = BattleRuleCodec.encodeForLocalStorage(list)
-        context.battleRulesDataStore.edit { it[KEY_RULES_JSON] = encoded }
+        context.battleRulesDataStore.edit { it[keyForWorld(isIsekai)] = encoded }
     }
 
-    suspend fun toggleRule(ruleId: String, enabled: Boolean) {
-        val current = rules.first()
-        saveRules(current.map { if (it.id == ruleId) it.copy(enabled = enabled) else it })
+    suspend fun toggleRule(ruleId: String, enabled: Boolean, isIsekai: Boolean = false) {
+        val current = rulesForWorld(isIsekai).first()
+        saveRules(current.map { if (it.id == ruleId) it.copy(enabled = enabled) else it }, isIsekai)
     }
 
-    suspend fun addRule(rule: BattleRule) {
-        val current = rules.first()
-        saveRules(current + rule)
+    suspend fun addRule(rule: BattleRule, isIsekai: Boolean = false) {
+        val current = rulesForWorld(isIsekai).first()
+        saveRules(current + rule, isIsekai)
     }
 
-    suspend fun updateRule(rule: BattleRule) {
-        val current = rules.first()
+    suspend fun updateRule(rule: BattleRule, isIsekai: Boolean = false) {
+        val current = rulesForWorld(isIsekai).first()
         val exists = current.any { it.id == rule.id }
         val updated = if (exists) {
             current.map { if (it.id == rule.id) rule else it }
         } else {
             current + rule
         }
-        saveRules(updated)
+        saveRules(updated, isIsekai)
     }
 
-    suspend fun deleteRule(ruleId: String) {
-        val current = rules.first()
-        saveRules(current.filterNot { it.id == ruleId })
+    suspend fun deleteRule(ruleId: String, isIsekai: Boolean = false) {
+        val current = rulesForWorld(isIsekai).first()
+        saveRules(current.filterNot { it.id == ruleId }, isIsekai)
     }
 
-    suspend fun moveRule(ruleId: String, delta: Int) {
-        val current = rules.first().toMutableList()
+    suspend fun moveRule(ruleId: String, delta: Int, isIsekai: Boolean = false) {
+        val current = rulesForWorld(isIsekai).first().toMutableList()
         val idx = current.indexOfFirst { it.id == ruleId }
         if (idx < 0) return
         val target = (idx + delta).coerceIn(0, current.lastIndex)
         if (target == idx) return
         val item = current.removeAt(idx)
         current.add(target, item)
-        saveRules(current)
+        saveRules(current, isIsekai)
+    }
+
+    /**
+     * 将一个世界的战斗规则与快捷按钮同步到另一个世界：
+     * - [overwrite] = true：完全覆盖目标世界配置；
+     * - [overwrite] = false：增量同步（保留目标世界已有规则，仅追加目标中不存在的规则，按 id 与同名同类型去重）。
+     */
+    suspend fun syncRulesBetweenWorlds(fromIsekai: Boolean, overwrite: Boolean = false): Int {
+        val source = rulesForWorld(fromIsekai).first()
+        if (overwrite) {
+            saveRules(source, isIsekai = !fromIsekai)
+            return source.size
+        }
+        val target = rulesForWorld(!fromIsekai).first()
+        val toAdd = source.filter { src ->
+            target.none { existing ->
+                existing.id == src.id ||
+                    (existing.name.isNotBlank() && existing.name == src.name && existing.triggerKind == src.triggerKind)
+            }
+        }
+        if (toAdd.isNotEmpty()) {
+            saveRules(target + toAdd, isIsekai = !fromIsekai)
+        }
+        return toAdd.size
     }
 
     /** 从剪贴板或文件 JSON 导入规则配置（兼容原生规则 JSON 与 JPX cfgBattle 配置），采用整体替换策略避免旧规则顶掉导入配置。 */
-    suspend fun importFromJson(rawJson: String): Result<Int> {
+    suspend fun importFromJson(rawJson: String, isIsekai: Boolean = false): Result<Int> {
         val parsed = if (JpxConfigImporter.isJpxConfig(rawJson)) {
             JpxConfigImporter.convert(rawJson).map { it.rules }
         } else {
@@ -145,15 +185,16 @@ class BattleRuleRepository @Inject constructor(
                 rule
             }
         }
-        saveRules(normalized)
+        saveRules(normalized, isIsekai)
         return Result.success(normalized.size)
     }
 
-    suspend fun resetDefaults() {
-        saveRules(BattleRuleEngine.defaultPresets())
+    suspend fun clearAllRules(isIsekai: Boolean = false) {
+        saveRules(emptyList(), isIsekai)
     }
 
     companion object {
         private val KEY_RULES_JSON = stringPreferencesKey("rules_json")
+        private val KEY_RULES_JSON_ISEKAI = stringPreferencesKey("rules_json_isekai")
     }
 }

@@ -358,6 +358,18 @@ sealed interface RuleTargetFilter {
     @Serializable
     @SerialName("elite")
     data object Elite : RuleTargetFilter
+
+    /**
+     * 按存活怪物列表位置选择（1-based）：
+     * - [reverse] = false（正序）：选第 [index] 只，超出存活数时自动顺延到最后一只；
+     * - [reverse] = true（倒序）：选倒数第 [index] 只，超出存活数时自动顺延到第一只。
+     */
+    @Serializable
+    @SerialName("position")
+    data class ByPosition(
+        val index: Int = 2,
+        val reverse: Boolean = false,
+    ) : RuleTargetFilter
 }
 
 /**
@@ -393,10 +405,26 @@ sealed interface RuleAction {
         val slotKey: String? = null,
     ) : RuleAction
 
-    /** 执行基础动作：attack / spirit / defend / focus */
+    /**
+     * 同时连续使用多个战斗物品（如「生命饮剂、法力饮剂、灵力饮剂」）。
+     * 当 [skipIfBuffActive] 为 true 时，若对应长效 Buff 已在玩家身上生效且剩余回合数 ≥ [refreshBelowTurns]（或为永久效果），则自动跳过；
+     * 剩余回合数 < [refreshBelowTurns]（默认 < 3 回合）或未生效时允许使用/提前续杯。
+     */
+    @Serializable
+    @SerialName("use_items_batch")
+    data class UseItemsBatch(
+        val itemQueries: List<String>,
+        val skipIfBuffActive: Boolean = true,
+        val refreshBelowTurns: Int = 3,
+    ) : RuleAction
+
+    /** 执行基础动作：attack / spirit / defend / focus（普通攻击可选 [targetFilter] 指定目标怪物） */
     @Serializable
     @SerialName("basic_action")
-    data class BasicAction(val mode: String) : RuleAction
+    data class BasicAction(
+        val mode: String,
+        val targetFilter: RuleTargetFilter? = null,
+    ) : RuleAction
 
     /** 预留 GUI 接口：弹出提醒对话框（例如血量过低时弹窗警告并暂停自动操作） */
     @Serializable
@@ -416,6 +444,11 @@ sealed interface RuleAction {
     @Serializable
     @SerialName("pause_hold")
     data class PauseHoldAttack(val message: String = "") : RuleAction
+
+    /** 立即停止所有正在运行的「循环判断（本轮）」与长按连击（不消耗回合）。 */
+    @Serializable
+    @SerialName("stop_all_loops")
+    data class StopAllLoops(val message: String = "") : RuleAction
 
     /** 播放系统提示音（不消耗回合，仅本机提醒）。 */
     @Serializable
@@ -452,10 +485,31 @@ enum class RuleAlertSound(val labelZh: String) {
     }
 }
 
+/** 规则触发方式：点击怪物自动评估 vs 战斗快捷按钮手动触发。 */
+@Serializable
+enum class RuleTriggerKind {
+    /** 点击/长按怪物时按优先级自动判断触发（默认，兼容历史规则）。 */
+    ENEMY_TAP,
+    /** 在战斗页快捷宏栏生成自定义按钮，按设定手势触发整棵条件树。 */
+    CUSTOM_BUTTON,
+}
+
+/** 自定义按钮防误触/触发手势。 */
+@Serializable
+enum class ButtonGestureMode {
+    /** 点击 X 次触发（1 次为单击直接触发，>1 次需在 3 秒内连点确认）。 */
+    TAP_COUNT,
+    /** 长按 X 秒触发（按住蓄力满后触发，中途松手取消）。 */
+    LONG_PRESS,
+}
+
 /**
  * 可嵌套的条件判断规则节点：
  * 当 [conditions] 按 [logic] 满足时，优先按顺序评估 [childRules]；
  * 若子规则均未命中可执行动作，则回退执行本节点自己的动作。
+ *
+ * 当 [triggerKind] 为 [RuleTriggerKind.CUSTOM_BUTTON] 时，该规则会在战斗快捷栏显示为独立按钮，
+ * 按 [buttonGestureMode] 手势触发并依次执行命中的子规则与本节点动作。
  *
  * 动作执行支持「多条」：
  * - [actions] 是新的多动作列表，按数组顺序依次执行；
@@ -472,10 +526,23 @@ data class BattleRule(
     val childRules: List<BattleRule> = emptyList(),
     val action: RuleAction? = null,
     val actions: List<RuleAction> = emptyList(),
+    val triggerKind: RuleTriggerKind = RuleTriggerKind.ENEMY_TAP,
+    val buttonLabel: String = "",
+    /** 自定义快捷按钮背景色（十六进制如 "#00838F"，留空则使用默认主题色）。 */
+    val buttonColorHex: String = "",
+    val buttonGestureMode: ButtonGestureMode = ButtonGestureMode.TAP_COUNT,
+    val buttonTapCount: Int = 1,
+    val buttonHoldSeconds: Float = 1.5f,
+    /** 为 true 时成为「循环判断（本轮）」积木：每回合重判条件并重复执行，换轮或条件不满足时自动停止重置。 */
+    val repeatInRound: Boolean = false,
 ) {
     /** 实际要执行的动作序列（自动兼容旧的单动作字段）。 */
     val effectiveActions: List<RuleAction>
         get() = if (actions.isNotEmpty()) actions else listOfNotNull(action)
+
+    /** 战斗快捷按钮显示名称（留空则回退规则名称）。 */
+    val effectiveButtonLabel: String
+        get() = buttonLabel.trim().ifBlank { name.trim().ifBlank { "快捷按钮" } }
 
     /** 写入动作时同时维护旧字段，保证回退旧版本也能读到第一个动作。 */
     fun withActions(newActions: List<RuleAction>): BattleRule = copy(
@@ -525,6 +592,12 @@ sealed interface BattleRuleDecision {
     ) : BattleRuleDecision
 
     data class PauseHoldAttack(
+        val ruleName: String,
+        val message: String,
+    ) : BattleRuleDecision
+
+    /** 立即停止所有正在运行的本轮循环与长按连击。 */
+    data class StopAllLoops(
         val ruleName: String,
         val message: String,
     ) : BattleRuleDecision

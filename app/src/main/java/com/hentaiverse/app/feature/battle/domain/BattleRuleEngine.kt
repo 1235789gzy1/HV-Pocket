@@ -104,9 +104,10 @@ object BattleRuleEngine {
         "infused flames" to setOf("infused flames", "infusion of flames", "火焰注入"),
         "infused frost" to setOf("infused frost", "infusion of frost", "冰霜缠绕"),
         "infused lightning" to setOf("infused lightning", "infusion of lightning", "雷电缠身"),
-        "infused storm" to setOf("infused storm", "infusion of storms", "暴风环绕"),
+        "infused storm" to setOf("infused storm", "infused storms", "infusion of storms", "暴风环绕"),
         "infused divinity" to setOf("infused divinity", "infusion of divinity", "神圣附体"),
         "infused darkness" to setOf("infused darkness", "infusion of darkness", "黑暗笼罩"),
+        "infused gaia" to setOf("infused gaia", "infusion of gaia", "大地附体"),
         // 装备触发效果：中英两种常见译名都要能命中规则条件
         "ether tap" to setOf("ether tap", "ethertap", "魔力回流", "以太汲取"),
         "bleeding wound" to setOf("bleeding wound", "bleeding", "流血", "流血伤口"),
@@ -129,11 +130,116 @@ object BattleRuleEngine {
      */
     fun evaluateAll(rules: List<BattleRule>, context: BattleRuleContext): List<BattleRuleDecision> {
         for (rule in rules) {
-            if (!rule.enabled) continue
+            if (!rule.enabled || rule.triggerKind != RuleTriggerKind.ENEMY_TAP) continue
             val decisions = evaluateRuleAll(rule, context)
             if (decisions.isNotEmpty()) return decisions
         }
         return emptyList()
+    }
+
+    /** 快捷按钮规则执行计划：先执行一次性动作，再对命中的「循环判断（本轮）」节点逐回合重判执行。 */
+    data class ButtonRulePlan(
+        val immediateDecisions: List<BattleRuleDecision>,
+        val loopNodes: List<BattleRule>,
+    )
+
+    /**
+     * 评估「战斗快捷按钮」触发的条件规则：
+     * - 若节点开启了 [BattleRule.repeatInRound]，将其加入 [ButtonRulePlan.loopNodes]，由执行层每回合拉取最新战场状态后重判；
+     * - 其余普通节点按顺序收集反馈 → 命中子规则 → 本节点战斗动作，作为一次性动作执行。
+     */
+    fun planButtonRule(rule: BattleRule, context: BattleRuleContext): ButtonRulePlan {
+        if (!rule.enabled) return ButtonRulePlan(emptyList(), emptyList())
+        if (!matchesConditions(rule.conditions, rule.logic, context)) {
+            return ButtonRulePlan(emptyList(), emptyList())
+        }
+        if (rule.repeatInRound) {
+            return ButtonRulePlan(immediateDecisions = emptyList(), loopNodes = listOf(rule))
+        }
+        val out = mutableListOf<BattleRuleDecision>()
+        val loops = mutableListOf<BattleRule>()
+        collectButtonPlan(rule, rule.effectiveButtonLabel, context, out, loops)
+        return ButtonRulePlan(immediateDecisions = out, loopNodes = loops)
+    }
+
+    /** 兼容单次求值入口（仅返回立即执行的决策列表）。 */
+    fun evaluateButtonRule(rule: BattleRule, context: BattleRuleContext): List<BattleRuleDecision> =
+        planButtonRule(rule, context).immediateDecisions
+
+    /**
+     * 对单个「循环判断（本轮）」积木节点执行**当前这一回合**的求值：
+     * 若本节点条件不再满足（例如存活怪数不再 > 0），返回空列表，执行层即停止循环。
+     */
+    fun evaluateLoopNodeTurn(loopNode: BattleRule, context: BattleRuleContext): List<BattleRuleDecision> {
+        if (!loopNode.enabled) return emptyList()
+        if (!matchesConditions(loopNode.conditions, loopNode.logic, context)) return emptyList()
+        return evaluateRuleAll(loopNode, context)
+    }
+
+    /**
+     * 点击怪物触发的增强评估：除返回本回合决策外，若命中的规则或子规则开启了 [BattleRule.repeatInRound]，
+     * 一并返回该循环节点，供执行层在本轮内继续重判循环。
+     */
+    fun evaluateTapWithLoop(rules: List<BattleRule>, context: BattleRuleContext): Pair<List<BattleRuleDecision>, BattleRule?> {
+        for (rule in rules) {
+            if (!rule.enabled || rule.triggerKind != RuleTriggerKind.ENEMY_TAP) continue
+            val hit = evaluateRuleWithLoop(rule, context)
+            if (hit != null) return hit
+        }
+        return emptyList<BattleRuleDecision>() to null
+    }
+
+    private fun evaluateRuleWithLoop(
+        rule: BattleRule,
+        context: BattleRuleContext,
+    ): Pair<List<BattleRuleDecision>, BattleRule?>? {
+        if (!matchesConditions(rule.conditions, rule.logic, context)) return null
+        for (child in rule.childRules) {
+            if (!child.enabled) continue
+            val childHit = evaluateRuleWithLoop(child, context)
+            if (childHit != null) {
+                val loopNode = childHit.second ?: if (rule.repeatInRound) rule else null
+                return childHit.first to loopNode
+            }
+        }
+        val selfDecisions = rule.effectiveActions.flatMap { action -> resolveActionList(rule.name, action, context) }
+        if (selfDecisions.isEmpty()) return null
+        return selfDecisions to if (rule.repeatInRound) rule else null
+    }
+
+    private fun collectButtonPlan(
+        node: BattleRule,
+        rootName: String,
+        context: BattleRuleContext,
+        out: MutableList<BattleRuleDecision>,
+        loops: MutableList<BattleRule>,
+    ) {
+        if (!node.enabled) return
+        if (!matchesConditions(node.conditions, node.logic, context)) return
+        if (node.repeatInRound) {
+            loops += node
+            return
+        }
+        val label = node.name.ifBlank { rootName }
+
+        val feedbackActions = node.effectiveActions.filter { isNonCombatFeedback(it) }
+        val combatActions = node.effectiveActions.filterNot { isNonCombatFeedback(it) }
+
+        feedbackActions.forEach { act -> out += resolveActionList(label, act, context) }
+        for (child in node.childRules) {
+            collectButtonPlan(child, rootName, context, out, loops)
+        }
+        combatActions.forEach { act -> out += resolveActionList(label, act, context) }
+    }
+
+    private fun isNonCombatFeedback(action: RuleAction): Boolean = when (action) {
+        is RuleAction.Vibrate,
+        is RuleAction.PlaySound,
+        is RuleAction.GuiToast,
+        is RuleAction.GuiAlert,
+        is RuleAction.PauseHoldAttack,
+        is RuleAction.StopAllLoops -> true
+        else -> false
     }
 
     private fun evaluateRuleAll(rule: BattleRule, context: BattleRuleContext): List<BattleRuleDecision> {
@@ -147,7 +253,7 @@ object BattleRuleEngine {
         }
 
         // 2. 子规则均未触发，则按顺序执行本规则的全部动作（无法执行的跳过）
-        return rule.effectiveActions.mapNotNull { action -> resolveAction(rule.name, action, context) }
+        return rule.effectiveActions.flatMap { action -> resolveActionList(rule.name, action, context) }
     }
 
     internal fun matchesConditions(
@@ -270,6 +376,34 @@ object BattleRuleEngine {
         return if (condition.negated) !raw else raw
     }
 
+    private fun resolveActionList(
+        ruleName: String,
+        action: RuleAction,
+        context: BattleRuleContext,
+    ): List<BattleRuleDecision> {
+        return when (action) {
+            is RuleAction.UseItemsBatch -> {
+                val threshold = action.refreshBelowTurns.coerceAtLeast(0)
+                action.itemQueries.mapNotNull { q ->
+                    if (action.skipIfBuffActive) {
+                        val buffName = BattleMacroEngine.defaultBuffForItem(q)
+                        if (buffName != null) {
+                            val activeEff = findMatchingEffect(context.playerEffects, buffName)
+                            if (activeEff != null) {
+                                val turnsLeft = activeEff.durationTurns
+                                if (turnsLeft == null || turnsLeft >= threshold) {
+                                    return@mapNotNull null
+                                }
+                            }
+                        }
+                    }
+                    resolveSingleItem(ruleName, q, slotKey = null, context = context)
+                }
+            }
+            else -> listOfNotNull(resolveAction(ruleName, action, context))
+        }
+    }
+
     private fun resolveAction(
         ruleName: String,
         action: RuleAction,
@@ -284,11 +418,18 @@ object BattleRuleEngine {
             }
         }
         is RuleAction.UseItem -> resolveSingleItem(ruleName, action.itemQuery, action.slotKey, context)
+        is RuleAction.UseItemsBatch -> resolveActionList(ruleName, action, context).firstOrNull()
         is RuleAction.BasicAction -> {
+            val target = if (action.mode.equals("attack", ignoreCase = true)) {
+                resolveTarget(action.targetFilter, context)
+            } else {
+                context.selectedEnemy ?: context.allEnemies.firstOrNull()
+            }
+            if (action.mode.equals("attack", ignoreCase = true) && target == null) return null
             BattleRuleDecision.RunBasicAction(
                 ruleName = ruleName,
                 mode = action.mode,
-                target = context.selectedEnemy ?: context.allEnemies.firstOrNull(),
+                target = target,
             )
         }
         is RuleAction.GuiAlert -> BattleRuleDecision.ShowGuiAlert(
@@ -302,6 +443,10 @@ object BattleRuleEngine {
             message = action.message,
         )
         is RuleAction.PauseHoldAttack -> BattleRuleDecision.PauseHoldAttack(
+            ruleName = ruleName,
+            message = action.message,
+        )
+        is RuleAction.StopAllLoops -> BattleRuleDecision.StopAllLoops(
             ruleName = ruleName,
             message = action.message,
         )
@@ -369,6 +514,14 @@ object BattleRuleEngine {
             RuleTargetFilter.LowestHp -> alive.minByOrNull { it.hpPercent }
             RuleTargetFilter.HighestHp -> alive.maxByOrNull { it.hpPercent }
             RuleTargetFilter.Elite -> alive.firstOrNull { it.isElite }
+            is RuleTargetFilter.ByPosition -> {
+                val n = targetFilter.index.coerceAtLeast(1)
+                if (!targetFilter.reverse) {
+                    alive[(n - 1).coerceAtMost(alive.lastIndex)]
+                } else {
+                    alive[(alive.size - n).coerceAtLeast(0)]
+                }
+            }
         }
     }
 
@@ -565,8 +718,23 @@ object BattleRuleEngine {
         return selfUses || rule.childRules.any { usesWeaponCondition(it) }
     }
 
-    /** 开箱即用的默认预设规则（低血量弹窗 + 四系元素法师通用循环：主手法杖 -> 补陷危 -> 按前缀顺序放 T3→T2→T1）。 */
-    fun defaultPresets(): List<BattleRule> = listOf(
+    /** 基础预设模板条目（按需添加到规则列表，每次构造自动分配全新 UUID）。 */
+    data class RulePresetTemplate(
+        val id: String,
+        val title: String,
+        val category: String,
+        val summary: String,
+        val triggerKind: RuleTriggerKind,
+        val buildRule: () -> BattleRule,
+    )
+
+    private fun uid(): String = java.util.UUID.randomUUID().toString()
+
+    /**
+     * 首次安装默认自带的唯一保底规则：低血量弹窗提醒 (HP < 30%) + 暂停长按连击。
+     * 其余流派循环与快捷按钮均由用户按需从「基础预设」中添加。
+     */
+    fun initialDefaultRules(): List<BattleRule> = listOf(
         BattleRule(
             id = "preset_low_hp_alert",
             name = "低血量弹窗提醒 (HP < 30%)",
@@ -575,109 +743,646 @@ object BattleRuleEngine {
             conditions = listOf(
                 RuleCondition.PlayerVitalCompare(VitalKind.HP, CompareOp.LT, 30),
             ),
-            action = RuleAction.GuiAlert(
-                title = "血量过低警告",
-                message = "当前生命值低于 30%，请及时使用回复道具或治疗法术！",
-                severity = GuiAlertSeverity.CRITICAL,
+            actions = listOf(
+                RuleAction.StopAllLoops("HP < 30% 已停止所有循环"),
+                RuleAction.GuiAlert(
+                    title = "血量过低警告",
+                    message = "当前生命值低于 30%，请及时使用回复道具或治疗法术！",
+                    severity = GuiAlertSeverity.CRITICAL,
+                ),
             ),
         ),
-        BattleRule(
-            id = "preset_elemental_mage_rotation",
-            name = "法师默认触发器",
+    )
+
+    /**
+     * 供用户按需自由添加的「基础预设」模板库。
+     * 涵盖：安全防护、各流派半自动循环、以及合并后的战斗快捷按钮模板。
+     */
+    fun basicPresets(): List<RulePresetTemplate> = listOf(
+        // ── 安全防护（点击怪物） ────────────────────────────────────────────
+        RulePresetTemplate(
+            id = "tpl_low_hp_alert",
+            title = "低血量弹窗提醒 (HP < 30%)",
+            category = "安全防护",
+            summary = "生命值低于 30% 时弹窗警告并暂停长按连击，防止意外暴毙",
+            triggerKind = RuleTriggerKind.ENEMY_TAP,
+            buildRule = {
+                BattleRule(
+                    id = uid(),
+                    name = "低血量弹窗提醒 (HP < 30%)",
+                    enabled = true,
+                    logic = ConditionLogic.ALL,
+                    conditions = listOf(
+                        RuleCondition.PlayerVitalCompare(VitalKind.HP, CompareOp.LT, 30),
+                    ),
+                    actions = listOf(
+                        RuleAction.StopAllLoops("HP < 30% 已停止所有循环"),
+                        RuleAction.GuiAlert(
+                            title = "血量过低警告",
+                            message = "当前生命值低于 30%，请及时使用回复道具或治疗法术！",
+                            severity = GuiAlertSeverity.CRITICAL,
+                        ),
+                    ),
+                )
+            },
+        ),
+        RulePresetTemplate(
+            id = "tpl_low_hp_auto_heal",
+            title = "低血量自动保命 (HP < 40%)",
+            category = "安全防护",
+            summary = "生命值低于 40% 时自动按顺序使用：生命药水 → 治疗术 → 完全治疗术 → 生命秘药 → 终极秘药",
+            triggerKind = RuleTriggerKind.ENEMY_TAP,
+            buildRule = {
+                BattleRule(
+                    id = uid(),
+                    name = "低血量自动保命 (HP < 40%)",
+                    enabled = true,
+                    logic = ConditionLogic.ALL,
+                    conditions = listOf(
+                        RuleCondition.PlayerVitalCompare(VitalKind.HP, CompareOp.LT, 40),
+                    ),
+                    actions = listOf(
+                        RuleAction.CastSequence(
+                            listOf("Health Potion", "Cure", "Full-Cure", "Health Elixir", "Last Elixir"),
+                        ),
+                        RuleAction.StopAllLoops("已触发低血量保命并停止所有循环"),
+                    ),
+                )
+            },
+        ),
+
+        // ── 流派循环（点击怪物） ────────────────────────────────────────────
+        RulePresetTemplate(
+            id = "tpl_elemental_mage",
+            title = "元素法师通用循环（火/冰/电/风）",
+            category = "流派循环",
+            summary = "主手法杖：引导期补奥术集中/细胞活化 → 缺陷危补陷危 → 按法杖前缀自动放 T3→T2→T1",
+            triggerKind = RuleTriggerKind.ENEMY_TAP,
+            buildRule = {
+                BattleRule(
+                    id = uid(),
+                    name = "元素法师通用循环",
+                    enabled = true,
+                    logic = ConditionLogic.ALL,
+                    conditions = listOf(RuleCondition.WeaponCategoryIs("STAFF")),
+                    childRules = listOf(
+                        BattleRule(
+                            id = uid(),
+                            name = "引导期补增益（非遭遇战）",
+                            enabled = true,
+                            logic = ConditionLogic.ALL,
+                            conditions = listOf(
+                                RuleCondition.PlayerHasEffect("引导"),
+                                RuleCondition.BattleTypeIs("遭遇战", negated = true),
+                            ),
+                            childRules = listOf(
+                                BattleRule(
+                                    id = uid(),
+                                    name = "补奥术集中",
+                                    enabled = true,
+                                    logic = ConditionLogic.ALL,
+                                    conditions = listOf(
+                                        RuleCondition.PlayerEffectDurationCompare("奥术集中", CompareOp.LTE, 40),
+                                    ),
+                                    actions = listOf(RuleAction.CastSkill("Arcane Focus")),
+                                ),
+                                BattleRule(
+                                    id = uid(),
+                                    name = "补再生",
+                                    enabled = true,
+                                    logic = ConditionLogic.ALL,
+                                    conditions = listOf(
+                                        RuleCondition.PlayerEffectDurationCompare("细胞活化", CompareOp.LTE, 30),
+                                    ),
+                                    actions = listOf(RuleAction.CastSkill("Regen")),
+                                ),
+                            ),
+                        ),
+                        BattleRule(
+                            id = uid(),
+                            name = "目标无陷危时补陷危",
+                            enabled = true,
+                            logic = ConditionLogic.ALL,
+                            conditions = listOf(
+                                RuleCondition.AllEnemiesHaveEffect("陷危", negated = true),
+                                RuleCondition.PlayerHasEffect("引导", negated = true),
+                            ),
+                            actions = listOf(
+                                RuleAction.CastSkill(
+                                    skillQuery = "Imperil",
+                                    targetFilter = RuleTargetFilter.ByEffect("陷危", negated = true),
+                                ),
+                            ),
+                        ),
+                        BattleRule(
+                            id = uid(),
+                            name = "灼热法杖（火系）",
+                            enabled = true,
+                            logic = ConditionLogic.ALL,
+                            conditions = listOf(RuleCondition.WeaponPrefixIs("Fiery")),
+                            actions = listOf(RuleAction.CastSequence(listOf("Flames of Loki", "Inferno", "Fiery Blast"))),
+                        ),
+                        BattleRule(
+                            id = uid(),
+                            name = "极寒法杖（冰系）",
+                            enabled = true,
+                            logic = ConditionLogic.ALL,
+                            conditions = listOf(RuleCondition.WeaponPrefixIs("Arctic")),
+                            actions = listOf(RuleAction.CastSequence(listOf("Fimbulvetr", "Blizzard", "Freeze"))),
+                        ),
+                        BattleRule(
+                            id = uid(),
+                            name = "闪电法杖（电系）",
+                            enabled = true,
+                            logic = ConditionLogic.ALL,
+                            conditions = listOf(RuleCondition.WeaponPrefixIs("Shocking")),
+                            actions = listOf(RuleAction.CastSequence(listOf("Wrath of Thor", "Chained Lightning", "Shockblast"))),
+                        ),
+                        BattleRule(
+                            id = uid(),
+                            name = "疾风法杖（风系）",
+                            enabled = true,
+                            logic = ConditionLogic.ALL,
+                            conditions = listOf(RuleCondition.WeaponPrefixIs("Tempestuous")),
+                            actions = listOf(RuleAction.CastSequence(listOf("Storms of Njord", "Downburst", "Gale"))),
+                        ),
+                    ),
+                )
+            },
+        ),
+        RulePresetTemplate(
+            id = "tpl_holy_dark_mage",
+            title = "神圣 / 暗黑法师循环",
+            category = "流派循环",
+            summary = "主手法杖：识别神圣/恶魔前缀，自动顺序施放失乐园/诸神黄昏 T3→T2→T1",
+            triggerKind = RuleTriggerKind.ENEMY_TAP,
+            buildRule = {
+                BattleRule(
+                    id = uid(),
+                    name = "神圣 / 暗黑法师循环",
+                    enabled = true,
+                    logic = ConditionLogic.ALL,
+                    conditions = listOf(RuleCondition.WeaponCategoryIs("STAFF")),
+                    childRules = listOf(
+                        BattleRule(
+                            id = uid(),
+                            name = "神圣法杖（圣系）",
+                            enabled = true,
+                            logic = ConditionLogic.ALL,
+                            conditions = listOf(RuleCondition.WeaponPrefixIs("Hallowed")),
+                            actions = listOf(RuleAction.CastSequence(listOf("Paradise Lost", "Banishment", "Smite"))),
+                        ),
+                        BattleRule(
+                            id = uid(),
+                            name = "恶魔法杖（暗系）",
+                            enabled = true,
+                            logic = ConditionLogic.ALL,
+                            conditions = listOf(RuleCondition.WeaponPrefixIs("Demonic")),
+                            actions = listOf(RuleAction.CastSequence(listOf("Ragnarok", "Disintegrate", "Corruption"))),
+                        ),
+                    ),
+                )
+            },
+        ),
+        RulePresetTemplate(
+            id = "tpl_melee_basic",
+            title = "近战物理基础循环（单手/双手）",
+            category = "流派循环",
+            summary = "非主手法杖时：斗气 ≥ 100% 且未开灵动自动开启灵动架势，其余回合普攻推进",
+            triggerKind = RuleTriggerKind.ENEMY_TAP,
+            buildRule = {
+                BattleRule(
+                    id = uid(),
+                    name = "近战物理基础循环",
+                    enabled = true,
+                    logic = ConditionLogic.ALL,
+                    conditions = listOf(RuleCondition.WeaponCategoryIs("STAFF", negated = true)),
+                    childRules = listOf(
+                        BattleRule(
+                            id = uid(),
+                            name = "高斗气开启灵动架势",
+                            enabled = true,
+                            logic = ConditionLogic.ALL,
+                            conditions = listOf(
+                                RuleCondition.PlayerSpiritActive(negated = true),
+                                RuleCondition.PlayerVitalCompare(VitalKind.OVERCHARGE, CompareOp.GTE, 100),
+                            ),
+                            actions = listOf(RuleAction.BasicAction("spirit")),
+                        ),
+                    ),
+                    actions = listOf(RuleAction.BasicAction("attack")),
+                )
+            },
+        ),
+
+        // ── 半自动战斗（单轮循环预制件：综合 / 法师 / 战士） ────────────────
+        RulePresetTemplate(
+            id = "tpl_semiauto_hybrid",
+            title = "综合半自动清本轮（法师 + 战士）",
+            category = "半自动战斗",
+            summary = "单击循环清完本轮：HP<30%停循环报警；法杖引导补Buff→补陷危→四系打正序第2怪；单/双手自动打最低血",
+            triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
+            buildRule = {
+                buildSemiAutoRoundPreset(
+                    ruleName = "综合半自动清本轮（法师+战士）",
+                    buttonLabel = "⚡ 半自动",
+                    includeMage = true,
+                    includeMelee = true,
+                )
+            },
+        ),
+        RulePresetTemplate(
+            id = "tpl_semiauto_mage",
+            title = "元素法师半自动清本轮",
+            category = "半自动战斗",
+            summary = "单击循环清完本轮：HP<30%停循环报警；法杖引导期补增益→补陷危→四系按前缀打正序第2怪（单怪自动顺延）",
+            triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
+            buildRule = {
+                buildSemiAutoRoundPreset(
+                    ruleName = "元素法师半自动清本轮",
+                    buttonLabel = "🔮 法师清轮",
+                    includeMage = true,
+                    includeMelee = false,
+                )
+            },
+        ),
+        RulePresetTemplate(
+            id = "tpl_semiauto_warrior",
+            title = "近战战士半自动清本轮",
+            category = "半自动战斗",
+            summary = "单击循环清完本轮：HP<30%停循环报警；斗气≥100%自动开灵动架势，其余回合普通攻击血量最低怪物",
+            triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
+            buildRule = {
+                buildSemiAutoRoundPreset(
+                    ruleName = "近战战士半自动清本轮",
+                    buttonLabel = "⚔️ 战士清轮",
+                    includeMage = false,
+                    includeMelee = true,
+                )
+            },
+        ),
+
+        // ── 战斗快捷按钮（合并原快捷宏） ────────────────────────────────────
+        RulePresetTemplate(
+            id = "tpl_btn_draughts_infusion",
+            title = "三长效 + 法师魔药（快捷按钮）",
+            category = "战斗快捷按钮",
+            summary = "单击触发：振动 → 若主手是法杖按前缀自动补魔药 → 同时喝生命/法力/灵力饮剂（跳过已生效）",
+            triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
+            buildRule = { buildSmartDraughtsAndInfusionPreset() },
+        ),
+        RulePresetTemplate(
+            id = "tpl_btn_seq_heal",
+            title = "紧急顺序治疗（快捷按钮）",
+            category = "战斗快捷按钮",
+            summary = "单击触发：依次尝试生命药水 → 治疗术 → 完全治疗术 → 生命秘药 → 终极秘药",
+            triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
+            buildRule = {
+                BattleRule(
+                    id = uid(),
+                    name = "紧急顺序治疗",
+                    enabled = true,
+                    triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
+                    buttonLabel = "顺序治疗",
+                    buttonGestureMode = ButtonGestureMode.TAP_COUNT,
+                    buttonTapCount = 1,
+                    actions = listOf(
+                        RuleAction.CastSequence(
+                            listOf("Health Potion", "Cure", "Full-Cure", "Health Elixir", "Last Elixir"),
+                        ),
+                    ),
+                )
+            },
+        ),
+        RulePresetTemplate(
+            id = "tpl_btn_scrolls_batch",
+            title = "一键补齐常用卷轴（快捷按钮）",
+            category = "战斗快捷按钮",
+            summary = "单击触发：同时使用加速、保护、影纱、吸收、生命卷轴（自动跳过已生效 Buff）",
+            triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
+            buildRule = {
+                BattleRule(
+                    id = uid(),
+                    name = "一键补齐常用卷轴",
+                    enabled = true,
+                    triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
+                    buttonLabel = "补齐卷轴",
+                    buttonGestureMode = ButtonGestureMode.TAP_COUNT,
+                    buttonTapCount = 1,
+                    actions = listOf(
+                        RuleAction.UseItemsBatch(
+                            itemQueries = listOf(
+                                "Scroll of Swiftness",
+                                "Scroll of Protection",
+                                "Scroll of Shadows",
+                                "Scroll of Absorption",
+                                "Scroll of Life",
+                            ),
+                            skipIfBuffActive = true,
+                        ),
+                    ),
+                )
+            },
+        ),
+        RulePresetTemplate(
+            id = "tpl_btn_loop_clear_round",
+            title = "单轮循环清怪（示例按钮）",
+            category = "战斗快捷按钮",
+            summary = "单击启动本轮循环：存活怪数 > 0 时持续普通攻击血量最低怪物，换轮自动停止重置（可自行改成法术循环）",
+            triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
+            buildRule = {
+                BattleRule(
+                    id = uid(),
+                    name = "单轮循环清怪",
+                    enabled = true,
+                    triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
+                    buttonLabel = "清完本轮",
+                    buttonGestureMode = ButtonGestureMode.TAP_COUNT,
+                    buttonTapCount = 1,
+                    repeatInRound = true,
+                    logic = ConditionLogic.ALL,
+                    conditions = listOf(
+                        RuleCondition.EnemyCountCompare(CompareOp.GT, 0),
+                    ),
+                    actions = listOf(
+                        RuleAction.BasicAction(
+                            mode = "attack",
+                            targetFilter = RuleTargetFilter.LowestHp,
+                        ),
+                    ),
+                )
+            },
+        ),
+        RulePresetTemplate(
+            id = "tpl_btn_burst_hold",
+            title = "双大卷轴爆发（长按防误触按钮）",
+            category = "战斗快捷按钮",
+            summary = "长按 1.5 秒触发防误触：振动 → 同时使用神之卷轴 + 化身卷轴",
+            triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
+            buildRule = {
+                BattleRule(
+                    id = uid(),
+                    name = "双大卷轴爆发",
+                    enabled = true,
+                    triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
+                    buttonLabel = "神+化身",
+                    buttonGestureMode = ButtonGestureMode.LONG_PRESS,
+                    buttonHoldSeconds = 1.5f,
+                    actions = listOf(
+                        RuleAction.Vibrate(durationMs = 150, amplitude = 200),
+                        RuleAction.UseItemsBatch(
+                            itemQueries = listOf("Scroll of the Gods", "Scroll of the Avatar"),
+                            skipIfBuffActive = false,
+                        ),
+                    ),
+                )
+            },
+        ),
+    )
+
+    /**
+     * 半自动单轮循环预制件：
+     * - 根节点「循环判断（本轮）」：存活怪数 > 0，换轮或手动操作自动停止；
+     * - 内置低血量 (< 30%) 停止所有循环 + 警告弹窗保护；
+     * - 主手法杖：引导期（非遭遇战）补奥术集中/细胞活化 → 缺陷危补陷危 → 按四系前缀打指定目标（第 2 只 / 最后 1 只）；
+     * - 非法杖（单手/双手武器）：斗气 ≥ 100% 且未开灵动先开灵动，其余回合普通攻击血量最低怪物。
+     */
+    private fun buildSemiAutoRoundPreset(
+        ruleName: String,
+        buttonLabel: String,
+        includeMage: Boolean,
+        includeMelee: Boolean,
+    ): BattleRule {
+        val mageTargetFilter = RuleTargetFilter.ByPosition(index = 2, reverse = false)
+        val children = mutableListOf<BattleRule>()
+        children += BattleRule(
+            id = uid(),
+            name = "低血量保护 (HP < 30%)",
             enabled = true,
             logic = ConditionLogic.ALL,
             conditions = listOf(
-                RuleCondition.WeaponCategoryIs("STAFF"),
+                RuleCondition.PlayerVitalCompare(VitalKind.HP, CompareOp.LT, 30),
             ),
+            actions = listOf(
+                RuleAction.StopAllLoops("HP < 30% 已停止所有循环"),
+                RuleAction.GuiAlert(
+                    title = "血量过低警告",
+                    message = "当前生命值低于 30%，已停止半自动循环，请及时治疗！",
+                    severity = GuiAlertSeverity.CRITICAL,
+                ),
+            ),
+        )
+        if (includeMage) {
+            children += BattleRule(
+                id = uid(),
+                name = "元素法师循环",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(RuleCondition.WeaponCategoryIs("STAFF")),
+                childRules = listOf(
+                    BattleRule(
+                        id = uid(),
+                        name = "引导期补增益（非遭遇战）",
+                        enabled = true,
+                        logic = ConditionLogic.ALL,
+                        conditions = listOf(
+                            RuleCondition.PlayerHasEffect("引导"),
+                            RuleCondition.BattleTypeIs("遭遇战", negated = true),
+                        ),
+                        childRules = listOf(
+                            BattleRule(
+                                id = uid(),
+                                name = "补奥术集中",
+                                enabled = true,
+                                logic = ConditionLogic.ALL,
+                                conditions = listOf(
+                                    RuleCondition.PlayerEffectDurationCompare("奥术集中", CompareOp.LTE, 40),
+                                ),
+                                actions = listOf(RuleAction.CastSkill("Arcane Focus")),
+                            ),
+                            BattleRule(
+                                id = uid(),
+                                name = "补再生",
+                                enabled = true,
+                                logic = ConditionLogic.ALL,
+                                conditions = listOf(
+                                    RuleCondition.PlayerEffectDurationCompare("细胞活化", CompareOp.LTE, 30),
+                                ),
+                                actions = listOf(RuleAction.CastSkill("Regen")),
+                            ),
+                        ),
+                    ),
+                    BattleRule(
+                        id = uid(),
+                        name = "目标无陷危时补陷危",
+                        enabled = true,
+                        logic = ConditionLogic.ALL,
+                        conditions = listOf(
+                            RuleCondition.AllEnemiesHaveEffect("陷危", negated = true),
+                            RuleCondition.PlayerHasEffect("引导", negated = true),
+                        ),
+                        actions = listOf(
+                            RuleAction.CastSkill(
+                                skillQuery = "Imperil",
+                                targetFilter = RuleTargetFilter.ByEffect("陷危", negated = true),
+                            ),
+                        ),
+                    ),
+                    BattleRule(
+                        id = uid(),
+                        name = "灼热法杖（火系）",
+                        enabled = true,
+                        logic = ConditionLogic.ALL,
+                        conditions = listOf(RuleCondition.WeaponPrefixIs("Fiery")),
+                        actions = listOf(
+                            RuleAction.CastSequence(
+                                listOf("Flames of Loki", "Inferno", "Fiery Blast"),
+                                targetFilter = mageTargetFilter,
+                            ),
+                        ),
+                    ),
+                    BattleRule(
+                        id = uid(),
+                        name = "极寒法杖（冰系）",
+                        enabled = true,
+                        logic = ConditionLogic.ALL,
+                        conditions = listOf(RuleCondition.WeaponPrefixIs("Arctic")),
+                        actions = listOf(
+                            RuleAction.CastSequence(
+                                listOf("Fimbulvetr", "Blizzard", "Freeze"),
+                                targetFilter = mageTargetFilter,
+                            ),
+                        ),
+                    ),
+                    BattleRule(
+                        id = uid(),
+                        name = "闪电法杖（电系）",
+                        enabled = true,
+                        logic = ConditionLogic.ALL,
+                        conditions = listOf(RuleCondition.WeaponPrefixIs("Shocking")),
+                        actions = listOf(
+                            RuleAction.CastSequence(
+                                listOf("Wrath of Thor", "Chained Lightning", "Shockblast"),
+                                targetFilter = mageTargetFilter,
+                            ),
+                        ),
+                    ),
+                    BattleRule(
+                        id = uid(),
+                        name = "疾风法杖（风系）",
+                        enabled = true,
+                        logic = ConditionLogic.ALL,
+                        conditions = listOf(RuleCondition.WeaponPrefixIs("Tempestuous")),
+                        actions = listOf(
+                            RuleAction.CastSequence(
+                                listOf("Storms of Njord", "Downburst", "Gale"),
+                                targetFilter = mageTargetFilter,
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        }
+        if (includeMelee) {
+            children += BattleRule(
+                id = uid(),
+                name = "单手 / 双手武器自动清怪",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = if (includeMage) listOf(RuleCondition.WeaponCategoryIs("STAFF", negated = true)) else emptyList(),
+                childRules = listOf(
+                    BattleRule(
+                        id = uid(),
+                        name = "高斗气开启灵动架势",
+                        enabled = true,
+                        logic = ConditionLogic.ALL,
+                        conditions = listOf(
+                            RuleCondition.PlayerSpiritActive(negated = true),
+                            RuleCondition.PlayerVitalCompare(VitalKind.OVERCHARGE, CompareOp.GTE, 100),
+                        ),
+                        actions = listOf(RuleAction.BasicAction("spirit")),
+                    ),
+                ),
+                actions = listOf(
+                    RuleAction.BasicAction(
+                        mode = "attack",
+                        targetFilter = RuleTargetFilter.LowestHp,
+                    ),
+                ),
+            )
+        }
+        return BattleRule(
+            id = uid(),
+            name = ruleName,
+            enabled = true,
+            triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
+            buttonLabel = buttonLabel,
+            buttonGestureMode = ButtonGestureMode.TAP_COUNT,
+            buttonTapCount = 1,
+            repeatInRound = true,
+            logic = ConditionLogic.ALL,
+            conditions = listOf(
+                RuleCondition.EnemyCountCompare(CompareOp.GT, 0),
+            ),
+            childRules = children,
+        )
+    }
+
+    /**
+     * 快捷按钮模板：三长效饮剂 + 按法杖元素前缀自动补对应魔药。
+     * 完整展示「振动 → 若主手是法杖则按前缀补对应魔药 → 同时使用生命/法力/灵力饮剂」的按钮条件树。
+     */
+    fun buildSmartDraughtsAndInfusionPreset(): BattleRule {
+        val infusionBranches = listOf(
+            Triple("疾风", "Tempestuous", "Infusion of Storms"),
+            Triple("灼热", "Fiery", "Infusion of Flames"),
+            Triple("极寒", "Arctic", "Infusion of Frost"),
+            Triple("闪电", "Shocking", "Infusion of Lightning"),
+            Triple("神圣", "Hallowed", "Infusion of Divinity"),
+            Triple("恶魔", "Demonic", "Infusion of Darkness"),
+        ).map { (zhPrefix, enPrefix, infusionItem) ->
+            BattleRule(
+                id = uid(),
+                name = "${zhPrefix}法杖补魔药",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(RuleCondition.WeaponPrefixIs(enPrefix)),
+                actions = listOf(
+                    RuleAction.UseItemsBatch(
+                        itemQueries = listOf(infusionItem),
+                        skipIfBuffActive = true,
+                    ),
+                ),
+            )
+        }
+        return BattleRule(
+            id = uid(),
+            name = "三长效 + 法师魔药",
+            enabled = true,
+            triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
+            buttonLabel = "三长效+魔药",
+            buttonGestureMode = ButtonGestureMode.TAP_COUNT,
+            buttonTapCount = 1,
+            buttonHoldSeconds = 1.5f,
+            logic = ConditionLogic.ALL,
+            conditions = emptyList(),
             childRules = listOf(
                 BattleRule(
-                    id = "preset_mage_channeling_buffs",
-                    name = "引导期补增益",
+                    id = uid(),
+                    name = "法杖自动补对应魔药",
                     enabled = true,
                     logic = ConditionLogic.ALL,
-                    conditions = listOf(
-                        RuleCondition.PlayerHasEffect("引导"),
-                    ),
-                    childRules = listOf(
-                        BattleRule(
-                            id = "preset_mage_arcane_focus",
-                            name = "补奥术集中",
-                            enabled = true,
-                            logic = ConditionLogic.ALL,
-                            conditions = listOf(
-                                RuleCondition.PlayerEffectDurationCompare("奥术集中", CompareOp.LTE, 40),
-                            ),
-                            action = RuleAction.CastSkill("Arcane Focus"),
-                        ),
-                        BattleRule(
-                            id = "preset_mage_regen",
-                            name = "补再生",
-                            enabled = true,
-                            logic = ConditionLogic.ALL,
-                            conditions = listOf(
-                                RuleCondition.PlayerEffectDurationCompare("细胞活化", CompareOp.LTE, 30),
-                            ),
-                            action = RuleAction.CastSkill("Regen"),
-                        ),
-                    ),
-                    action = null,
-                ),
-                BattleRule(
-                    id = "preset_mage_imperil",
-                    name = "目标无陷危时补陷危",
-                    enabled = true,
-                    logic = ConditionLogic.ALL,
-                    conditions = listOf(
-                        RuleCondition.AllEnemiesHaveEffect("陷危", negated = true),
-                        RuleCondition.PlayerHasEffect("引导", negated = true),
-                    ),
-                    action = RuleAction.CastSkill(
-                        skillQuery = "Imperil",
-                        targetFilter = RuleTargetFilter.ByEffect("陷危", negated = true),
-                    ),
-                ),
-                BattleRule(
-                    id = "preset_mage_fire",
-                    name = "灼热法杖（火系）",
-                    enabled = true,
-                    logic = ConditionLogic.ALL,
-                    conditions = listOf(
-                        RuleCondition.WeaponPrefixIs("Fiery"),
-                    ),
-                    action = RuleAction.CastSequence(listOf("Flames of Loki", "Inferno", "Fiery Blast")),
-                ),
-                BattleRule(
-                    id = "preset_mage_cold",
-                    name = "极寒法杖（冰系）",
-                    enabled = true,
-                    logic = ConditionLogic.ALL,
-                    conditions = listOf(
-                        RuleCondition.WeaponPrefixIs("Arctic"),
-                    ),
-                    action = RuleAction.CastSequence(listOf("Fimbulvetr", "Blizzard", "Freeze")),
-                ),
-                BattleRule(
-                    id = "preset_mage_elec",
-                    name = "闪电法杖（电系）",
-                    enabled = true,
-                    logic = ConditionLogic.ALL,
-                    conditions = listOf(
-                        RuleCondition.WeaponPrefixIs("Shocking"),
-                    ),
-                    action = RuleAction.CastSequence(listOf("Wrath of Thor", "Chained Lightning", "Shockblast")),
-                ),
-                BattleRule(
-                    id = "preset_mage_wind",
-                    name = "疾风法杖（风系）",
-                    enabled = true,
-                    logic = ConditionLogic.ALL,
-                    conditions = listOf(
-                        RuleCondition.WeaponPrefixIs("Tempestuous"),
-                    ),
-                    action = RuleAction.CastSequence(listOf("Storms of Njord", "Downburst", "Gale")),
+                    conditions = listOf(RuleCondition.WeaponCategoryIs("法杖")),
+                    childRules = infusionBranches,
                 ),
             ),
-            action = null,
-        ),
-    )
+            actions = listOf(
+                RuleAction.Vibrate(durationMs = 120, amplitude = 160),
+                RuleAction.UseItemsBatch(
+                    itemQueries = listOf("Health Draught", "Mana Draught", "Spirit Draught"),
+                    skipIfBuffActive = true,
+                ),
+            ),
+        )
+    }
 }

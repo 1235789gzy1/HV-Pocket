@@ -39,10 +39,20 @@ import javax.inject.Inject
 enum class MonsterSortKey {
     SLOT,
     GIFTS,
+    WINS,
+    KILLS,
     MORALE,
     HUNGER,
     POWER_LEVEL,
 }
+
+data class MonsterStatsRefreshProgress(
+    val isRunning: Boolean = false,
+    val currentIndex: Int = 0,
+    val totalCount: Int = 0,
+    val succeededCount: Int = 0,
+    val failedCount: Int = 0,
+)
 
 enum class MonsterDisplayMode {
     PAGINATED_20,
@@ -125,6 +135,9 @@ class BazaarMonsterLabViewModel @Inject constructor(
     private val _batchProgress = MutableStateFlow(MonsterBatchProgress())
     val batchProgress: StateFlow<MonsterBatchProgress> = _batchProgress.asStateFlow()
 
+    private val _statsRefreshProgress = MutableStateFlow(MonsterStatsRefreshProgress())
+    val statsRefreshProgress: StateFlow<MonsterStatsRefreshProgress> = _statsRefreshProgress.asStateFlow()
+
     private val _singleDrafts = MutableStateFlow<Map<Int, SingleUpgradeDraft>>(emptyMap())
     val singleDrafts: StateFlow<Map<Int, SingleUpgradeDraft>> = _singleDrafts.asStateFlow()
 
@@ -139,6 +152,7 @@ class BazaarMonsterLabViewModel @Inject constructor(
     }
 
     private var batchJob: Job? = null
+    private var statsRefreshJob: Job? = null
     private var lastFeedAllFieldName: String = "food_action"
     private var lastUnlockSlotFieldName: String = "unlock_slot"
 
@@ -329,6 +343,13 @@ class BazaarMonsterLabViewModel @Inject constructor(
                     formParams = mapOf("food_action" to action),
                 )
                 if (res.isSuccess) {
+                    val parsedDetail = parser.parseMonsterDetailPage(res.body, slot)
+                    if (parsedDetail.isLoggedIn) {
+                        repository.updateMonsterStatsFromDetail(parsedDetail)
+                        if (_detailState.value.slot == slot) {
+                            _detailState.update { it.copy(page = parsedDetail) }
+                        }
+                    }
                     val messageRes = if (action == "drugs") R.string.monsterlab_pills_used
                     else R.string.monsterlab_monster_fed
                     fetchMonsterLabAfterAction(MonsterLabStatus(messageRes, slot))
@@ -570,6 +591,69 @@ class BazaarMonsterLabViewModel @Inject constructor(
         }
     }
 
+    fun refreshAllMonsterStats() {
+        if (_statsRefreshProgress.value.isRunning || _batchProgress.value.isRunning) return
+        statsRefreshJob?.cancel()
+        statsRefreshJob = viewModelScope.launch {
+            val activeMonsters = repository.data.first().monsters.filter { !it.isEmpty }
+            if (activeMonsters.isEmpty()) return@launch
+
+            var succeeded = 0
+            var failed = 0
+            val pendingBatch = mutableListOf<MonsterDetailPage>()
+            _statsRefreshProgress.value = MonsterStatsRefreshProgress(
+                isRunning = true,
+                currentIndex = 0,
+                totalCount = activeMonsters.size,
+            )
+            try {
+                for ((idx, mob) in activeMonsters.withIndex()) {
+                    _statsRefreshProgress.update {
+                        it.copy(currentIndex = idx + 1, succeededCount = succeeded, failedCount = failed)
+                    }
+                    val res = runCatching { httpClient.get("$MONSTER_LAB_URL&slot=${mob.slot}") }.getOrNull()
+                    if (res != null && res.isSuccess) {
+                        val parsed = parser.parseMonsterDetailPage(res.body, mob.slot)
+                        if (!parsed.isLoggedIn) {
+                            messageFlow.value = MonsterLabStatus(R.string.monsterlab_login_expired)
+                            break
+                        }
+                        pendingBatch += parsed
+                        succeeded++
+                        if (pendingBatch.size >= 10) {
+                            repository.updateMonsterStatsBatch(pendingBatch.toList())
+                            pendingBatch.clear()
+                        }
+                    } else {
+                        failed++
+                    }
+                    if (idx < activeMonsters.lastIndex) {
+                        delay(200L)
+                    }
+                }
+            } finally {
+                if (pendingBatch.isNotEmpty()) {
+                    runCatching { repository.updateMonsterStatsBatch(pendingBatch.toList()) }
+                }
+                _statsRefreshProgress.value = MonsterStatsRefreshProgress(
+                    isRunning = false,
+                    currentIndex = activeMonsters.size,
+                    totalCount = activeMonsters.size,
+                    succeededCount = succeeded,
+                    failedCount = failed,
+                )
+                if (succeeded > 0) {
+                    messageFlow.value = MonsterLabStatus(R.string.monsterlab_stats_updated_msg, succeeded)
+                }
+            }
+        }
+    }
+
+    fun cancelStatsRefresh() {
+        statsRefreshJob?.cancel()
+        statsRefreshJob = null
+    }
+
     // ─── Single-Monster Detail / Upgrade / Rename / Delete ────────────────────
 
     fun loadMonsterDetail(slot: Int) {
@@ -586,6 +670,7 @@ class BazaarMonsterLabViewModel @Inject constructor(
                     _detailState.update { it.copy(isLoading = false, errorText = "Login expired") }
                     return@launch
                 }
+                repository.updateMonsterStatsFromDetail(parsed)
                 _detailState.update { it.copy(isLoading = false, page = parsed, errorText = null) }
             } catch (e: CancellationException) {
                 throw e
@@ -662,6 +747,9 @@ class BazaarMonsterLabViewModel @Inject constructor(
                         val res = httpClient.get(url)
                         if (res.isSuccess) parser.parseMonsterDetailPage(res.body, slot) else page
                     }
+                if (refreshed.isLoggedIn) {
+                    repository.updateMonsterStatsFromDetail(refreshed)
+                }
                 _detailState.update {
                     it.copy(
                         isSubmitting = false,
@@ -697,6 +785,9 @@ class BazaarMonsterLabViewModel @Inject constructor(
                     return@launch
                 }
                 val parsed = parser.parseMonsterDetailPage(res.body, slot)
+                if (parsed.isLoggedIn) {
+                    repository.updateMonsterStatsFromDetail(parsed)
+                }
                 _detailState.update {
                     it.copy(
                         isSubmitting = false,

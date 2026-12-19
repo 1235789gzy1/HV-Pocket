@@ -86,6 +86,7 @@ fun BazaarMonsterLabScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val detailState by viewModel.detailState.collectAsStateWithLifecycle()
     val batchProgress by viewModel.batchProgress.collectAsStateWithLifecycle()
+    val statsRefreshProgress by viewModel.statsRefreshProgress.collectAsStateWithLifecycle()
     val singleDrafts by viewModel.singleDrafts.collectAsStateWithLifecycle()
     val batchDraft by viewModel.batchDraft.collectAsStateWithLifecycle()
     val giftPopupBatches by viewModel.giftPopupBatches.collectAsStateWithLifecycle()
@@ -135,6 +136,8 @@ fun BazaarMonsterLabScreen(
                     val gb = data.monsterGiftTotals[b.name.lowercase()] ?: 0
                     ga.compareTo(gb)
                 }
+                MonsterSortKey.WINS -> (a.wins ?: -1).compareTo(b.wins ?: -1)
+                MonsterSortKey.KILLS -> (a.kills ?: -1).compareTo(b.kills ?: -1)
                 MonsterSortKey.MORALE -> a.morale.compareTo(b.morale)
                 MonsterSortKey.HUNGER -> a.hunger.compareTo(b.hunger)
                 MonsterSortKey.POWER_LEVEL -> a.powerLevel.compareTo(b.powerLevel)
@@ -631,7 +634,7 @@ fun BazaarMonsterLabScreen(
                                 if (hasMonsters) {
                                     OutlinedButton(
                                         onClick = { showBatchSheet = true },
-                                        enabled = !state.isLoading,
+                                        enabled = !state.isLoading && !statsRefreshProgress.isRunning,
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                     ) {
                                         Text(
@@ -639,7 +642,42 @@ fun BazaarMonsterLabScreen(
                                             style = MaterialTheme.typography.labelMedium,
                                         )
                                     }
+                                    if (statsRefreshProgress.isRunning) {
+                                        OutlinedButton(
+                                            onClick = { viewModel.cancelStatsRefresh() },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        ) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.monsterlab_updating_stats_progress,
+                                                    statsRefreshProgress.currentIndex,
+                                                    statsRefreshProgress.totalCount,
+                                                ) + " · " + stringResource(R.string.monsterlab_updating_stats_cancel),
+                                                style = MaterialTheme.typography.labelMedium,
+                                            )
+                                        }
+                                    } else {
+                                        OutlinedButton(
+                                            onClick = { viewModel.refreshAllMonsterStats() },
+                                            enabled = !state.isLoading && !batchProgress.isRunning,
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.monsterlab_update_stats_btn),
+                                                style = MaterialTheme.typography.labelMedium,
+                                            )
+                                        }
+                                    }
                                 }
+                            }
+                            if (statsRefreshProgress.isRunning && statsRefreshProgress.totalCount > 0) {
+                                LinearProgressIndicator(
+                                    progress = {
+                                        (statsRefreshProgress.currentIndex.toFloat() / statsRefreshProgress.totalCount)
+                                            .coerceIn(0f, 1f)
+                                    },
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                )
                             }
                         }
                     }
@@ -893,6 +931,8 @@ private fun MonsterListControls(
             val sortOptions = listOf(
                 MonsterSortKey.SLOT to stringResource(R.string.monsterlab_sort_slot),
                 MonsterSortKey.GIFTS to stringResource(R.string.monsterlab_sort_gifts),
+                MonsterSortKey.WINS to stringResource(R.string.monsterlab_sort_wins),
+                MonsterSortKey.KILLS to stringResource(R.string.monsterlab_sort_kills),
                 MonsterSortKey.MORALE to stringResource(R.string.monsterlab_sort_morale),
                 MonsterSortKey.HUNGER to stringResource(R.string.monsterlab_sort_hunger),
                 MonsterSortKey.POWER_LEVEL to stringResource(R.string.monsterlab_sort_pl),
@@ -1081,6 +1121,17 @@ private fun MonsterSlotRow(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.tertiary,
+                    )
+                }
+                if (monster.wins != null || monster.kills != null) {
+                    Text(
+                        text = stringResource(
+                            R.string.monsterlab_wins_kills_badge,
+                            monster.wins ?: 0,
+                            monster.kills ?: 0,
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }

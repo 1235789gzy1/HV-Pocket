@@ -19,15 +19,58 @@ object ArmoryStatusTranslator {
 
     private val acquiredRegex = Regex("""^Acquired\s+(\d+)\s*x\s+(.+)$""", RegexOption.IGNORE_CASE)
     private val soldSalvageRegex = Regex(
-        """^Sold the salvage remains for\s+([\d,]+)\s*Credits?$""",
+        """^Sold the salvage remains for\s+([\d,]+)\s*Credits?[:.]?$""",
         RegexOption.IGNORE_CASE,
     )
-    private val soldRegex = Regex("""^Sold\s+(.+?)\s+for\s+([\d,]+)\s*Credits?$""", RegexOption.IGNORE_CASE)
+    private val soldBulkRegex = Regex(
+        """^Sold\s+(\d+)\s+(?:equipment|items?)\s+for\s+([\d,]+)\s*Credits?([:.]?)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val soldRegex = Regex(
+        """^Sold\s+(.+?)\s+for\s+([\d,]+)\s*Credits?[:.]?$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val purchasedBulkRegex = Regex(
+        """^(?:Purchased|Bought)\s+(\d+)\s+(?:equipment|items?)\s+for\s+([\d,]+)\s*Credits?([:.]?)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val purchasedRegex = Regex(
+        """^(?:Purchased|Bought)\s+(.+?)\s+for\s+([\d,]+)\s*Credits?[:.]?$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val bondedBulkRegex = Regex(
+        """^(?:Bonded with|Soulbound|Bound)\s+(\d+)\s+(?:equipment|items?)([:.]?)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val bondedRegex = Regex(
+        """^(?:Bonded with|Soulbound|Bound)\s+(.+?)[:.]?$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val repairedBulkWithCostRegex = Regex(
+        """^Repaired\s+(\d+)\s+(?:equipment|items?)\s+for\s+([\d,]+)\s*Credits?([:.]?)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val repairedBulkRegex = Regex(
+        """^Repaired\s+(\d+)\s+(?:equipment|items?)([:.]?)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val repairedWithCostRegex = Regex(
+        """^Repaired\s+(.+?)\s+for\s+([\d,]+)\s*Credits?[:.]?$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val repairedRegex = Regex("""^Repaired\s+(.+?)[:.]?$""", RegexOption.IGNORE_CASE)
+    private val salvagedBulkRegex = Regex(
+        """^Salvaged\s+(\d+)\s+(?:equipment|items?)([:.]?)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val inlineSplitRegex = Regex(
+        """(?<=.)\s+(?=(?:Salvaged|Acquired|Sold|Bonded with|Soulbound|Repaired|Purchased|Bought)\s+)""",
+    )
 
     private val gradePrefixes = listOf(
         "High-Grade " to "高级",
         "Mid-Grade " to "中级",
-        "Low-Grade " to "初级",
+        "Low-Grade " to "低级",
     )
 
     private val materialZh = mapOf(
@@ -35,17 +78,18 @@ object ArmoryStatusTranslator {
         "leather" to "皮革",
         "cloth" to "布料",
         "wood" to "木材",
-        "energy cell" to "能量电池",
-        "scrap metal" to "金属碎料",
-        "scrap leather" to "皮革碎料",
-        "scrap cloth" to "布料碎料",
-        "scrap wood" to "木材碎料",
+        "energy cell" to "能量元",
+        "scrap metal" to "废金属",
+        "scrap leather" to "废皮革",
+        "scrap cloth" to "废布料",
+        "scrap wood" to "废木材",
     )
 
-    /** 翻译整段状态消息（保持原有换行）。 */
+    /** 翻译整段状态消息（保持原有换行，并兜底拆分被压成单行的多条批量消息）。 */
     fun translate(raw: String, language: String): String {
         if (raw.isBlank() || !language.startsWith("zh")) return raw
-        return raw.split("\n").joinToString("\n") { line -> translateLine(line) }
+        val normalized = raw.replace(inlineSplitRegex, "\n")
+        return normalized.split("\n").joinToString("\n") { line -> translateLine(line) }
     }
 
     private fun translateLine(line: String): String {
@@ -53,6 +97,44 @@ object ArmoryStatusTranslator {
         if (trimmed.isEmpty()) return line
 
         when {
+            trimmed.equals("You do not have enough materials for this repair.", ignoreCase = true) -> {
+                return "修复材料不足，无法完成修理。"
+            }
+            trimmed.equals("You do not have enough credits for this repair.", ignoreCase = true) -> {
+                return "Credits 不足，无法完成修理。"
+            }
+            bondedBulkRegex.matches(trimmed) -> {
+                val m = bondedBulkRegex.find(trimmed) ?: return line
+                val suffix = if (m.groupValues[2] == ":") "：" else ""
+                return "已灵魂绑定 ${m.groupValues[1]} 件装备$suffix"
+            }
+            bondedRegex.matches(trimmed) -> {
+                val m = bondedRegex.find(trimmed) ?: return line
+                return "已灵魂绑定 " + translateEquipName(m.groupValues[1].trim())
+            }
+            repairedBulkWithCostRegex.matches(trimmed) -> {
+                val m = repairedBulkWithCostRegex.find(trimmed) ?: return line
+                val suffix = if (m.groupValues[3] == ":") "：" else ""
+                return "已修理 ${m.groupValues[1]} 件装备，花费 ${m.groupValues[2]} Credits$suffix"
+            }
+            repairedBulkRegex.matches(trimmed) -> {
+                val m = repairedBulkRegex.find(trimmed) ?: return line
+                val suffix = if (m.groupValues[2] == ":") "：" else ""
+                return "已修理 ${m.groupValues[1]} 件装备$suffix"
+            }
+            repairedWithCostRegex.matches(trimmed) -> {
+                val m = repairedWithCostRegex.find(trimmed) ?: return line
+                return "已修理 ${translateEquipName(m.groupValues[1].trim())}，花费 ${m.groupValues[2]} Credits"
+            }
+            repairedRegex.matches(trimmed) -> {
+                val m = repairedRegex.find(trimmed) ?: return line
+                return "已修理 " + translateEquipName(m.groupValues[1].trim())
+            }
+            salvagedBulkRegex.matches(trimmed) -> {
+                val m = salvagedBulkRegex.find(trimmed) ?: return line
+                val suffix = if (m.groupValues[2] == ":") "：" else ""
+                return "已分解 ${m.groupValues[1]} 件装备$suffix"
+            }
             trimmed.startsWith("Salvaged ", ignoreCase = true) -> {
                 val name = trimmed.substring("Salvaged ".length).trim()
                 return "已分解 " + translateEquipName(name)
@@ -67,12 +149,35 @@ object ArmoryStatusTranslator {
                 val m = soldSalvageRegex.find(trimmed) ?: return line
                 return "出售分解残骸，获得 ${m.groupValues[1]} Credits"
             }
+            soldBulkRegex.matches(trimmed) -> {
+                val m = soldBulkRegex.find(trimmed) ?: return line
+                val suffix = if (m.groupValues[3] == ":") "：" else ""
+                return "已出售 ${m.groupValues[1]} 件装备，获得 ${m.groupValues[2]} Credits$suffix"
+            }
             soldRegex.matches(trimmed) -> {
                 val m = soldRegex.find(trimmed) ?: return line
                 return "已出售 ${translateEquipName(m.groupValues[1].trim())}，获得 ${m.groupValues[2]} Credits"
             }
+            purchasedBulkRegex.matches(trimmed) -> {
+                val m = purchasedBulkRegex.find(trimmed) ?: return line
+                val suffix = if (m.groupValues[3] == ":") "：" else ""
+                return "已购买 ${m.groupValues[1]} 件装备，花费 ${m.groupValues[2]} Credits$suffix"
+            }
+            purchasedRegex.matches(trimmed) -> {
+                val m = purchasedRegex.find(trimmed) ?: return line
+                return "已购买 ${translateEquipName(m.groupValues[1].trim())}，花费 ${m.groupValues[2]} Credits"
+            }
+            EquipmentNameTranslator.isEquipmentName(trimmed) -> {
+                return translateEquipName(trimmed)
+            }
         }
         return line
+    }
+
+    /** 公开材料名翻译（供战前一键修理材料清单等处复用）。 */
+    fun translateMaterial(raw: String, language: String): String {
+        if (raw.isBlank() || !language.startsWith("zh")) return raw
+        return translateMaterial(raw)
     }
 
     /** 装备名翻译：优先整套中文组合（品质+前缀+材质+类型+后缀），否则退回装备词典。 */
@@ -83,9 +188,14 @@ object ArmoryStatusTranslator {
         return viaDict.ifBlank { raw }
     }
 
-    /** 材料名翻译：高级/中级/初级 + 类别，未知材料保持原文。 */
+    /** 材料名翻译：优先统一走全应用物品词典 [HvDictionary.item]，确保与仓库/市场/结算完全一致。 */
     private fun translateMaterial(raw: String): String {
-        var rest = raw
+        val fullTrimmed = raw.trim()
+        if (fullTrimmed.isEmpty()) return raw
+        val fromDict = HvDictionary.item(fullTrimmed, "zh")
+        if (fromDict != fullTrimmed) return fromDict
+
+        var rest = fullTrimmed
         var grade = ""
         for ((prefix, zh) in gradePrefixes) {
             if (rest.startsWith(prefix, ignoreCase = true)) {
@@ -102,7 +212,7 @@ object ArmoryStatusTranslator {
             val base = trimmed.substring("Scrap ".length).trim()
             val baseZh = materialZh[base.lowercase()]
                 ?: HvDictionary.item(base, "zh").takeIf { it != base }
-            if (baseZh != null) return "${grade}${baseZh}碎料"
+            if (baseZh != null) return "${grade}废${baseZh}"
         }
         return raw
     }

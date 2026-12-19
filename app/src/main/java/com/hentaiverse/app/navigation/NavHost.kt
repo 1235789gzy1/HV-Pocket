@@ -180,6 +180,7 @@ fun HentaiverseNavHost(
 
     val mainViewModel: MainViewModel = hiltViewModel()
     val inBattle by mainViewModel.inBattle.collectAsStateWithLifecycle()
+    val forceOpenBattleToken by mainViewModel.forceOpenBattleToken.collectAsStateWithLifecycle()
     val battleWorldIsIsekai by mainViewModel.battleWorldIsIsekai.collectAsStateWithLifecycle()
     val isInIsekaiBattle = inBattle && battleWorldIsIsekai == true
 
@@ -213,6 +214,22 @@ fun HentaiverseNavHost(
     LaunchedEffect(inBattle) {
         if (!inBattle) {
             mailPriorityOverride = false
+        }
+    }
+
+    // 主动触发进入战斗（例如在「设置 → 守护监控」页点击进入遭遇战）时，强制退出设置页直达战斗界面
+    LaunchedEffect(forceOpenBattleToken) {
+        if (forceOpenBattleToken > 0L) {
+            val curRoute = currentDestination?.route
+            if (curRoute != Screen.Battle.route) {
+                mainViewModel.recordBattleReturnRoute(curRoute)
+                showNotifEncounterPreBattle = false
+                mailPriorityOverride = false
+                navController.navigate(Screen.Battle.route) {
+                    popUpTo(navController.graph.id) { inclusive = false }
+                    launchSingleTop = true
+                }
+            }
         }
     }
 
@@ -479,7 +496,9 @@ fun HentaiverseNavHost(
             startDestination = Screen.Start.route,
             modifier = Modifier.fillMaxSize(),
             enterTransition = {
-                if (isTabSwitchTransition(initialState.destination.route, targetState.destination.route)) {
+                if (initialState.destination.route == Screen.Start.route ||
+                    isTabSwitchTransition(initialState.destination.route, targetState.destination.route)
+                ) {
                     fadeIn(animationSpec = tween(TAB_FADE_DURATION))
                 } else {
                     fadeIn(animationSpec = tween(NAV_ANIM_DURATION)) +
@@ -490,7 +509,9 @@ fun HentaiverseNavHost(
                 }
             },
             exitTransition = {
-                if (isTabSwitchTransition(initialState.destination.route, targetState.destination.route)) {
+                if (initialState.destination.route == Screen.Start.route ||
+                    isTabSwitchTransition(initialState.destination.route, targetState.destination.route)
+                ) {
                     fadeOut(animationSpec = tween(TAB_FADE_DURATION))
                 } else {
                     fadeOut(animationSpec = tween(NAV_ANIM_DURATION)) +
@@ -536,6 +557,7 @@ fun HentaiverseNavHost(
                         }
                         navController.navigate(dest) {
                             popUpTo(Screen.Start.route) { inclusive = true }
+                            launchSingleTop = true
                         }
                     }
                 )
@@ -815,7 +837,8 @@ fun HentaiverseNavHost(
                 } else if (!mainNavOnLeft) {
                     VerticalDivider()
                     HentaiverseNavigationRail(
-                        items = bottomNavItems,
+                        // 逆时针横屏（ROTATION_90）时，竖屏底栏左→右物理映射到右侧栏的下→上
+                        items = bottomNavItems.asReversed(),
                         currentDestination = currentDestination,
                         onItemClick = onNavItemClick,
                     )

@@ -128,7 +128,13 @@ class BattleParser @Inject constructor() {
             previousPage.playerEffects
         }
         val vitals = if (vitalsHtml != null) {
-            parseVitals(doc, playerEffects, mergedLog, previousSpiritActive = previousPage.vitals.spiritStanceActive)
+            parseVitals(
+                doc = doc,
+                playerEffects = playerEffects,
+                logEntries = mergedLog,
+                previousSpiritActive = previousPage.vitals.spiritStanceActive,
+                fallbackExpPercent = previousPage.vitals.expPercent,
+            )
         } else {
             previousPage.vitals.copy(
                 spiritStanceActive = parseSpiritStanceActive(
@@ -155,10 +161,27 @@ class BattleParser @Inject constructor() {
         } else {
             previousPage.items
         }
+        val spawnFromNewLog = parseSpawnedMonstersFromLog(newLogEntries)
         val enemies = if (monsterHtml != null) {
-            parseEnemies(doc)
+            val rawEnemies = parseEnemies(doc)
+            val prevByTarget = previousPage.enemies.associateBy { it.targetIndex }
+            rawEnemies.map { enemy ->
+                val spawned = spawnFromNewLog[enemy.targetIndex]
+                val prev = prevByTarget[enemy.targetIndex]?.takeIf {
+                    it.name.equals(enemy.name, ignoreCase = true)
+                }
+                enemy.copy(
+                    monsterId = spawned?.monsterId ?: prev?.monsterId,
+                    maxHp = spawned?.maxHp ?: prev?.maxHp,
+                )
+            }
         } else {
             previousPage.enemies
+        }
+        val monsterRefMaxHp = if (spawnFromNewLog.isNotEmpty()) {
+            computeMonsterRefMaxHp(enemies, spawnFromNewLog)
+        } else {
+            previousPage.monsterRefMaxHp ?: computeMonsterRefMaxHp(enemies, emptyMap())
         }
         val spells = if (magicHtml != null || skillsHtml != null) {
             parseSpells(doc, quickSkills)
@@ -181,6 +204,7 @@ class BattleParser @Inject constructor() {
             quickSkills = quickSkills,
             items = items,
             enemies = enemies,
+            monsterRefMaxHp = monsterRefMaxHp,
             spells = spells,
             log = mergedLog,
             riddle = null,
@@ -205,6 +229,16 @@ class BattleParser @Inject constructor() {
         // 战斗所属世界：以实际页面为准（异世界爬塔时也可能通过通知进入主世界遭遇战）。
         val isIsekaiWorld = baseUri.contains("/isekai/", ignoreCase = true) ||
             doc.selectFirst("#world_readout")?.text()?.contains("Isekai", ignoreCase = true) == true
+        val spawnMap = parseSpawnedMonstersFromLog(logEntries)
+        val enemies = parseEnemies(doc).map { enemy ->
+            val spawned = spawnMap[enemy.targetIndex]
+            if (spawned != null) {
+                enemy.copy(monsterId = spawned.monsterId, maxHp = spawned.maxHp)
+            } else {
+                enemy
+            }
+        }
+        val monsterRefMaxHp = computeMonsterRefMaxHp(enemies, spawnMap)
         return BattlePage(
             isInBattle = true,
             isIsekaiWorld = isIsekaiWorld,
@@ -215,7 +249,8 @@ class BattleParser @Inject constructor() {
             actions = parseActions(doc),
             quickSkills = quickSkills,
             items = parseItems(doc),
-            enemies = parseEnemies(doc),
+            enemies = enemies,
+            monsterRefMaxHp = monsterRefMaxHp,
             spells = parseSpells(doc, quickSkills),
             log = logEntries,
             riddle = riddle,
@@ -231,6 +266,7 @@ class BattleParser @Inject constructor() {
         playerEffects: List<BattleEffect>,
         logEntries: List<BattleLogEntry>,
         previousSpiritActive: Boolean = false,
+        fallbackExpPercent: Float? = null,
     ): BattleVitals {
         val (ocPercent, ocOrbs) = parseOvercharge(doc)
         // 斗气：`#vrc` / `#dvrc` 直接给出 0..250 的百分比数值，比条宽/点数更精确。
@@ -253,7 +289,17 @@ class BattleParser @Inject constructor() {
             overchargePercent = ocFromReadout ?: ocPercent,
             overchargeOrbs = if (ocFromReadout != null) ocFromReadout / 25f else ocOrbs,
             spiritStanceActive = parseSpiritStanceActive(doc, playerEffects, logEntries, previousSpiritActive),
+            expPercent = parseExpBarPercent(doc) ?: fallbackExpPercent,
         )
+    }
+
+    /** 解析战斗页底部 `#expbar` 经验条进度（外框 1238px，左右各 2px 边框，内槽满格 1234px）。 */
+    private fun parseExpBarPercent(doc: Document): Float? {
+        val expBar = doc.selectFirst("#expbar") ?: return null
+        val style = expBar.attr("style")
+        val px = Regex("""width\s*:\s*(\d+(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
+            .find(style)?.groupValues?.get(1)?.toFloatOrNull() ?: return null
+        return (px / 1234f).coerceIn(0f, 1f)
     }
 
     /**
@@ -524,6 +570,8 @@ class BattleParser @Inject constructor() {
             val effects = parseEffectsFromImgs(el.select(".btm6 img"))
             val bgColor = extractEliteBackgroundColor(el)
             val isElite = bgColor != null || name in KNOWN_ELITE_MONSTERS
+            val hpStyle = el.selectFirst(".btm4 img[alt=health]")?.attr("style").orEmpty()
+            val hpBarPx = parseBarWidthPx(hpStyle)
             BattleEnemy(
                 name = name,
                 hp = hp,
@@ -531,7 +579,8 @@ class BattleParser @Inject constructor() {
                 effects = effects,
                 // 凡是带有 commit_target(N) 的怪物在服务端仍处于存活可攻击状态；
                 // 丝血怪（<0.83%）像素取整后可能得到 0%，这里下限钳位为 1%，避免规则引擎和 UI 误判为已死亡。
-                hpPercent = parseBarPercent(el.selectFirst(".btm4 img[alt=health]")?.attr("style").orEmpty()).coerceAtLeast(1),
+                hpPercent = ((hpBarPx * 100f / ENEMY_BAR_MAX_PX).toInt()).coerceIn(1, 100),
+                hpBarPx = hpBarPx.coerceIn(0f, ENEMY_BAR_MAX_PX),
                 mpPercent = parseBarPercent(el.selectFirst(".btm4 img[alt=magic]")?.attr("style").orEmpty()),
                 spPercent = parseBarPercent(el.selectFirst(".btm4 img[alt=spirit]")?.attr("style").orEmpty()),
                 isElite = isElite,
@@ -569,10 +618,59 @@ class BattleParser @Inject constructor() {
         return null
     }
 
+    private data class SpawnedMonsterInfo(
+        val targetIndex: Int,
+        val monsterId: Int,
+        val name: String,
+        val maxHp: Int,
+    )
+
+    /**
+     * 从战斗日志提取本轮怪物初始 MaxHP：
+     * `Spawned Monster A: MID=208529 (Let Madvvv Eat More) LV=405 HP=155100`
+     */
+    private fun parseSpawnedMonstersFromLog(logEntries: List<BattleLogEntry>): Map<Int, SpawnedMonsterInfo> {
+        if (logEntries.isEmpty()) return emptyMap()
+        val result = linkedMapOf<Int, SpawnedMonsterInfo>()
+        for (entry in logEntries) {
+            val match = spawnedMonsterRegex.find(entry.raw) ?: continue
+            val letter = match.groupValues[1].firstOrNull()?.uppercaseChar() ?: continue
+            val targetIndex = (letter - 'A') + 1
+            if (targetIndex <= 0 || targetIndex in result) continue
+            val mid = match.groupValues[2].toIntOrNull() ?: continue
+            val name = match.groupValues[3].trim()
+            val maxHp = match.groupValues[4].toIntOrNull() ?: continue
+            if (maxHp > 0) {
+                result[targetIndex] = SpawnedMonsterInfo(targetIndex, mid, name, maxHp)
+            }
+        }
+        return result
+    }
+
+    /**
+     * 计算本轮血条缩放基准 MaxHP（对齐 MB：跳过精英/Boss，避免单个巨厚 Boss 把普通怪血条压成一条线；
+     * 若本轮全为精英/Boss，则回退取全体最大 MaxHP）。
+     */
+    private fun computeMonsterRefMaxHp(
+        enemies: List<BattleEnemy>,
+        spawnMap: Map<Int, SpawnedMonsterInfo>,
+    ): Int? {
+        val eliteTargets = enemies.filter { it.isElite }.map { it.targetIndex }.toSet()
+        val nonEliteMax = enemies.filterNot { it.isElite }.mapNotNull { it.maxHp }.maxOrNull()
+            ?: spawnMap.values.filterNot { it.targetIndex in eliteTargets }.maxOfOrNull { it.maxHp }
+        if (nonEliteMax != null && nonEliteMax > 0) return nonEliteMax
+        return enemies.mapNotNull { it.maxHp }.maxOrNull()
+            ?: spawnMap.values.maxOfOrNull { it.maxHp }
+    }
+
+    /** 从 "width:120px" 解析血条像素宽度（满值为 120px）。 */
+    private fun parseBarWidthPx(style: String): Float =
+        Regex("""width\s*:\s*(\d+(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
+            .find(style)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
+
     /** 从 "width:120px" 解析血条百分比（满值为 120px）。 */
     private fun parseBarPercent(style: String): Int {
-        val width = Regex("""width\s*:\s*(\d+(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
-            .find(style)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
+        val width = parseBarWidthPx(style)
         return ((width * 100f / ENEMY_BAR_MAX_PX).toInt()).coerceIn(0, 100)
     }
 
@@ -632,6 +730,12 @@ class BattleParser @Inject constructor() {
 
         /** 敌人血条满宽（.btm4 .chbd img 的 width 满值）。 */
         const val ENEMY_BAR_MAX_PX = 120f
+
+        /** 开局战斗日志刷怪记录：`Spawned Monster A: MID=208529 (Name) LV=405 HP=155100` */
+        val spawnedMonsterRegex = Regex(
+            """Spawned\s+Monster\s+([A-Z])\s*:\s*MID=(\d+)\s*\((.+?)\)\s+LV=\d+\s+HP=(\d+)""",
+            RegexOption.IGNORE_CASE,
+        )
 
         val KNOWN_ELITE_MONSTERS = setOf(
             "Manbearpig", "White Bunneh", "Mithra", "Dalek",

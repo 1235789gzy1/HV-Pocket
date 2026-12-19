@@ -117,6 +117,23 @@ class BattleSettlementTest {
         assertFalse(lines.contains("b"))
     }
 
+    @Test
+    fun `counts auto-salvage materials, auto-salvage credits, auto-sell credits, and clear bonus`() {
+        val result = stats(
+            listOf(
+                turn(
+                    "A traveling salesmoogle salvages it into 3x [Scrap Metal], plus [8 Credits] for the remains",
+                    "A traveling salesmoogle gives you 125 credits for it.",
+                    "Battle Clear Bonus! [Average Chain Greaves of Warding]",
+                ),
+            ),
+        )
+        assertEquals(133L, result.credits)
+        assertEquals(133L, result.salvageCredits)
+        assertEquals(3L, result.salvageLoot.entries.firstOrNull { it.key.name == "Scrap Metal" }?.value)
+        assertEquals(1L, result.loot.entries.firstOrNull { it.key.name == "Average Chain Greaves of Warding" }?.value)
+    }
+
     private fun turn(vararg lines: String) = BattleTurn(lines.map { BattleLogLine(it) })
     private fun stats(turns: List<BattleTurn>) = BattleSettlementStats.compute(turns, BattleOutcome.Victory, null, 1500)
 }

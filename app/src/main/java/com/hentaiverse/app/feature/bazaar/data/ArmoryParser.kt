@@ -180,7 +180,7 @@ class ArmoryParser @Inject constructor(
         }
 
         val itemStock = itemDataMap.values.associate { it.name to it.stock }
-        val message = doc.selectFirst("#messagebox_outer, #messagebox")?.text()?.trim()?.takeIf { it.isNotBlank() }
+        val message = extractMessageText(doc)
 
         return ArmoryListPage(
             isLoggedIn = true,
@@ -338,7 +338,7 @@ class ArmoryParser @Inject constructor(
             )
         }
 
-        val message = doc.selectFirst("#messagebox_outer, #messagebox")?.text()?.trim()?.takeIf { it.isNotBlank() }
+        val message = extractMessageText(doc)
 
         return ArmoryModifyPage(
             isLoggedIn = true,
@@ -621,6 +621,20 @@ class ArmoryParser @Inject constructor(
             result[id] = EqItemEntry(credits = credits, materials = mats)
         }
         return result
+    }
+
+    /** 保留 #messagebox 内部的 <br>/<div>/<p> 换行，避免多件批量操作消息黏成一行导致翻译错乱。 */
+    private fun extractMessageText(doc: Document): String? {
+        val el = doc.selectFirst("#messagebox_outer, #messagebox") ?: return null
+        val html = el.html()
+            .replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), "\n")
+            .replace(Regex("""</(?:p|div|li|tr)>""", RegexOption.IGNORE_CASE), "\n")
+        val text = Jsoup.parse(html).wholeText()
+            .lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n")
+        return text.takeIf { it.isNotBlank() }
     }
 
     private fun isLoginPage(doc: Document, html: String): Boolean {

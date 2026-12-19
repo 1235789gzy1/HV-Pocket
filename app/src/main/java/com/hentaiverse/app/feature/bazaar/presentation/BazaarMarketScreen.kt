@@ -323,6 +323,8 @@ fun BazaarMarketScreen(navController: NavController) {
         ) {
             MarketItemDetailSheetContent(
                 detail = state.selectedItemDetail,
+                detailRevision = state.detailRevision,
+                marketBalance = state.balances.marketBalance,
                 isLoading = state.isDetailLoading,
                 isSubmitting = state.isSubmittingAction,
                 language = language,
@@ -1035,7 +1037,7 @@ private val MARKET_INFO_BATCH_ONLY_REGEX = Regex(
     RegexOption.IGNORE_CASE,
 )
 private val MARKET_INFO_INDIVIDUAL_REGEX = Regex(
-    """This item is traded individually\.?""",
+    """This item is traded (?:individually|in single units)(?:\s*;\s*all prices are per unit)?\.?""",
     RegexOption.IGNORE_CASE,
 )
 private val MARKET_INFO_MIN_PRICE_REGEX = Regex(
@@ -1225,6 +1227,8 @@ internal fun translateMarketLogCell(header: String, value: String, language: Str
 @Composable
 private fun MarketItemDetailSheetContent(
     detail: MarketItemDetailPage?,
+    detailRevision: Long,
+    marketBalance: Long?,
     isLoading: Boolean,
     isSubmitting: Boolean,
     language: String,
@@ -1252,16 +1256,16 @@ private fun MarketItemDetailSheetContent(
 
     val displayName = HvDictionary.item(detail.itemName, language)
     var orderTab by remember(detail.itemId) { mutableIntStateOf(0) } // 0 = Buy, 1 = Sell
-    var buyCountText by remember(detail.itemId, detail.buyForm?.currentBatchCount) {
+    var buyCountText by remember(detail.itemId, detailRevision) {
         mutableStateOf(detail.buyForm?.currentBatchCount?.takeIf { it > 0 }?.toString().orEmpty())
     }
-    var buyPriceText by remember(detail.itemId, detail.buyForm?.currentBatchPrice) {
+    var buyPriceText by remember(detail.itemId, detailRevision) {
         mutableStateOf(detail.buyForm?.currentBatchPrice?.takeIf { it > 0 }?.toString().orEmpty())
     }
-    var sellCountText by remember(detail.itemId, detail.sellForm?.currentBatchCount) {
+    var sellCountText by remember(detail.itemId, detailRevision) {
         mutableStateOf(detail.sellForm?.currentBatchCount?.takeIf { it > 0 }?.toString().orEmpty())
     }
-    var sellPriceText by remember(detail.itemId, detail.sellForm?.currentBatchPrice) {
+    var sellPriceText by remember(detail.itemId, detailRevision) {
         mutableStateOf(detail.sellForm?.currentBatchPrice?.takeIf { it > 0 }?.toString().orEmpty())
     }
 
@@ -1394,6 +1398,7 @@ private fun MarketItemDetailSheetContent(
         val countText = if (isBuy) buyCountText else sellCountText
         val priceText = if (isBuy) buyPriceText else sellPriceText
 
+        val thousandSep = remember { AmountThousandSeparatorTransformation() }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1406,6 +1411,7 @@ private fun MarketItemDetailSheetContent(
                 },
                 label = { Text(stringResource(R.string.mk_orderbook_batches, detail.batchSize)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                visualTransformation = thousandSep,
                 singleLine = true,
                 modifier = Modifier.weight(1f),
             )
@@ -1417,6 +1423,7 @@ private fun MarketItemDetailSheetContent(
                 },
                 label = { Text(stringResource(R.string.mk_orderbook_batch_price)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                visualTransformation = thousandSep,
                 singleLine = true,
                 modifier = Modifier.weight(1f),
             )
@@ -1428,15 +1435,31 @@ private fun MarketItemDetailSheetContent(
         val unitPrice = if (detail.batchSize > 0) batchPrice.toDouble() / detail.batchSize else batchPrice.toDouble()
 
         Spacer(Modifier.height(6.dp))
-        Text(
-            text = stringResource(
-                R.string.mk_orderbook_est_total,
-                formatLong(estTotal),
-                formatPrice(unitPrice),
-            ),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(
+                    R.string.mk_orderbook_est_total,
+                    formatLong(estTotal),
+                    formatPrice(unitPrice),
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            if (marketBalance != null) {
+                val insufficient = isBuy && estTotal > marketBalance
+                Text(
+                    text = "${stringResource(R.string.market_balance)}: ${formatLong(marketBalance)} C",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (insufficient) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
 
         Spacer(Modifier.height(10.dp))
         Row(
@@ -1594,6 +1617,7 @@ private fun MarketTransferDialog(
 ) {
     var amountText by remember { mutableStateOf("") }
     val amount = amountText.toLongOrNull() ?: 0L
+    val thousandSep = remember { AmountThousandSeparatorTransformation() }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1613,6 +1637,7 @@ private fun MarketTransferDialog(
                     onValueChange = { amountText = it.filter { ch -> ch.isDigit() } },
                     label = { Text(stringResource(R.string.mk_transfer_amount)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    visualTransformation = thousandSep,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )

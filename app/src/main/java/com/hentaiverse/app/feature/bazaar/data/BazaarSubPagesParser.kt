@@ -59,6 +59,8 @@ data class MoogleMailSummary(
     val readState: String,
     val isUnread: Boolean,
     val isArchivedLocally: Boolean = false,
+    val isReturned: Boolean = false,
+    val isRecalled: Boolean = false,
 )
 
 data class MoogleMailListPage(
@@ -244,6 +246,8 @@ class BazaarSubPagesParser @Inject constructor() {
                 ?: itemDiv.id().removePrefix("item_")
             val qtyFromClick = match?.groupValues?.getOrNull(3)?.toLongOrNull()
             val price = match?.groupValues?.getOrNull(4)?.toLongOrNull() ?: 0L
+            // 异世界/主世界道具店中部分商品不可购买（无 set_item 点击事件或买入价为 0），直接隐藏
+            if (isStoreItem && (match == null || price <= 0L)) return@forEach
             val qtyFromTd = tds.getOrNull(1)?.text()?.replace(",", "")?.trim()?.toLongOrNull()
             list += ShopItemEntry(
                 itemId = itemId,

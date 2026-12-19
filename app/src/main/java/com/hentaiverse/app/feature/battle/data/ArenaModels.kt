@@ -58,6 +58,25 @@ data class TowerStatus(
         get() = ranking.isNotBlank() || currentFloor.isNotBlank() ||
             difficulty.isNotBlank() || monsterLevel.isNotBlank() ||
             dailyAttempts.isNotBlank() || dailyClears.isNotBlank()
+
+    private fun isRatioFull(raw: String): Boolean {
+        val m = Regex("""(\d+)\s*/\s*(\d+)""").find(raw) ?: return false
+        val used = m.groupValues[1].toIntOrNull() ?: return false
+        val total = m.groupValues[2].toIntOrNull() ?: return false
+        return total > 0 && used >= total
+    }
+
+    /** 今日挑战次数已用完（如 5 / 5）。 */
+    val isDailyAttemptsExhausted: Boolean
+        get() = isRatioFull(dailyAttempts)
+
+    /** 今日通关次数已达上限。 */
+    val isDailyClearsExhausted: Boolean
+        get() = isRatioFull(dailyClears)
+
+    /** 今日塔楼挑战或通关次数已满，不可继续进入。 */
+    val isDailyLimitReached: Boolean
+        get() = isDailyAttemptsExhausted || isDailyClearsExhausted
 }
 
 /** 压榨界 / 异世界塔楼 (?s=Battle&ss=gr) 页面解析结果。 */
