@@ -129,7 +129,7 @@ fun BattleSettingsFullScreenHost(
     onMoveRule: (String, Int, Boolean) -> Unit,
     onDeleteRule: (String, Boolean) -> Unit,
     onSaveRule: (BattleRule, Boolean) -> Unit,
-    onImportRules: (String, Boolean, (Result<Int>) -> Unit) -> Unit,
+    onImportRules: (String, Boolean, Boolean, (Result<Int>) -> Unit) -> Unit,
     onSyncWorlds: (Boolean, Boolean, (Int) -> Unit) -> Unit = { _, _, _ -> },
     onToggleMacro: (String, Boolean) -> Unit,
     onMoveMacro: (String, Int) -> Unit,
@@ -262,7 +262,7 @@ fun BattleSettingsFullScreenHost(
                     onToggle = { id, en -> onToggleRule(id, en, editingIsekaiWorld) },
                     onMove = { id, d -> onMoveRule(id, d, editingIsekaiWorld) },
                     onDelete = { id -> onDeleteRule(id, editingIsekaiWorld) },
-                    onImport = { raw, cb -> onImportRules(raw, editingIsekaiWorld, cb) },
+                    onImport = { raw, overwrite, cb -> onImportRules(raw, editingIsekaiWorld, overwrite, cb) },
                     onOpenBasicPresets = {
                         currentPage = BattleSettingsSubPage.BasicPresets(returnTo = BattleSettingsSubPage.Rules)
                     },

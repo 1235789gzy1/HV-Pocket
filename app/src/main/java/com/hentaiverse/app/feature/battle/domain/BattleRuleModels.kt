@@ -50,6 +50,18 @@ enum class BattleType(
             }
         }
 
+        private val towerFloorRegex = Regex("""\bfloor\s*#?\s*(\d+)\b""", RegexOption.IGNORE_CASE)
+
+        /** 从战斗日志或战局标题提取塔楼当前层数（如 "Initializing The Tower (Floor 42, Round 1 / 25)" -> 42）。 */
+        fun detectTowerFloorFromLogs(lines: Iterable<String>): Int? {
+            for (raw in lines) {
+                val m = towerFloorRegex.find(raw) ?: continue
+                val n = m.groupValues[1].toIntOrNull()
+                if (n != null && n > 0) return n
+            }
+            return null
+        }
+
         fun detectFromLogs(lines: Iterable<String>): BattleType? {
             for (raw in lines) {
                 val lower = raw.lowercase()
@@ -109,6 +121,7 @@ data class BattleRuleContext(
     val items: List<BattleItem> = emptyList(),
     val roundNumber: Int = 1,
     val battleType: BattleType = BattleType.UNKNOWN,
+    val towerFloor: Int? = null,
 )
 
 @Serializable
@@ -332,6 +345,24 @@ sealed interface RuleCondition {
         val battleType: String,
         override val negated: Boolean = false,
     ) : RuleCondition
+
+    /** 场上存活精英/Boss 怪物数量比较（对应 JPX `activeBosses`） */
+    @Serializable
+    @SerialName("elite_count")
+    data class EliteCountCompare(
+        val op: CompareOp,
+        val count: Int,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 塔楼当前层数比较（对应 JPX `floor`，仅在塔楼模式下有效） */
+    @Serializable
+    @SerialName("tower_floor")
+    data class TowerFloorCompare(
+        val op: CompareOp,
+        val floor: Int,
+        override val negated: Boolean = false,
+    ) : RuleCondition
 }
 
 /**
@@ -370,7 +401,26 @@ sealed interface RuleTargetFilter {
         val index: Int = 2,
         val reverse: Boolean = false,
     ) : RuleTargetFilter
+
+    /**
+     * 有序选怪优先级链（对应 JPX 多条 `target` 规则）：
+     * 按顺序遍历每一级，返回第一只满足该级全部条件的存活怪；若全部未命中则回退当前选中怪或首只存活怪。
+     */
+    @Serializable
+    @SerialName("priority_chain")
+    data class PriorityChain(
+        val tiers: List<TargetPriorityTier>,
+    ) : RuleTargetFilter
 }
+
+@Serializable
+data class TargetPriorityTier(
+    val nameQuery: String? = null,
+    val requireElite: Boolean = false,
+    val requiredEffects: List<String> = emptyList(),
+    val ignoredEffects: List<String> = emptyList(),
+    val reverse: Boolean = false,
+)
 
 /**
  * 规则触发后执行的动作（涵盖战斗释放与预留 GUI 交互接口）。

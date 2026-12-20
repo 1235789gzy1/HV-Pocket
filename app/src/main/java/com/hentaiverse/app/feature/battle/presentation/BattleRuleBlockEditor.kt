@@ -1966,8 +1966,10 @@ private fun ConditionReporterBlock(
         is RuleCondition.PlayerEffectDurationCompare,
         is RuleCondition.PlayerSpiritActive -> CondPlayerColor
         is RuleCondition.EnemyCountCompare,
+        is RuleCondition.EliteCountCompare,
         is RuleCondition.SkillReady,
         is RuleCondition.RoundCompare,
+        is RuleCondition.TowerFloorCompare,
         is RuleCondition.BattleTypeIs -> CondFieldColor
     }
     val iconUrl = when (condition) {
@@ -2007,6 +2009,8 @@ private fun ConditionReporterBlock(
             val label = BattleType.fromQuery(condition.battleType)?.zhLabel ?: condition.battleType
             "战局类型" to label
         }
+        is RuleCondition.EliteCountCompare -> "精英/Boss数 ${condition.op.symbol}" to "${condition.count}"
+        is RuleCondition.TowerFloorCompare -> "塔楼层数 ${condition.op.symbol}" to "第${condition.floor}层"
     }
 
     Surface(
@@ -2486,9 +2490,11 @@ private fun ConditionToolboxSheet(
                 is RuleCondition.PlayerSparkTriggered -> 1
                 is RuleCondition.PlayerVitalCompare -> 2
                 is RuleCondition.TargetHpCompare -> 3
-                is RuleCondition.EnemyCountCompare -> 4
+                is RuleCondition.EnemyCountCompare,
+                is RuleCondition.EliteCountCompare -> 4
                 is RuleCondition.PlayerSpiritActive -> 5
-                is RuleCondition.RoundCompare -> 6
+                is RuleCondition.RoundCompare,
+                is RuleCondition.TowerFloorCompare -> 6
                 is RuleCondition.TargetNameMatches,
                 is RuleCondition.TargetIsElite,
                 is RuleCondition.SkillReady -> 7
@@ -2557,8 +2563,10 @@ private fun ConditionToolboxSheet(
                 is RuleCondition.PlayerVitalCompare -> existingCondition.percent.toString()
                 is RuleCondition.TargetHpCompare -> existingCondition.percent.toString()
                 is RuleCondition.EnemyCountCompare -> existingCondition.count.toString()
+                is RuleCondition.EliteCountCompare -> existingCondition.count.toString()
                 is RuleCondition.PlayerSpiritActive -> ""
                 is RuleCondition.RoundCompare -> existingCondition.round.toString()
+                is RuleCondition.TowerFloorCompare -> existingCondition.floor.toString()
                 is RuleCondition.TargetNameMatches -> existingCondition.nameQuery
                 is RuleCondition.TargetIsElite -> "Elite"
                 is RuleCondition.SkillReady -> existingCondition.skillQuery
@@ -3175,6 +3183,7 @@ private fun ActionToolboxSheet(
                 RuleTargetFilter.HighestHp -> 4
                 RuleTargetFilter.Elite -> 5
                 is RuleTargetFilter.ByPosition -> 6
+                is RuleTargetFilter.PriorityChain -> 7
             }
         )
     }
@@ -3211,6 +3220,7 @@ private fun ActionToolboxSheet(
                 index = (targetPosIndex.toIntOrNull() ?: 2).coerceAtLeast(1),
                 reverse = targetPosReverse,
             )
+            7 -> initialFilter
             else -> null
         }
         val built = when (actionTypeIdx) {
@@ -3836,4 +3846,6 @@ private fun negateCondition(c: RuleCondition): RuleCondition = when (c) {
     is RuleCondition.RoundCompare -> c.copy(negated = !c.negated)
     is RuleCondition.TargetNameMatches -> c.copy(negated = !c.negated)
     is RuleCondition.BattleTypeIs -> c.copy(negated = !c.negated)
+    is RuleCondition.EliteCountCompare -> c.copy(negated = !c.negated)
+    is RuleCondition.TowerFloorCompare -> c.copy(negated = !c.negated)
 }

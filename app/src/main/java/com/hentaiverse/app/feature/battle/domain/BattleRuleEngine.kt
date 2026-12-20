@@ -372,6 +372,14 @@ object BattleRuleEngine {
                 val expected = BattleType.fromQuery(condition.battleType)
                 expected != null && context.battleType == expected
             }
+            is RuleCondition.EliteCountCompare -> {
+                val eliteAlive = context.allEnemies.count { it.hpPercent > 0 && it.isElite }
+                condition.op.evaluate(eliteAlive, condition.count)
+            }
+            is RuleCondition.TowerFloorCompare -> {
+                val floor = context.towerFloor
+                floor != null && condition.op.evaluate(floor, condition.floor)
+            }
         }
         return if (condition.negated) !raw else raw
     }
@@ -521,6 +529,21 @@ object BattleRuleEngine {
                 } else {
                     alive[(alive.size - n).coerceAtLeast(0)]
                 }
+            }
+            is RuleTargetFilter.PriorityChain -> {
+                for (tier in targetFilter.tiers) {
+                    val ordered = if (tier.reverse) alive.asReversed() else alive
+                    val match = ordered.firstOrNull { enemy ->
+                        val nameOk = tier.nameQuery.isNullOrBlank() ||
+                            enemy.name.contains(tier.nameQuery, ignoreCase = true)
+                        val eliteOk = !tier.requireElite || enemy.isElite
+                        val reqOk = tier.requiredEffects.all { eff -> hasMatchingEffect(enemy.effects, eff) }
+                        val ignOk = tier.ignoredEffects.none { eff -> hasMatchingEffect(enemy.effects, eff) }
+                        nameOk && eliteOk && reqOk && ignOk
+                    }
+                    if (match != null) return match
+                }
+                context.selectedEnemy ?: alive.firstOrNull()
             }
         }
     }
@@ -788,25 +811,17 @@ object BattleRuleEngine {
         ),
         RulePresetTemplate(
             id = "tpl_low_hp_auto_heal",
-            title = "低血量自动保命 (HP < 40%)",
+            title = "JPX 完整保命与续航（SP/HP/MP + 饮剂）",
             category = "安全防护",
-            summary = "生命值低于 40% 时自动按顺序使用：生命药水 → 治疗术 → 完全治疗术 → 生命秘药 → 终极秘药",
+            summary = "复刻实战保命线：SP≤90/50/40%、HP宝石+≤40%、MP≤80/40/10% 逐级吃宝石/药水/秘药（耗尽停循环弹窗），非遭遇战自动补三长效饮剂",
             triggerKind = RuleTriggerKind.ENEMY_TAP,
             buildRule = {
                 BattleRule(
                     id = uid(),
-                    name = "低血量自动保命 (HP < 40%)",
+                    name = "JPX 完整保命与续航",
                     enabled = true,
                     logic = ConditionLogic.ALL,
-                    conditions = listOf(
-                        RuleCondition.PlayerVitalCompare(VitalKind.HP, CompareOp.LT, 40),
-                    ),
-                    actions = listOf(
-                        RuleAction.CastSequence(
-                            listOf("Health Potion", "Cure", "Full-Cure", "Health Elixir", "Last Elixir"),
-                        ),
-                        RuleAction.StopAllLoops("已触发低血量保命并停止所有循环"),
-                    ),
+                    childRules = buildJpxSustainChildren(towerMode = false),
                 )
             },
         ),
@@ -814,162 +829,150 @@ object BattleRuleEngine {
         // ── 流派循环（点击怪物） ────────────────────────────────────────────
         RulePresetTemplate(
             id = "tpl_elemental_mage",
-            title = "元素法师通用循环（火/冰/电/风）",
+            title = "法杖通用循环（六系法术 + 引导补Buff + 省蓝）",
             category = "流派循环",
-            summary = "主手法杖：引导期补奥术集中/细胞活化 → 缺陷危补陷危 → 按法杖前缀自动放 T3→T2→T1",
+            summary = "主手法杖：引导期提前续奥术集中/细胞活化 → 群补陷危 → 按法杖前缀自动放火/冰/电/风/圣/暗 T3→T2→T1，单怪低蓝普攻省蓝",
             triggerKind = RuleTriggerKind.ENEMY_TAP,
             buildRule = {
-                BattleRule(
-                    id = uid(),
-                    name = "元素法师通用循环",
-                    enabled = true,
-                    logic = ConditionLogic.ALL,
-                    conditions = listOf(RuleCondition.WeaponCategoryIs("STAFF")),
-                    childRules = listOf(
-                        BattleRule(
-                            id = uid(),
-                            name = "引导期补增益（非遭遇战）",
-                            enabled = true,
-                            logic = ConditionLogic.ALL,
-                            conditions = listOf(
-                                RuleCondition.PlayerHasEffect("引导"),
-                                RuleCondition.BattleTypeIs("遭遇战", negated = true),
-                            ),
-                            childRules = listOf(
-                                BattleRule(
-                                    id = uid(),
-                                    name = "补奥术集中",
-                                    enabled = true,
-                                    logic = ConditionLogic.ALL,
-                                    conditions = listOf(
-                                        RuleCondition.PlayerEffectDurationCompare("奥术集中", CompareOp.LTE, 40),
-                                    ),
-                                    actions = listOf(RuleAction.CastSkill("Arcane Focus")),
-                                ),
-                                BattleRule(
-                                    id = uid(),
-                                    name = "补再生",
-                                    enabled = true,
-                                    logic = ConditionLogic.ALL,
-                                    conditions = listOf(
-                                        RuleCondition.PlayerEffectDurationCompare("细胞活化", CompareOp.LTE, 30),
-                                    ),
-                                    actions = listOf(RuleAction.CastSkill("Regen")),
-                                ),
-                            ),
-                        ),
-                        BattleRule(
-                            id = uid(),
-                            name = "目标无陷危时补陷危",
-                            enabled = true,
-                            logic = ConditionLogic.ALL,
-                            conditions = listOf(
-                                RuleCondition.AllEnemiesHaveEffect("陷危", negated = true),
-                                RuleCondition.PlayerHasEffect("引导", negated = true),
-                            ),
-                            actions = listOf(
-                                RuleAction.CastSkill(
-                                    skillQuery = "Imperil",
-                                    targetFilter = RuleTargetFilter.ByEffect("陷危", negated = true),
-                                ),
-                            ),
-                        ),
-                        BattleRule(
-                            id = uid(),
-                            name = "灼热法杖（火系）",
-                            enabled = true,
-                            logic = ConditionLogic.ALL,
-                            conditions = listOf(RuleCondition.WeaponPrefixIs("Fiery")),
-                            actions = listOf(RuleAction.CastSequence(listOf("Flames of Loki", "Inferno", "Fiery Blast"))),
-                        ),
-                        BattleRule(
-                            id = uid(),
-                            name = "极寒法杖（冰系）",
-                            enabled = true,
-                            logic = ConditionLogic.ALL,
-                            conditions = listOf(RuleCondition.WeaponPrefixIs("Arctic")),
-                            actions = listOf(RuleAction.CastSequence(listOf("Fimbulvetr", "Blizzard", "Freeze"))),
-                        ),
-                        BattleRule(
-                            id = uid(),
-                            name = "闪电法杖（电系）",
-                            enabled = true,
-                            logic = ConditionLogic.ALL,
-                            conditions = listOf(RuleCondition.WeaponPrefixIs("Shocking")),
-                            actions = listOf(RuleAction.CastSequence(listOf("Wrath of Thor", "Chained Lightning", "Shockblast"))),
-                        ),
-                        BattleRule(
-                            id = uid(),
-                            name = "疾风法杖（风系）",
-                            enabled = true,
-                            logic = ConditionLogic.ALL,
-                            conditions = listOf(RuleCondition.WeaponPrefixIs("Tempestuous")),
-                            actions = listOf(RuleAction.CastSequence(listOf("Storms of Njord", "Downburst", "Gale"))),
-                        ),
-                    ),
-                )
-            },
-        ),
-        RulePresetTemplate(
-            id = "tpl_holy_dark_mage",
-            title = "神圣 / 暗黑法师循环",
-            category = "流派循环",
-            summary = "主手法杖：识别神圣/恶魔前缀，自动顺序施放失乐园/诸神黄昏 T3→T2→T1",
-            triggerKind = RuleTriggerKind.ENEMY_TAP,
-            buildRule = {
-                BattleRule(
-                    id = uid(),
-                    name = "神圣 / 暗黑法师循环",
-                    enabled = true,
-                    logic = ConditionLogic.ALL,
-                    conditions = listOf(RuleCondition.WeaponCategoryIs("STAFF")),
-                    childRules = listOf(
-                        BattleRule(
-                            id = uid(),
-                            name = "神圣法杖（圣系）",
-                            enabled = true,
-                            logic = ConditionLogic.ALL,
-                            conditions = listOf(RuleCondition.WeaponPrefixIs("Hallowed")),
-                            actions = listOf(RuleAction.CastSequence(listOf("Paradise Lost", "Banishment", "Smite"))),
-                        ),
-                        BattleRule(
-                            id = uid(),
-                            name = "恶魔法杖（暗系）",
-                            enabled = true,
-                            logic = ConditionLogic.ALL,
-                            conditions = listOf(RuleCondition.WeaponPrefixIs("Demonic")),
-                            actions = listOf(RuleAction.CastSequence(listOf("Ragnarok", "Disintegrate", "Corruption"))),
-                        ),
-                    ),
+                buildJpxStaffRule(
+                    ruleName = "法杖通用循环",
+                    targetFilter = null,
                 )
             },
         ),
         RulePresetTemplate(
             id = "tpl_melee_basic",
-            title = "近战物理基础循环（单手/双手）",
+            title = "单手 / 近战通用循环（灵动 + OFC + 陷危 + 战技）",
             category = "流派循环",
-            summary = "非主手法杖时：斗气 ≥ 100% 且未开灵动自动开启灵动架势，其余回合普攻推进",
+            summary = "非法杖：引导期补寻心/细胞活化 → OC≥150%开灵动 → 6怪+OC≥225%放轨道友谊炮 → 补陷危 → 仁慈/致命打击 → 普攻",
+            triggerKind = RuleTriggerKind.ENEMY_TAP,
+            buildRule = {
+                buildJpxMeleeRule(
+                    ruleName = "单手 / 近战通用循环",
+                    attackTargetFilter = null,
+                    requireNonStaff = true,
+                )
+            },
+        ),
+        RulePresetTemplate(
+            id = "tpl_melee_tower",
+            title = "单手爬塔专用循环（高SP线 + 睡眠/虚弱/沉默控场）",
+            category = "流派循环",
+            summary = "仅塔楼生效：SP≤60%高保命线 → 睡眠/第10回合虚弱/第15回合沉默/陷危控场 → OC≥150%灵动 → 仁慈/致命打击 → 普攻",
             triggerKind = RuleTriggerKind.ENEMY_TAP,
             buildRule = {
                 BattleRule(
                     id = uid(),
-                    name = "近战物理基础循环",
+                    name = "单手爬塔专用循环",
                     enabled = true,
                     logic = ConditionLogic.ALL,
-                    conditions = listOf(RuleCondition.WeaponCategoryIs("STAFF", negated = true)),
-                    childRules = listOf(
-                        BattleRule(
-                            id = uid(),
-                            name = "高斗气开启灵动架势",
-                            enabled = true,
-                            logic = ConditionLogic.ALL,
-                            conditions = listOf(
-                                RuleCondition.PlayerSpiritActive(negated = true),
-                                RuleCondition.PlayerVitalCompare(VitalKind.OVERCHARGE, CompareOp.GTE, 100),
-                            ),
-                            actions = listOf(RuleAction.BasicAction("spirit")),
-                        ),
+                    conditions = listOf(
+                        RuleCondition.BattleTypeIs("塔楼"),
+                        RuleCondition.WeaponCategoryIs("STAFF", negated = true),
                     ),
+                    childRules = buildJpxSustainChildren(towerMode = true) +
+                        buildJpxBuffChildren(isMage = false) +
+                        listOf(
+                            BattleRule(
+                                id = uid(),
+                                name = "控场：补睡眠",
+                                enabled = true,
+                                logic = ConditionLogic.ALL,
+                                conditions = listOf(
+                                    RuleCondition.AllEnemiesHaveEffect("睡眠", negated = true),
+                                    RuleCondition.EnemyCountCompare(CompareOp.GTE, 2),
+                                ),
+                                actions = listOf(
+                                    RuleAction.CastSkill(
+                                        skillQuery = "Sleep",
+                                        targetFilter = RuleTargetFilter.ByEffect("睡眠", negated = true),
+                                    ),
+                                ),
+                            ),
+                            BattleRule(
+                                id = uid(),
+                                name = "第10回合起补虚弱",
+                                enabled = true,
+                                logic = ConditionLogic.ALL,
+                                conditions = listOf(
+                                    RuleCondition.RoundCompare(CompareOp.GTE, 10),
+                                    RuleCondition.AllEnemiesHaveEffect("虚弱", negated = true),
+                                ),
+                                actions = listOf(
+                                    RuleAction.CastSkill(
+                                        skillQuery = "Weaken",
+                                        targetFilter = RuleTargetFilter.ByEffect("虚弱", negated = true),
+                                    ),
+                                ),
+                            ),
+                            BattleRule(
+                                id = uid(),
+                                name = "第15回合起补沉默",
+                                enabled = true,
+                                logic = ConditionLogic.ALL,
+                                conditions = listOf(
+                                    RuleCondition.RoundCompare(CompareOp.GTE, 15),
+                                    RuleCondition.AllEnemiesHaveEffect("沉默", negated = true),
+                                ),
+                                actions = listOf(
+                                    RuleAction.CastSkill(
+                                        skillQuery = "Silence",
+                                        targetFilter = RuleTargetFilter.ByEffect("沉默", negated = true),
+                                    ),
+                                ),
+                            ),
+                            BattleRule(
+                                id = uid(),
+                                name = "补陷危",
+                                enabled = true,
+                                logic = ConditionLogic.ALL,
+                                conditions = listOf(
+                                    RuleCondition.AllEnemiesHaveEffect("陷危", negated = true),
+                                ),
+                                actions = listOf(
+                                    RuleAction.CastSkill(
+                                        skillQuery = "Imperil",
+                                        targetFilter = RuleTargetFilter.ByEffect("陷危", negated = true),
+                                    ),
+                                ),
+                            ),
+                            BattleRule(
+                                id = uid(),
+                                name = "斗气 ≥ 150% 开启灵动架势",
+                                enabled = true,
+                                logic = ConditionLogic.ALL,
+                                conditions = listOf(
+                                    RuleCondition.PlayerSpiritActive(negated = true),
+                                    RuleCondition.PlayerVitalCompare(VitalKind.OVERCHARGE, CompareOp.GTE, 150),
+                                ),
+                                actions = listOf(RuleAction.BasicAction("spirit")),
+                            ),
+                            BattleRule(
+                                id = uid(),
+                                name = "流血斩杀：仁慈打击",
+                                enabled = true,
+                                logic = ConditionLogic.ALL,
+                                conditions = listOf(
+                                    RuleCondition.TargetHasEffect("流血"),
+                                    RuleCondition.TargetHpCompare(CompareOp.LTE, 22),
+                                    RuleCondition.PlayerVitalCompare(VitalKind.OVERCHARGE, CompareOp.GTE, 112),
+                                ),
+                                actions = listOf(RuleAction.CastSkill("Merciful Blow")),
+                            ),
+                            BattleRule(
+                                id = uid(),
+                                name = "晕眩爆发：致命打击",
+                                enabled = true,
+                                logic = ConditionLogic.ALL,
+                                conditions = listOf(
+                                    RuleCondition.TargetHasEffect("晕眩"),
+                                    RuleCondition.TargetHpCompare(CompareOp.GTE, 5),
+                                    RuleCondition.PlayerVitalCompare(VitalKind.OVERCHARGE, CompareOp.GTE, 62),
+                                    RuleCondition.PlayerSpiritActive(negated = false),
+                                ),
+                                actions = listOf(RuleAction.CastSkill("Vital Strike")),
+                            ),
+                        ),
                     actions = listOf(RuleAction.BasicAction("attack")),
                 )
             },
@@ -978,9 +981,9 @@ object BattleRuleEngine {
         // ── 半自动战斗（单轮循环预制件：综合 / 法师 / 战士） ────────────────
         RulePresetTemplate(
             id = "tpl_semiauto_hybrid",
-            title = "综合半自动清本轮（法师 + 战士）",
+            title = "综合半自动清本轮（法师 + 战士 · JPX实战版）",
             category = "半自动战斗",
-            summary = "单击循环清完本轮：HP<30%停循环报警；法杖引导补Buff→补陷危→四系打正序第2怪；单/双手自动打最低血",
+            summary = "内置完整 SP/HP/MP 保命与非遭遇战饮剂；法杖自动引导补Buff+陷危+六系法术；近战自动灵动+OFC+陷危+仁慈/致命+普攻",
             triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
             buildRule = {
                 buildSemiAutoRoundPreset(
@@ -993,13 +996,13 @@ object BattleRuleEngine {
         ),
         RulePresetTemplate(
             id = "tpl_semiauto_mage",
-            title = "元素法师半自动清本轮",
+            title = "法师半自动清本轮（JPX实战版）",
             category = "半自动战斗",
-            summary = "单击循环清完本轮：HP<30%停循环报警；法杖引导期补增益→补陷危→四系按前缀打正序第2怪（单怪自动顺延）",
+            summary = "内置完整 SP/HP/MP 保命与非遭遇战饮剂；引导期补奥术集中/细胞活化 → 陷危 → 六系法术打第2怪，单怪低蓝普攻",
             triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
             buildRule = {
                 buildSemiAutoRoundPreset(
-                    ruleName = "元素法师半自动清本轮",
+                    ruleName = "法师半自动清本轮",
                     buttonLabel = "🔮 法师清轮",
                     includeMage = true,
                     includeMelee = false,
@@ -1008,9 +1011,9 @@ object BattleRuleEngine {
         ),
         RulePresetTemplate(
             id = "tpl_semiauto_warrior",
-            title = "近战战士半自动清本轮",
+            title = "近战战士半自动清本轮（JPX实战版）",
             category = "半自动战斗",
-            summary = "单击循环清完本轮：HP<30%停循环报警；斗气≥100%自动开灵动架势，其余回合普通攻击血量最低怪物",
+            summary = "内置完整 SP/HP/MP 保命与非遭遇战饮剂；寻心/细胞活化 → OC≥150%灵动 → 6怪OFC → 陷危 → 仁慈/致命打击 → 普攻",
             triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
             buildRule = {
                 buildSemiAutoRoundPreset(
@@ -1141,11 +1144,381 @@ object BattleRuleEngine {
     )
 
     /**
-     * 半自动单轮循环预制件：
+     * 复刻实战 JPX 配置的 SP / HP / MP 逐级保命与非遭遇战三长效饮剂规则组。
+     * @param towerMode 为 true 时采用爬塔保守 SP 线（≤60% 喝药/秘药/停循环），且饮剂不限战局类型。
+     */
+    private fun buildJpxSustainChildren(towerMode: Boolean): List<BattleRule> {
+        val spPotionPct = if (towerMode) 60 else 50
+        val spElixirPct = if (towerMode) 60 else 40
+        val draughtExtraConds = if (towerMode) emptyList() else listOf(RuleCondition.BattleTypeIs("遭遇战", negated = true))
+        return listOf(
+            // ── SP 续航与保命 ──
+            BattleRule(
+                id = uid(),
+                name = "灵力 ≤ 90% 吃灵力宝石",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(RuleCondition.PlayerVitalCompare(VitalKind.SP, CompareOp.LTE, 90)),
+                actions = listOf(RuleAction.UseItem("Spirit Gem")),
+            ),
+            BattleRule(
+                id = uid(),
+                name = "灵力 ≤ ${spPotionPct}% 喝灵力药水",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(RuleCondition.PlayerVitalCompare(VitalKind.SP, CompareOp.LTE, spPotionPct)),
+                actions = listOf(RuleAction.UseItem("Spirit Potion")),
+            ),
+            BattleRule(
+                id = uid(),
+                name = "灵力 ≤ ${spElixirPct}% 喝终极/灵力秘药",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(RuleCondition.PlayerVitalCompare(VitalKind.SP, CompareOp.LTE, spElixirPct)),
+                actions = listOf(RuleAction.CastSequence(listOf("Last Elixir", "Spirit Elixir"))),
+            ),
+            BattleRule(
+                id = uid(),
+                name = "灵力 ≤ ${spElixirPct}% 无药停机警告",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(RuleCondition.PlayerVitalCompare(VitalKind.SP, CompareOp.LTE, spElixirPct)),
+                actions = listOf(
+                    RuleAction.StopAllLoops("灵力过低且无法使用灵力秘药"),
+                    RuleAction.GuiAlert(
+                        title = "灵力过低警告",
+                        message = "SP ≤ ${spElixirPct}% 且无法使用灵力秘药，已停止循环！",
+                        severity = GuiAlertSeverity.CRITICAL,
+                    ),
+                ),
+            ),
+            // ── HP 续航与保命 ──
+            BattleRule(
+                id = uid(),
+                name = "有生命宝石立即使用",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                actions = listOf(RuleAction.UseItem("Health Gem")),
+            ),
+            BattleRule(
+                id = uid(),
+                name = "生命 ≤ 40% 依次治疗/喝药/秘药",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(RuleCondition.PlayerVitalCompare(VitalKind.HP, CompareOp.LTE, 40)),
+                actions = listOf(
+                    RuleAction.CastSequence(listOf("Cure", "Health Potion", "Full-Cure", "Health Elixir")),
+                ),
+            ),
+            BattleRule(
+                id = uid(),
+                name = "生命 ≤ 40% 无药停机警告",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(RuleCondition.PlayerVitalCompare(VitalKind.HP, CompareOp.LTE, 40)),
+                actions = listOf(
+                    RuleAction.StopAllLoops("生命过低且无法使用生命秘药"),
+                    RuleAction.GuiAlert(
+                        title = "生命过低警告",
+                        message = "HP ≤ 40% 且无法使用治疗与生命秘药，已停止循环！",
+                        severity = GuiAlertSeverity.CRITICAL,
+                    ),
+                ),
+            ),
+            // ── MP 续航与保命 ──
+            BattleRule(
+                id = uid(),
+                name = "魔力 ≤ 80% 吃魔力宝石",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(RuleCondition.PlayerVitalCompare(VitalKind.MP, CompareOp.LTE, 80)),
+                actions = listOf(RuleAction.UseItem("Mana Gem")),
+            ),
+            BattleRule(
+                id = uid(),
+                name = "魔力 ≤ 40% 喝魔力药水",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(RuleCondition.PlayerVitalCompare(VitalKind.MP, CompareOp.LTE, 40)),
+                actions = listOf(RuleAction.UseItem("Mana Potion")),
+            ),
+            BattleRule(
+                id = uid(),
+                name = "魔力 ≤ 10% 喝魔力秘药",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(RuleCondition.PlayerVitalCompare(VitalKind.MP, CompareOp.LTE, 10)),
+                actions = listOf(RuleAction.UseItem("Mana Elixir")),
+            ),
+            BattleRule(
+                id = uid(),
+                name = "魔力 ≤ 10% 无药停机警告",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(RuleCondition.PlayerVitalCompare(VitalKind.MP, CompareOp.LTE, 10)),
+                actions = listOf(
+                    RuleAction.StopAllLoops("魔力过低且无法使用魔力秘药"),
+                    RuleAction.GuiAlert(
+                        title = "魔力过低警告",
+                        message = "MP ≤ 10% 且无法使用魔力秘药，已停止循环！",
+                        severity = GuiAlertSeverity.CRITICAL,
+                    ),
+                ),
+            ),
+            // ── 神秘宝石 & 三长效饮剂 ──
+            BattleRule(
+                id = uid(),
+                name = "无引导时吃神秘宝石",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(RuleCondition.PlayerHasEffect("引导", negated = true)),
+                actions = listOf(RuleAction.UseItem("Mystic Gem")),
+            ),
+            BattleRule(
+                id = uid(),
+                name = "补生命饮剂（怪物 ≥ 4）",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(
+                    RuleCondition.PlayerHasEffect("生命再生", negated = true),
+                    RuleCondition.EnemyCountCompare(CompareOp.GTE, 4),
+                ) + draughtExtraConds,
+                actions = listOf(RuleAction.UseItem("Health Draught")),
+            ),
+            BattleRule(
+                id = uid(),
+                name = "补法力饮剂（MP ≤ 85%）",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(
+                    RuleCondition.PlayerHasEffect("魔力回复", negated = true),
+                    RuleCondition.PlayerVitalCompare(VitalKind.MP, CompareOp.LTE, 85),
+                ) + draughtExtraConds,
+                actions = listOf(RuleAction.UseItem("Mana Draught")),
+            ),
+            BattleRule(
+                id = uid(),
+                name = "补灵力饮剂（SP ≤ 90%）",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(
+                    RuleCondition.PlayerHasEffect("灵力回复", negated = true),
+                    RuleCondition.PlayerVitalCompare(VitalKind.SP, CompareOp.LTE, 90),
+                ) + draughtExtraConds,
+                actions = listOf(RuleAction.UseItem("Spirit Draught")),
+            ),
+        )
+    }
+
+    /** 引导期提前续核心 Buff（≤100T / ≤50T）+ 断档即补。 */
+    private fun buildJpxBuffChildren(isMage: Boolean): List<BattleRule> {
+        val coreSpell = if (isMage) "Arcane Focus" else "Heartseeker"
+        val coreEffectZh = if (isMage) "奥术集中" else "寻心"
+        return listOf(
+            BattleRule(
+                id = uid(),
+                name = "引导期续$coreEffectZh（≤100T）",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(
+                    RuleCondition.PlayerHasEffect("引导"),
+                    RuleCondition.PlayerEffectDurationCompare(coreEffectZh, CompareOp.LTE, 100),
+                ),
+                actions = listOf(RuleAction.CastSkill(coreSpell)),
+            ),
+            BattleRule(
+                id = uid(),
+                name = "引导期续细胞活化（≤50T）",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(
+                    RuleCondition.PlayerHasEffect("引导"),
+                    RuleCondition.PlayerEffectDurationCompare("细胞活化", CompareOp.LTE, 50),
+                ),
+                actions = listOf(RuleAction.CastSkill("Regen")),
+            ),
+            BattleRule(
+                id = uid(),
+                name = "补$coreEffectZh（断档）",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(RuleCondition.PlayerHasEffect(coreEffectZh, negated = true)),
+                actions = listOf(RuleAction.CastSkill(coreSpell)),
+            ),
+            BattleRule(
+                id = uid(),
+                name = "补细胞活化（断档）",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(RuleCondition.PlayerHasEffect("细胞活化", negated = true)),
+                actions = listOf(RuleAction.CastSkill("Regen")),
+            ),
+        )
+    }
+
+    /** 复刻 JPX `Staff_General`：引导补 Buff + 群补陷危 + 六系法术 T3→T2→T1 + 单怪低蓝普攻省蓝。 */
+    private fun buildJpxStaffRule(
+        ruleName: String,
+        targetFilter: RuleTargetFilter?,
+    ): BattleRule {
+        fun prefixBranch(name: String, prefix: String, spells: List<String>) = BattleRule(
+            id = uid(),
+            name = name,
+            enabled = true,
+            logic = ConditionLogic.ALL,
+            conditions = listOf(RuleCondition.WeaponPrefixIs(prefix)),
+            childRules = listOf(
+                BattleRule(
+                    id = uid(),
+                    name = "多怪 (≥2) 释放法术",
+                    enabled = true,
+                    logic = ConditionLogic.ALL,
+                    conditions = listOf(RuleCondition.EnemyCountCompare(CompareOp.GTE, 2)),
+                    actions = listOf(RuleAction.CastSequence(spells, targetFilter = targetFilter)),
+                ),
+                BattleRule(
+                    id = uid(),
+                    name = "单怪且 MP ≥ 20% 释放法术",
+                    enabled = true,
+                    logic = ConditionLogic.ALL,
+                    conditions = listOf(RuleCondition.PlayerVitalCompare(VitalKind.MP, CompareOp.GTE, 20)),
+                    actions = listOf(RuleAction.CastSequence(spells, targetFilter = targetFilter)),
+                ),
+                BattleRule(
+                    id = uid(),
+                    name = "单怪低蓝普攻省蓝",
+                    enabled = true,
+                    logic = ConditionLogic.ALL,
+                    conditions = listOf(
+                        RuleCondition.EnemyCountCompare(CompareOp.LTE, 1),
+                        RuleCondition.PlayerVitalCompare(VitalKind.MP, CompareOp.LT, 20),
+                    ),
+                    actions = listOf(RuleAction.BasicAction("attack", targetFilter = targetFilter)),
+                ),
+            ),
+        )
+        return BattleRule(
+            id = uid(),
+            name = ruleName,
+            enabled = true,
+            logic = ConditionLogic.ALL,
+            conditions = listOf(RuleCondition.WeaponCategoryIs("STAFF")),
+            childRules = buildJpxBuffChildren(isMage = true) + listOf(
+                BattleRule(
+                    id = uid(),
+                    name = "目标无陷危时补陷危",
+                    enabled = true,
+                    logic = ConditionLogic.ALL,
+                    conditions = listOf(
+                        RuleCondition.AllEnemiesHaveEffect("陷危", negated = true),
+                        RuleCondition.PlayerHasEffect("引导", negated = true),
+                    ),
+                    actions = listOf(
+                        RuleAction.CastSkill(
+                            skillQuery = "Imperil",
+                            targetFilter = RuleTargetFilter.ByEffect("陷危", negated = true),
+                        ),
+                    ),
+                ),
+                prefixBranch("灼热法杖（火系）", "Fiery", listOf("Flames of Loki", "Inferno", "Fiery Blast")),
+                prefixBranch("极寒法杖（冰系）", "Arctic", listOf("Fimbulvetr", "Blizzard", "Freeze")),
+                prefixBranch("闪电法杖（电系）", "Shocking", listOf("Wrath of Thor", "Chained Lightning", "Shockblast")),
+                prefixBranch("疾风法杖（风系）", "Tempestuous", listOf("Storms of Njord", "Downburst", "Gale")),
+                prefixBranch("神圣法杖（圣系）", "Hallowed", listOf("Paradise Lost", "Banishment", "Smite")),
+                prefixBranch("恶魔法杖（暗系）", "Demonic", listOf("Ragnarok", "Disintegrate", "Corruption")),
+            ),
+        )
+    }
+
+    /** 复刻 JPX `OneHanded_General`：寻心/细胞活化 + OC≥150%灵动 + 6怪OFC + 陷危 + 仁慈/致命打击 + 普攻。 */
+    private fun buildJpxMeleeRule(
+        ruleName: String,
+        attackTargetFilter: RuleTargetFilter?,
+        requireNonStaff: Boolean,
+    ): BattleRule = BattleRule(
+        id = uid(),
+        name = ruleName,
+        enabled = true,
+        logic = ConditionLogic.ALL,
+        conditions = if (requireNonStaff) listOf(RuleCondition.WeaponCategoryIs("STAFF", negated = true)) else emptyList(),
+        childRules = buildJpxBuffChildren(isMage = false) + listOf(
+            BattleRule(
+                id = uid(),
+                name = "斗气 ≥ 150% 开启灵动架势",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(
+                    RuleCondition.PlayerSpiritActive(negated = true),
+                    RuleCondition.PlayerVitalCompare(VitalKind.OVERCHARGE, CompareOp.GTE, 150),
+                ),
+                actions = listOf(RuleAction.BasicAction("spirit")),
+            ),
+            BattleRule(
+                id = uid(),
+                name = "6怪 + 斗气≥225% + 灵动：轨道友谊炮",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(
+                    RuleCondition.EnemyCountCompare(CompareOp.GTE, 6),
+                    RuleCondition.PlayerVitalCompare(VitalKind.OVERCHARGE, CompareOp.GTE, 225),
+                    RuleCondition.PlayerSpiritActive(negated = false),
+                ),
+                actions = listOf(RuleAction.CastSkill("Orbital Friendship Cannon", targetFilter = attackTargetFilter)),
+            ),
+            BattleRule(
+                id = uid(),
+                name = "补陷危",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(
+                    RuleCondition.AllEnemiesHaveEffect("陷危", negated = true),
+                ),
+                actions = listOf(
+                    RuleAction.CastSkill(
+                        skillQuery = "Imperil",
+                        targetFilter = RuleTargetFilter.ByEffect("陷危", negated = true),
+                    ),
+                ),
+            ),
+            BattleRule(
+                id = uid(),
+                name = "流血斩杀：仁慈打击",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(
+                    RuleCondition.TargetHasEffect("流血"),
+                    RuleCondition.TargetHpCompare(CompareOp.LTE, 22),
+                    RuleCondition.PlayerVitalCompare(VitalKind.OVERCHARGE, CompareOp.GTE, 112),
+                ),
+                actions = listOf(RuleAction.CastSkill("Merciful Blow", targetFilter = attackTargetFilter)),
+            ),
+            BattleRule(
+                id = uid(),
+                name = "晕眩爆发：致命打击",
+                enabled = true,
+                logic = ConditionLogic.ALL,
+                conditions = listOf(
+                    RuleCondition.TargetHasEffect("晕眩"),
+                    RuleCondition.TargetHpCompare(CompareOp.GTE, 5),
+                    RuleCondition.PlayerVitalCompare(VitalKind.OVERCHARGE, CompareOp.GTE, 62),
+                ),
+                actions = listOf(RuleAction.CastSkill("Vital Strike", targetFilter = attackTargetFilter)),
+            ),
+        ),
+        actions = listOf(
+            RuleAction.BasicAction(
+                mode = "attack",
+                targetFilter = attackTargetFilter,
+            ),
+        ),
+    )
+
+    /**
+     * 半自动单轮循环预制件（基于实战 JPX 配置升级）：
      * - 根节点「循环判断（本轮）」：存活怪数 > 0，换轮或手动操作自动停止；
-     * - 内置低血量 (< 30%) 停止所有循环 + 警告弹窗保护；
-     * - 主手法杖：引导期（非遭遇战）补奥术集中/细胞活化 → 缺陷危补陷危 → 按四系前缀打指定目标（第 2 只 / 最后 1 只）；
-     * - 非法杖（单手/双手武器）：斗气 ≥ 100% 且未开灵动先开灵动，其余回合普通攻击血量最低怪物。
+     * - 内置完整 SP / HP / MP 逐级保命与非遭遇战三长效饮剂；
+     * - 主手法杖：引导期补奥术集中/细胞活化 → 群补陷危 → 六系法术打第 2 怪，单怪低蓝普攻；
+     * - 非法杖（单手/双手）：引导期补寻心/细胞活化 → OC≥150%灵动 → 6怪OFC → 陷危 → 仁慈/致命打击 → 普攻最低血。
      */
     private fun buildSemiAutoRoundPreset(
         ruleName: String,
@@ -1157,158 +1530,22 @@ object BattleRuleEngine {
         val children = mutableListOf<BattleRule>()
         children += BattleRule(
             id = uid(),
-            name = "低血量保护 (HP < 30%)",
+            name = "JPX 完整保命与续航",
             enabled = true,
             logic = ConditionLogic.ALL,
-            conditions = listOf(
-                RuleCondition.PlayerVitalCompare(VitalKind.HP, CompareOp.LT, 30),
-            ),
-            actions = listOf(
-                RuleAction.StopAllLoops("HP < 30% 已停止所有循环"),
-                RuleAction.GuiAlert(
-                    title = "血量过低警告",
-                    message = "当前生命值低于 30%，已停止半自动循环，请及时治疗！",
-                    severity = GuiAlertSeverity.CRITICAL,
-                ),
-            ),
+            childRules = buildJpxSustainChildren(towerMode = false),
         )
         if (includeMage) {
-            children += BattleRule(
-                id = uid(),
-                name = "元素法师循环",
-                enabled = true,
-                logic = ConditionLogic.ALL,
-                conditions = listOf(RuleCondition.WeaponCategoryIs("STAFF")),
-                childRules = listOf(
-                    BattleRule(
-                        id = uid(),
-                        name = "引导期补增益（非遭遇战）",
-                        enabled = true,
-                        logic = ConditionLogic.ALL,
-                        conditions = listOf(
-                            RuleCondition.PlayerHasEffect("引导"),
-                            RuleCondition.BattleTypeIs("遭遇战", negated = true),
-                        ),
-                        childRules = listOf(
-                            BattleRule(
-                                id = uid(),
-                                name = "补奥术集中",
-                                enabled = true,
-                                logic = ConditionLogic.ALL,
-                                conditions = listOf(
-                                    RuleCondition.PlayerEffectDurationCompare("奥术集中", CompareOp.LTE, 40),
-                                ),
-                                actions = listOf(RuleAction.CastSkill("Arcane Focus")),
-                            ),
-                            BattleRule(
-                                id = uid(),
-                                name = "补再生",
-                                enabled = true,
-                                logic = ConditionLogic.ALL,
-                                conditions = listOf(
-                                    RuleCondition.PlayerEffectDurationCompare("细胞活化", CompareOp.LTE, 30),
-                                ),
-                                actions = listOf(RuleAction.CastSkill("Regen")),
-                            ),
-                        ),
-                    ),
-                    BattleRule(
-                        id = uid(),
-                        name = "目标无陷危时补陷危",
-                        enabled = true,
-                        logic = ConditionLogic.ALL,
-                        conditions = listOf(
-                            RuleCondition.AllEnemiesHaveEffect("陷危", negated = true),
-                            RuleCondition.PlayerHasEffect("引导", negated = true),
-                        ),
-                        actions = listOf(
-                            RuleAction.CastSkill(
-                                skillQuery = "Imperil",
-                                targetFilter = RuleTargetFilter.ByEffect("陷危", negated = true),
-                            ),
-                        ),
-                    ),
-                    BattleRule(
-                        id = uid(),
-                        name = "灼热法杖（火系）",
-                        enabled = true,
-                        logic = ConditionLogic.ALL,
-                        conditions = listOf(RuleCondition.WeaponPrefixIs("Fiery")),
-                        actions = listOf(
-                            RuleAction.CastSequence(
-                                listOf("Flames of Loki", "Inferno", "Fiery Blast"),
-                                targetFilter = mageTargetFilter,
-                            ),
-                        ),
-                    ),
-                    BattleRule(
-                        id = uid(),
-                        name = "极寒法杖（冰系）",
-                        enabled = true,
-                        logic = ConditionLogic.ALL,
-                        conditions = listOf(RuleCondition.WeaponPrefixIs("Arctic")),
-                        actions = listOf(
-                            RuleAction.CastSequence(
-                                listOf("Fimbulvetr", "Blizzard", "Freeze"),
-                                targetFilter = mageTargetFilter,
-                            ),
-                        ),
-                    ),
-                    BattleRule(
-                        id = uid(),
-                        name = "闪电法杖（电系）",
-                        enabled = true,
-                        logic = ConditionLogic.ALL,
-                        conditions = listOf(RuleCondition.WeaponPrefixIs("Shocking")),
-                        actions = listOf(
-                            RuleAction.CastSequence(
-                                listOf("Wrath of Thor", "Chained Lightning", "Shockblast"),
-                                targetFilter = mageTargetFilter,
-                            ),
-                        ),
-                    ),
-                    BattleRule(
-                        id = uid(),
-                        name = "疾风法杖（风系）",
-                        enabled = true,
-                        logic = ConditionLogic.ALL,
-                        conditions = listOf(RuleCondition.WeaponPrefixIs("Tempestuous")),
-                        actions = listOf(
-                            RuleAction.CastSequence(
-                                listOf("Storms of Njord", "Downburst", "Gale"),
-                                targetFilter = mageTargetFilter,
-                            ),
-                        ),
-                    ),
-                ),
+            children += buildJpxStaffRule(
+                ruleName = "法杖通用循环（六系）",
+                targetFilter = mageTargetFilter,
             )
         }
         if (includeMelee) {
-            children += BattleRule(
-                id = uid(),
-                name = "单手 / 双手武器自动清怪",
-                enabled = true,
-                logic = ConditionLogic.ALL,
-                conditions = if (includeMage) listOf(RuleCondition.WeaponCategoryIs("STAFF", negated = true)) else emptyList(),
-                childRules = listOf(
-                    BattleRule(
-                        id = uid(),
-                        name = "高斗气开启灵动架势",
-                        enabled = true,
-                        logic = ConditionLogic.ALL,
-                        conditions = listOf(
-                            RuleCondition.PlayerSpiritActive(negated = true),
-                            RuleCondition.PlayerVitalCompare(VitalKind.OVERCHARGE, CompareOp.GTE, 100),
-                        ),
-                        actions = listOf(RuleAction.BasicAction("spirit")),
-                    ),
-                ),
-                actions = listOf(
-                    RuleAction.BasicAction(
-                        mode = "attack",
-                        targetFilter = RuleTargetFilter.LowestHp,
-                    ),
-                ),
+            children += buildJpxMeleeRule(
+                ruleName = "近战物理通用循环",
+                attackTargetFilter = RuleTargetFilter.LowestHp,
+                requireNonStaff = includeMage,
             )
         }
         return BattleRule(

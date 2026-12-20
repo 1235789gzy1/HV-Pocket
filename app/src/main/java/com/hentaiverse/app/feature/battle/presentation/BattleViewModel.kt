@@ -449,7 +449,15 @@ class BattleViewModel @Inject constructor(
             items = page.items,
             roundNumber = ledger.round?.current ?: 1,
             battleType = resolveCurrentBattleType(),
+            towerFloor = resolveCurrentTowerFloor(page),
         )
+    }
+
+    private fun resolveCurrentTowerFloor(page: BattlePage): Int? {
+        BattleType.detectTowerFloorFromLogs(
+            ledger.turns.asSequence().flatMap { it.lines.asSequence() }.map { it.text }.asIterable(),
+        )?.let { return it }
+        return BattleType.detectTowerFloorFromLogs(page.log.map { it.raw })
     }
 
     private suspend fun executeDecisionList(decisions: List<BattleRuleDecision>): Boolean {

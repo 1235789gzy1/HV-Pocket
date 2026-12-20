@@ -167,14 +167,32 @@ class BattleRuleRepository @Inject constructor(
     }
 
     /** 从剪贴板或文件 JSON 导入规则配置（兼容原生规则 JSON 与 JPX cfgBattle 配置），采用整体替换策略避免旧规则顶掉导入配置。 */
-    suspend fun importFromJson(rawJson: String, isIsekai: Boolean = false): Result<Int> {
+    suspend fun importFromJson(
+        rawJson: String,
+        isIsekai: Boolean = false,
+        overwrite: Boolean = false,
+    ): Result<Int> {
         val parsed = if (JpxConfigImporter.isJpxConfig(rawJson)) {
             JpxConfigImporter.convert(rawJson).map { it.rules }
         } else {
             BattleRuleCodec.decodeImportedRules(rawJson)
         }
         val imported = parsed.getOrElse { return Result.failure(it) }
-        val usedIds = HashSet<String>(imported.size)
+        val current = rulesForWorld(isIsekai).first()
+        val hasTap = imported.any { it.triggerKind == com.hentaiverse.app.feature.battle.domain.RuleTriggerKind.ENEMY_TAP }
+        val hasBtn = imported.any { it.triggerKind == com.hentaiverse.app.feature.battle.domain.RuleTriggerKind.CUSTOM_BUTTON }
+
+        val baseList = if (overwrite) {
+            when {
+                hasTap && !hasBtn -> current.filter { it.triggerKind != com.hentaiverse.app.feature.battle.domain.RuleTriggerKind.ENEMY_TAP }
+                hasBtn && !hasTap -> current.filter { it.triggerKind != com.hentaiverse.app.feature.battle.domain.RuleTriggerKind.CUSTOM_BUTTON }
+                else -> emptyList()
+            }
+        } else {
+            current
+        }
+
+        val usedIds = baseList.mapTo(HashSet()) { it.id }
         val normalized = imported.map { rule ->
             if (rule.id.isBlank() || rule.id in usedIds) {
                 val freshId = UUID.randomUUID().toString()
@@ -185,7 +203,7 @@ class BattleRuleRepository @Inject constructor(
                 rule
             }
         }
-        saveRules(normalized, isIsekai)
+        saveRules(baseList + normalized, isIsekai)
         return Result.success(normalized.size)
     }
 

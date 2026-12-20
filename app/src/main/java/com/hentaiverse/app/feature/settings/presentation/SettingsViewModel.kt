@@ -113,8 +113,13 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { battleRuleRepository.deleteRule(id, isIsekai) }
     fun saveBattleRule(rule: BattleRule, isIsekai: Boolean = false) =
         viewModelScope.launch { battleRuleRepository.updateRule(rule, isIsekai) }
-    fun importBattleRules(rawJson: String, isIsekai: Boolean = false, onResult: (Result<Int>) -> Unit) =
-        viewModelScope.launch { onResult(battleRuleRepository.importFromJson(rawJson, isIsekai)) }
+    fun importBattleRules(
+        rawJson: String,
+        isIsekai: Boolean = false,
+        overwrite: Boolean = false,
+        onResult: (Result<Int>) -> Unit,
+    ) =
+        viewModelScope.launch { onResult(battleRuleRepository.importFromJson(rawJson, isIsekai, overwrite)) }
     fun syncBattleRulesBetweenWorlds(fromIsekai: Boolean, overwrite: Boolean, onDone: (Int) -> Unit = {}) =
         viewModelScope.launch {
             val count = battleRuleRepository.syncRulesBetweenWorlds(fromIsekai, overwrite)

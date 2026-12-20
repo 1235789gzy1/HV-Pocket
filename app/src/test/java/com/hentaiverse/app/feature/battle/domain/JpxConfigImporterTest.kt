@@ -129,10 +129,19 @@ class JpxConfigImporterTest {
         assertTrue(staffGeneral.enabled)
 
         assertTrue(oneHandedGeneral.conditions.contains(RuleCondition.WeaponCategoryIs("单手武器")))
+        assertTrue(oneHandedTower.conditions.contains(RuleCondition.BattleTypeIs("塔楼")))
         assertTrue(staffGeneral.conditions.contains(RuleCondition.WeaponCategoryIs("法杖")))
-        assertTrue(result.skippedEntries > 0)
-        assertTrue(result.skippedConditionCounts.containsKey("tTypes"))
-        assertTrue(result.skippedConditionCounts.containsKey("floor"))
+        assertFalse(result.skippedConditionCounts.containsKey("battleTypes"))
+        assertFalse(result.skippedConditionCounts.containsKey("tTypes"))
+        assertFalse(result.skippedConditionCounts.containsKey("activeBosses"))
+        assertFalse(result.skippedConditionCounts.containsKey("floor"))
+        assertTrue(
+            staffGeneral.childRules.any { r ->
+                r.effectiveActions.any { a ->
+                    (a as? RuleAction.CastSkill)?.targetFilter is RuleTargetFilter.PriorityChain
+                }
+            },
+        )
         assertNotNull(result.buildSummaryText())
     }
 

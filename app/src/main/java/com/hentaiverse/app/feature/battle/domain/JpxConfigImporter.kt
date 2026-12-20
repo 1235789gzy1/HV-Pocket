@@ -156,9 +156,34 @@ object JpxConfigImporter {
                     EntryConversion.Ignored -> Unit
                 }
             }
+            var activeTargetFilter: RuleTargetFilter.PriorityChain? = null
+            val pendingTargetTiers = mutableListOf<TargetPriorityTier>()
+            var lastWasTarget = false
+
             for (entry in attacks) {
                 val obj = entry as? JsonObject ?: continue
-                when (val converted = convertEntry(obj, isSupport = false, skippedConditionCounts)) {
+                if (obj.string("type") == "target") {
+                    val tier = parseTargetPriorityTier(obj)
+                    if (tier != null) {
+                        if (!lastWasTarget) pendingTargetTiers.clear()
+                        pendingTargetTiers += tier
+                        lastWasTarget = true
+                        val hasMeaningful = pendingTargetTiers.any {
+                            !it.nameQuery.isNullOrBlank() || it.requireElite ||
+                                it.requiredEffects.isNotEmpty() || it.ignoredEffects.isNotEmpty() || it.reverse
+                        }
+                        activeTargetFilter = if (hasMeaningful) {
+                            RuleTargetFilter.PriorityChain(pendingTargetTiers.toList())
+                        } else {
+                            null
+                        }
+                    } else {
+                        skippedEntries++
+                    }
+                    continue
+                }
+                lastWasTarget = false
+                when (val converted = convertEntry(obj, isSupport = false, skippedConditionCounts, activeTargetFilter)) {
                     is EntryConversion.Rule -> {
                         if (converted.disabledForSafety) disabledForSafety++
                         childRules += converted.rule
@@ -214,6 +239,7 @@ object JpxConfigImporter {
         obj: JsonObject,
         isSupport: Boolean,
         skippedConditionCounts: MutableMap<String, Int>,
+        defaultTargetFilter: RuleTargetFilter? = null,
     ): EntryConversion {
         val type = obj.string("type") ?: return EntryConversion.Ignored
         val name = obj.string("name").orEmpty()
@@ -269,7 +295,8 @@ object JpxConfigImporter {
             }
             "spellSupport", "spellDamage", "spell", "skill" -> {
                 if (name.isBlank()) return EntryConversion.Ignored
-                actions = listOf(RuleAction.CastSkill(skillQuery = name))
+                val useTarget = if (type == "spellSupport") null else defaultTargetFilter
+                actions = listOf(RuleAction.CastSkill(skillQuery = name, targetFilter = useTarget))
                 val prefix = when (type) {
                     "spellSupport" -> "辅助"
                     "spellDamage" -> "法术"
@@ -310,7 +337,7 @@ object JpxConfigImporter {
                 label = "暂停提醒 · $msg"
             }
             "normalAttack" -> {
-                actions = listOf(RuleAction.BasicAction("attack"))
+                actions = listOf(RuleAction.BasicAction("attack", targetFilter = defaultTargetFilter))
                 label = "普通攻击"
             }
             else -> return EntryConversion.Ignored
@@ -368,6 +395,14 @@ object JpxConfigImporter {
             "roundCurrent" -> convertIntRange(value, minTrivial = 1, maxTrivial = 9000) { op, n ->
                 RuleCondition.RoundCompare(op, n)
             }
+            "floor" -> convertIntRange(value, minTrivial = 0, maxTrivial = 9000) { op, n ->
+                RuleCondition.TowerFloorCompare(op, n)
+            }
+            "activeBosses" -> convertIntRange(value, minTrivial = -1, maxTrivial = 10) { op, n ->
+                RuleCondition.EliteCountCompare(op, n)
+            }
+            "battleTypes" -> convertBattleTypes(value)
+            "tTypes" -> convertTargetTypes(value)
             "tName" -> convertTargetName(value)
             else -> ConditionConversion.Unsupported
         }
@@ -521,9 +556,118 @@ object JpxConfigImporter {
         return (arr[2] as? JsonPrimitive)?.content?.trim()?.takeIf { it.isNotEmpty() }
     }
 
+    private val jpxBattleTypeMap = mapOf(
+        "encounter" to "遭遇战",
+        "arena" to "竞技场",
+        "colosseum" to "浴血擂台",
+        "battle1000" to "压榨界",
+        "grindfest" to "压榨界",
+        "tower" to "塔楼",
+        "item" to "道具界",
+        "itemworld" to "道具界",
+    )
+
+    private val allStandardBattleTypes = listOf("遭遇战", "竞技场", "浴血擂台", "压榨界", "塔楼", "道具界")
+
+    private val jpxEliteTargetTypes = setOf(
+        "rare", "legendary", "ultimate", "boss", "elite",
+        "arena300", "arena400", "arena500",
+    )
+
+    private fun convertBattleTypes(value: JsonElement?): ConditionConversion {
+        val arr = value as? JsonArray ?: return ConditionConversion.Unsupported
+        val mapped = arr.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.lowercase() }
+            .mapNotNull { jpxBattleTypeMap[it] }
+            .distinct()
+        if (mapped.isEmpty()) return ConditionConversion.Unsupported
+        if (mapped.size >= allStandardBattleTypes.size) return ConditionConversion.NoOp
+        if (mapped.size == 1) {
+            return ConditionConversion.Mapped(listOf(RuleCondition.BattleTypeIs(mapped.first(), negated = false)))
+        }
+        val excluded = allStandardBattleTypes.filterNot { it in mapped }
+        return if (excluded.isEmpty()) {
+            ConditionConversion.NoOp
+        } else {
+            ConditionConversion.Mapped(excluded.map { RuleCondition.BattleTypeIs(it, negated = true) })
+        }
+    }
+
+    private fun convertTargetTypes(value: JsonElement?): ConditionConversion {
+        val arr = value as? JsonArray ?: return ConditionConversion.Unsupported
+        val types = arr.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.lowercase() }
+            .filter { it.isNotEmpty() }
+        if (types.isEmpty()) return ConditionConversion.Unsupported
+        val hasElite = types.any { it in jpxEliteTargetTypes }
+        val hasNormal = types.any { it == "normal" || it == "common" }
+        return when {
+            hasElite && !hasNormal -> ConditionConversion.Mapped(listOf(RuleCondition.TargetIsElite(negated = false)))
+            hasNormal && !hasElite -> ConditionConversion.Mapped(listOf(RuleCondition.TargetIsElite(negated = true)))
+            else -> ConditionConversion.NoOp
+        }
+    }
+
+    /** 将 JPX `type = "target"` 选怪优先级条目转为 [TargetPriorityTier]；纯 HVDB 扫描选怪返回 null 跳过。 */
+    private fun parseTargetPriorityTier(obj: JsonObject): TargetPriorityTier? {
+        val rawConditions = (obj["conditions"] as? JsonArray)
+            ?.mapNotNull { it as? JsonObject }
+            .orEmpty()
+        // HVDB 扫描器专用选怪（tDaysSinceUpdate），不参与常规战斗选怪
+        if (rawConditions.any { it.string("key") == "tDaysSinceUpdate" }) return null
+
+        val reverse = obj.string("priorityRule")?.contains("bottom", ignoreCase = true) == true
+        var nameQuery: String? = null
+        var requireElite = false
+        val requiredEffects = mutableListOf<String>()
+        val ignoredEffects = mutableListOf<String>()
+
+        for (cond in rawConditions) {
+            val key = cond.string("key") ?: continue
+            val v = cond["value"]
+            when (key) {
+                "tName" -> {
+                    nameQuery = when (v) {
+                        is JsonPrimitive -> v.content.trim().takeIf { it.isNotEmpty() }
+                        is JsonArray -> (v.firstOrNull() as? JsonPrimitive)?.content?.trim()?.takeIf { it.isNotEmpty() }
+                        else -> null
+                    }
+                }
+                "tTypes" -> {
+                    val arr = v as? JsonArray
+                    val types = arr?.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.lowercase() }.orEmpty()
+                    if (types.any { it in jpxEliteTargetTypes } && types.none { it == "normal" || it == "common" }) {
+                        requireElite = true
+                    }
+                }
+                "tEffects" -> {
+                    val arr = v as? JsonArray
+                    if (arr != null && arr.size >= 3) {
+                        arr.drop(2).mapNotNull { (it as? JsonPrimitive)?.content?.trim() }
+                            .filter { it.isNotEmpty() }
+                            .forEach { requiredEffects += it }
+                    }
+                }
+                "tIgnoredEffects" -> {
+                    val arr = v as? JsonArray
+                    if (arr != null && arr.size >= 3) {
+                        arr.drop(2).mapNotNull { (it as? JsonPrimitive)?.content?.trim() }
+                            .filter { it.isNotEmpty() }
+                            .forEach { ignoredEffects += it }
+                    }
+                }
+            }
+        }
+        return TargetPriorityTier(
+            nameQuery = nameQuery,
+            requireElite = requireElite,
+            requiredEffects = requiredEffects,
+            ignoredEffects = ignoredEffects,
+            reverse = reverse,
+        )
+    }
+
     private fun weaponConditionsForMode(modeKey: String): List<RuleCondition> {
         val lower = modeKey.lowercase()
-        return when {
+        val base = when {
             lower.startsWith("onehanded") || lower.startsWith("1h_") ->
                 listOf(RuleCondition.WeaponCategoryIs("单手武器"))
             lower.startsWith("twohanded") || lower.startsWith("2h_") ->
@@ -539,6 +683,11 @@ object JpxConfigImporter {
             lower.startsWith("unarmed") ->
                 listOf(RuleCondition.WeaponCategoryIs("空手/无"))
             else -> emptyList()
+        }
+        return if (lower.endsWith("_tower")) {
+            base + RuleCondition.BattleTypeIs("塔楼")
+        } else {
+            base
         }
     }
 

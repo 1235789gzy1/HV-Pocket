@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -113,7 +114,7 @@ fun BattleRulesPage(
     onToggle: (String, Boolean) -> Unit,
     onMove: (String, Int) -> Unit,
     onDelete: (String) -> Unit,
-    onImport: (String, (Result<Int>) -> Unit) -> Unit,
+    onImport: (String, Boolean, (Result<Int>) -> Unit) -> Unit,
     onOpenBasicPresets: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -125,6 +126,9 @@ fun BattleRulesPage(
     var pendingJpxRaw by remember { mutableStateOf<String?>(null) }
     var pendingJpxModes by remember { mutableStateOf<List<JpxModeSummary>>(emptyList()) }
     var selectedJpxModes by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var jpxImportOverwrite by remember { mutableStateOf(false) }
+    var pendingJsonImport by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var jsonImportOverwrite by remember { mutableStateOf(false) }
     var jpxReportText by remember { mutableStateOf<String?>(null) }
 
     fun handleRawImport(raw: String) {
@@ -138,6 +142,7 @@ fun BattleRulesPage(
                     pendingJpxRaw = raw
                     pendingJpxModes = modes
                     selectedJpxModes = modes.mapTo(LinkedHashSet()) { it.modeKey }
+                    jpxImportOverwrite = false
                 }
                 .onFailure { err ->
                     Toast.makeText(
@@ -148,21 +153,18 @@ fun BattleRulesPage(
                 }
             return
         }
-        onImport(raw) { result ->
-            result.onSuccess { count ->
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.battle_rule_imported_ok, count),
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }.onFailure {
+        BattleRuleCodec.decodeImportedRules(raw)
+            .onSuccess { decoded ->
+                pendingJsonImport = raw to decoded.size
+                jsonImportOverwrite = false
+            }
+            .onFailure {
                 Toast.makeText(
                     context,
                     context.getString(R.string.battle_rule_import_failed),
                     Toast.LENGTH_SHORT,
                 ).show()
             }
-        }
     }
 
     val fileImportLauncher = rememberLauncherForActivityResult(
@@ -575,6 +577,27 @@ fun BattleRulesPage(
                                 }
                             }
                         }
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                        Text(
+                            text = "导入方式：",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FilterChip(
+                                selected = !jpxImportOverwrite,
+                                onClick = { jpxImportOverwrite = false },
+                                label = { Text("增量导入（保留现有）", style = MaterialTheme.typography.labelSmall) },
+                            )
+                            FilterChip(
+                                selected = jpxImportOverwrite,
+                                onClick = { jpxImportOverwrite = true },
+                                label = { Text("覆盖导入（替换规则）", style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
                     }
                 },
                 confirmButton = {
@@ -582,12 +605,13 @@ fun BattleRulesPage(
                         enabled = selectedJpxModes.isNotEmpty(),
                         onClick = {
                             val chosen = selectedJpxModes
+                            val overwrite = jpxImportOverwrite
                             pendingJpxRaw = null
                             pendingJpxModes = emptyList()
                             JpxConfigImporter.convert(jpxRaw, chosen)
                                 .onSuccess { converted ->
                                     val encoded = BattleRuleCodec.encodeRules(converted.rules)
-                                    onImport(encoded) { saveRes ->
+                                    onImport(encoded, overwrite) { saveRes ->
                                         saveRes.onSuccess {
                                             jpxReportText = converted.buildSummaryText()
                                         }.onFailure {
@@ -608,7 +632,15 @@ fun BattleRulesPage(
                                 }
                         },
                     ) {
-                        Text("转换并替换导入 (${selectedJpxModes.size})", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (jpxImportOverwrite) {
+                                "覆盖导入 (${selectedJpxModes.size})"
+                            } else {
+                                "增量导入 (${selectedJpxModes.size})"
+                            },
+                            fontWeight = FontWeight.Bold,
+                            color = if (jpxImportOverwrite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        )
                     }
                 },
                 dismissButton = {
@@ -620,6 +652,75 @@ fun BattleRulesPage(
                     ) {
                         Text("取消")
                     }
+                },
+            )
+        }
+
+        pendingJsonImport?.let { (rawJson, count) ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { pendingJsonImport = null },
+                title = { Text("导入战斗规则配置", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "已解析到 $count 条规则（目标：$worldLabel），请选择导入方式：",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FilterChip(
+                                selected = !jsonImportOverwrite,
+                                onClick = { jsonImportOverwrite = false },
+                                label = { Text("增量导入（保留现有）", style = MaterialTheme.typography.labelSmall) },
+                            )
+                            FilterChip(
+                                selected = jsonImportOverwrite,
+                                onClick = { jsonImportOverwrite = true },
+                                label = { Text("覆盖导入（替换现有）", style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                        if (jsonImportOverwrite) {
+                            Text(
+                                text = "覆盖导入将清空当前世界的同类现有规则后再写入（纯战斗规则不会清除快捷按钮）。",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            val overwrite = jsonImportOverwrite
+                            pendingJsonImport = null
+                            onImport(rawJson, overwrite) { result ->
+                                result.onSuccess { importedCount ->
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.battle_rule_imported_ok, importedCount),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }.onFailure {
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.battle_rule_import_failed),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            }
+                        },
+                    ) {
+                        Text(
+                            text = if (jsonImportOverwrite) "确认覆盖导入" else "确认增量导入",
+                            fontWeight = FontWeight.Bold,
+                            color = if (jsonImportOverwrite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingJsonImport = null }) { Text("取消") }
                 },
             )
         }
@@ -816,6 +917,7 @@ internal fun formatTargetFilter(filter: RuleTargetFilter?): String = when (filte
     RuleTargetFilter.HighestHp -> "【选血量最高怪】"
     RuleTargetFilter.Elite -> "【选精英怪】"
     is RuleTargetFilter.ByPosition -> if (filter.reverse) "【选倒数第${filter.index}怪】" else "【选正序第${filter.index}怪】"
+    is RuleTargetFilter.PriorityChain -> "【优先选怪(${filter.tiers.size}级)】"
 }
 
 internal fun formatCondition(c: RuleCondition): String {
@@ -857,6 +959,8 @@ internal fun formatCondition(c: RuleCondition): String {
             val label = com.hentaiverse.app.feature.battle.domain.BattleType.fromQuery(c.battleType)?.zhLabel ?: c.battleType
             "战局类型 $yn 「$label」"
         }
+        is RuleCondition.EliteCountCompare -> "精英/Boss数 ${c.op.symbol} ${c.count}"
+        is RuleCondition.TowerFloorCompare -> "塔楼层数 ${c.op.symbol} 第${c.floor}层"
     }
 }
 

@@ -454,7 +454,7 @@ fun SettingsHomeScreen(
         onMoveRule = { id, delta, isIsekai -> viewModel.moveBattleRule(id, delta, isIsekai) },
         onDeleteRule = { id, isIsekai -> viewModel.deleteBattleRule(id, isIsekai) },
         onSaveRule = { rule, isIsekai -> viewModel.saveBattleRule(rule, isIsekai) },
-        onImportRules = { raw, isIsekai, cb -> viewModel.importBattleRules(raw, isIsekai, cb) },
+        onImportRules = { raw, isIsekai, overwrite, cb -> viewModel.importBattleRules(raw, isIsekai, overwrite, cb) },
         onSyncWorlds = { fromIsekai, overwrite, onDone -> viewModel.syncBattleRulesBetweenWorlds(fromIsekai, overwrite, onDone) },
         onToggleMacro = { id, enabled -> viewModel.toggleBattleMacro(id, enabled) },
         onMoveMacro = { id, delta -> viewModel.moveBattleMacro(id, delta) },
