@@ -354,7 +354,6 @@ private fun PlayerStatusBar(
                     if (!isDebugTest) {
                         IconButton(
                             onClick = onRefresh,
-                            enabled = !isRefreshing,
                             modifier = Modifier.size(28.dp),
                         ) {
                             if (isRefreshing) {
@@ -1515,7 +1514,7 @@ private fun BattleLayout(
         // 原生横屏战斗布局：严格按用户自定义模块顺序从左到右排列，与相机式横屏视觉结构完全一致：
         // 例如 [动作栏(1列) | 玩家状态与Buff | 怪物双列列表+日志 | 快捷宏(1列) | 快捷技能(2×8)]
         val renderedSlots = visibleSlots.filter { slot ->
-            slot != BattleModuleSlot.CUSTOM_BAR || macros.isNotEmpty()
+            slot != BattleModuleSlot.CUSTOM_BAR || buttonRules.isNotEmpty()
         }
         Row(
             modifier = modifier
@@ -2461,7 +2460,7 @@ private fun LandscapePlayerStatusPanel(
                         )
                     }
                     if (!isDebugTest) {
-                        IconButton(onClick = onRefresh, enabled = !isRefreshing, modifier = Modifier.size(24.dp)) {
+                        IconButton(onClick = onRefresh, modifier = Modifier.size(24.dp)) {
                             if (isRefreshing) {
                                 CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp)
                             } else {

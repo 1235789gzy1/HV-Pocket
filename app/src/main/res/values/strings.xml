@@ -1,11 +1,11 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">HentaiverseApp</string>
+    <string name="app_name">HV Pocket</string>
     <string name="nav_character">Character</string>
     <string name="nav_bazaar">Bazaar</string>
     <string name="nav_battle">Battle</string>
     <string name="nav_settings">Settings</string>
-    <string name="onboarding_welcome_title">Welcome to HentaiverseApp</string>
+    <string name="onboarding_welcome_title">Welcome to HV Pocket</string>
     <string name="onboarding_welcome_subtitle">A deeply customized native HentaiVerse client. Choose your language and proxy before signing in.</string>
     <string name="onboarding_step_language">1. Language</string>
     <string name="onboarding_step_endpoint">2. HV Endpoint URL (Optional)</string>
@@ -248,7 +248,10 @@
     <string name="account_not_logged_in">No active session cookies detected</string>
     <string name="account_cookie_desc">Cookies are persisted locally for direct API requests and e-hentai.org/news.php monitoring.</string>
     <string name="account_logout_relogin">Clear Cookies &amp; Re-login</string>
-    <string name="about_description">Deeply customized native Android client for HentaiVerse (arm64-v8a, Android 15+), featuring proxy support, persistent login, and news/encounter monitoring.</string>
+    <string name="about_description">Unofficial native Android client for HentaiVerse (arm64-v8a, Android 8.0+), featuring block-based battle rules, proxy support, local login, and encounter monitoring.</string>
+    <string name="about_co_built">Co-built with Antigravity</string>
+    <string name="about_disclaimer_title">Disclaimer</string>
+    <string name="about_disclaimer_body">• Unofficial open-source community client; not affiliated with or endorsed by HentaiVerse or E-Hentai. All game assets, icons, and trademarks belong to their respective owners.\n• Built for mobile UI adaptation and interactive assistance only. Does not provide unattended full-auto botting or RiddleMaster bypass. Users are responsible for complying with official game rules and assume all account risks.\n• Login cookies, rules, and logs are stored locally on your device (or your own WebDAV server). No third-party account collection server exists.\n• Provided \"AS IS\" without warranty; not liable for parsing changes or in-game losses.</string>
     <string name="world_persistent">Main World</string>
     <string name="world_isekai">Isekai</string>
     <string name="world_switch">Switch World</string>

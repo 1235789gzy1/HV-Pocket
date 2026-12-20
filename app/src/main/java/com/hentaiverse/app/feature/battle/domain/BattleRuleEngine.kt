@@ -281,6 +281,10 @@ object BattleRuleEngine {
         }
     }
 
+    private fun effectiveTarget(context: BattleRuleContext): BattleEnemy? =
+        context.selectedEnemy?.takeIf { it.hpPercent > 0 }
+            ?: context.allEnemies.firstOrNull { it.hpPercent > 0 }
+
     internal fun evaluateCondition(condition: RuleCondition, context: BattleRuleContext): Boolean {
         val raw = when (condition) {
             is RuleCondition.WeaponCategoryIs ->
@@ -320,15 +324,15 @@ object BattleRuleEngine {
                     )
             }
             is RuleCondition.TargetHasEffect -> {
-                val enemy = context.selectedEnemy ?: return false
+                val enemy = effectiveTarget(context) ?: return false
                 hasMatchingEffect(enemy.effects, condition.effectName)
             }
             is RuleCondition.TargetHpCompare -> {
-                val enemy = context.selectedEnemy ?: return false
+                val enemy = effectiveTarget(context) ?: return false
                 condition.op.evaluate(enemy.hpPercent, condition.percent)
             }
             is RuleCondition.TargetIsElite -> {
-                context.selectedEnemy?.isElite == true
+                effectiveTarget(context)?.isElite == true
             }
             is RuleCondition.PlayerHasEffect -> {
                 hasMatchingEffect(context.playerEffects, condition.effectName)
@@ -368,7 +372,7 @@ object BattleRuleEngine {
                 }
             }
             is RuleCondition.TargetEffectDurationCompare -> {
-                val enemy = context.selectedEnemy ?: return false
+                val enemy = effectiveTarget(context) ?: return false
                 val eff = findMatchingEffect(enemy.effects, condition.effectName)
                 when {
                     eff == null -> condition.op.evaluate(0, condition.turns)
@@ -379,8 +383,9 @@ object BattleRuleEngine {
             is RuleCondition.PlayerSpiritActive -> context.playerVitals.spiritStanceActive
             is RuleCondition.RoundCompare -> condition.op.evaluate(context.roundNumber, condition.round)
             is RuleCondition.TargetNameMatches -> {
-                val q = condition.nameQuery.trim()
-                q.isNotEmpty() && (context.selectedEnemy?.name?.contains(q, ignoreCase = true) == true)
+                val enemyName = effectiveTarget(context)?.name ?: return false
+                val tokens = condition.nameQuery.split("|", ",", "，").map { it.trim() }.filter { it.isNotEmpty() }
+                tokens.isNotEmpty() && tokens.any { token -> enemyName.contains(token, ignoreCase = true) }
             }
             is RuleCondition.BattleTypeIs -> {
                 val expected = BattleType.fromQuery(condition.battleType)
@@ -403,7 +408,7 @@ object BattleRuleEngine {
                 condition.op.evaluate(defeated, condition.count)
             }
             is RuleCondition.TargetSlotCompare -> {
-                val target = context.selectedEnemy ?: context.allEnemies.firstOrNull { it.hpPercent > 0 }
+                val target = effectiveTarget(context)
                 target != null && condition.op.evaluate(target.targetIndex, condition.slot)
             }
             is RuleCondition.RoundLeftCompare -> {
@@ -668,8 +673,13 @@ object BattleRuleEngine {
         val ready = context.quickSkills.filter { q ->
             q.skillId > 0 && q.isAvailable && (q.cooldownTurns == null || q.cooldownTurns <= 0)
         }
-        return ready.firstOrNull { q -> candidateNames.any { cand -> matchesSkillNameExact(q.name, cand) } }
-            ?: ready.firstOrNull { q -> candidateNames.any { cand -> matchesSkillName(q.name, cand) } }
+        for (cand in candidateNames) {
+            ready.firstOrNull { matchesSkillNameExact(it.name, cand) }?.let { return it }
+        }
+        for (cand in candidateNames) {
+            ready.firstOrNull { matchesSkillName(it.name, cand) }?.let { return it }
+        }
+        return null
     }
 
     private fun resolveSpellBook(skillQuery: String, context: BattleRuleContext): Spell? {
@@ -681,8 +691,13 @@ object BattleRuleEngine {
         val ready = context.spells.filter { spell ->
             spell.skillId > 0 && spell.isAvailable && spell.skillId !in unavailableQuickIds
         }
-        return ready.firstOrNull { s -> candidateNames.any { cand -> matchesSkillNameExact(s.name, cand) } }
-            ?: ready.firstOrNull { s -> candidateNames.any { cand -> matchesSkillName(s.name, cand) } }
+        for (cand in candidateNames) {
+            ready.firstOrNull { matchesSkillNameExact(it.name, cand) }?.let { return it }
+        }
+        for (cand in candidateNames) {
+            ready.firstOrNull { matchesSkillName(it.name, cand) }?.let { return it }
+        }
+        return null
     }
 
     /**
@@ -845,11 +860,16 @@ object BattleRuleEngine {
     data class RulePresetTemplate(
         val id: String,
         val title: String,
+        val titleEn: String = title,
         val category: String,
         val summary: String,
+        val summaryEn: String = summary,
         val triggerKind: RuleTriggerKind,
         val buildRule: () -> BattleRule,
-    )
+    ) {
+        fun displayTitle(isZh: Boolean): String = if (isZh) title else titleEn
+        fun displaySummary(isZh: Boolean): String = if (isZh) summary else summaryEn
+    }
 
     private fun uid(): String = java.util.UUID.randomUUID().toString()
 
@@ -886,8 +906,10 @@ object BattleRuleEngine {
         RulePresetTemplate(
             id = "tpl_low_hp_alert",
             title = "低血量弹窗提醒 (HP < 30%)",
+            titleEn = "Low HP Warning Alert (HP < 30%)",
             category = "安全防护",
-            summary = "生命值低于 30% 时弹窗警告并暂停长按连击，防止意外暴毙",
+            summary = "生命值低于 30% 时弹窗警告并停止循环，防止意外暴毙",
+            summaryEn = "Stops all loops and pops up a critical warning when HP drops below 30%.",
             triggerKind = RuleTriggerKind.ENEMY_TAP,
             buildRule = {
                 BattleRule(
@@ -911,14 +933,16 @@ object BattleRuleEngine {
         ),
         RulePresetTemplate(
             id = "tpl_low_hp_auto_heal",
-            title = "JPX 完整保命与续航（SP/HP/MP + 饮剂）",
+            title = "自动保命与续航（SP/HP/MP + 饮剂）",
+            titleEn = "Auto Sustain & Safety (SP/HP/MP + Draughts)",
             category = "安全防护",
-            summary = "复刻实战保命线：SP≤90/50/40%、HP宝石+≤40%、MP≤80/40/10% 逐级吃宝石/药水/秘药（耗尽停循环弹窗），非遭遇战自动补三长效饮剂",
+            summary = "SP≤90/50/40%、HP宝石+≤40%、MP≤80/40/10% 逐级吃宝石/药水/秘药（耗尽停循环弹窗），非遭遇战自动补三长效饮剂",
+            summaryEn = "Tiered gem/potion/elixir recovery for SP, HP & MP (stops loops with alert if depleted), plus auto draughts outside encounters.",
             triggerKind = RuleTriggerKind.ENEMY_TAP,
             buildRule = {
                 BattleRule(
                     id = uid(),
-                    name = "JPX 完整保命与续航",
+                    name = "自动保命与续航",
                     enabled = true,
                     logic = ConditionLogic.ALL,
                     childRules = buildJpxSustainChildren(towerMode = false),
@@ -930,8 +954,10 @@ object BattleRuleEngine {
         RulePresetTemplate(
             id = "tpl_elemental_mage",
             title = "法杖通用循环（六系法术 + 引导补Buff + 省蓝）",
+            titleEn = "Staff Mage Rotation (6 Elements + Channeling Buffs)",
             category = "流派循环",
             summary = "主手法杖：引导期提前续奥术集中/细胞活化 → 群补陷危 → 按法杖前缀自动放火/冰/电/风/圣/暗 T3→T2→T1，单怪低蓝普攻省蓝",
+            summaryEn = "Staff main-hand: refreshes Arcane Focus/Regen on Channeling, applies Imperil, casts element-matched T3→T2→T1, and staff-strikes single low-MP targets.",
             triggerKind = RuleTriggerKind.ENEMY_TAP,
             buildRule = {
                 buildJpxStaffRule(
@@ -943,8 +969,10 @@ object BattleRuleEngine {
         RulePresetTemplate(
             id = "tpl_melee_basic",
             title = "单手 / 近战通用循环（灵动 + OFC + 陷危 + 战技）",
+            titleEn = "Melee / 1H Rotation (Spirit + OFC + Imperil + Skills)",
             category = "流派循环",
             summary = "非法杖：引导期补寻心/细胞活化 → OC≥150%开灵动 → 6怪+OC≥225%放轨道友谊炮 → 补陷危 → 仁慈/致命打击 → 普攻",
+            summaryEn = "Non-staff: maintains Heartseeker/Regen, enables Spirit Stance at OC≥150%, fires OFC on 6+ enemies, applies Imperil, uses finishers, then attacks.",
             triggerKind = RuleTriggerKind.ENEMY_TAP,
             buildRule = {
                 buildJpxMeleeRule(
@@ -956,9 +984,11 @@ object BattleRuleEngine {
         ),
         RulePresetTemplate(
             id = "tpl_melee_tower",
-            title = "单手爬塔专用循环（高SP线 + 睡眠/虚弱/沉默控场）",
+            title = "单手爬塔专用循环（高SP线 + 控场）",
+            titleEn = "1H Tower Climbing Rotation (High SP + Debuff Control)",
             category = "流派循环",
             summary = "仅塔楼生效：SP≤60%高保命线 → 睡眠/第10回合虚弱/第15回合沉默/陷危控场 → OC≥150%灵动 → 仁慈/致命打击 → 普攻",
+            summaryEn = "Tower only: stricter SP≤60% sustain, Sleep/Weaken/Silence/Imperil control, Spirit Stance at OC≥150%, weapon skills, then attack.",
             triggerKind = RuleTriggerKind.ENEMY_TAP,
             buildRule = {
                 BattleRule(
@@ -1078,67 +1108,43 @@ object BattleRuleEngine {
             },
         ),
 
-        // ── 半自动战斗（单轮循环预制件：综合 / 法师 / 战士） ────────────────
+        // ── 半自动战斗（单轮循环预制件：自动识别法杖 / 近战） ────────────────
         RulePresetTemplate(
             id = "tpl_semiauto_hybrid",
-            title = "综合半自动清本轮（法师 + 战士 · JPX实战版）",
+            title = "一键半自动清本轮（自动识别法杖 / 近战）",
+            titleEn = "Semi-Auto Clear Round (Auto Staff / Melee)",
             category = "半自动战斗",
-            summary = "内置完整 SP/HP/MP 保命与非遭遇战饮剂；法杖自动引导补Buff+陷危+六系法术；近战自动灵动+OFC+陷危+仁慈/致命+普攻",
+            summary = "内置完整 SP/HP/MP 保命与非遭遇战饮剂；自动按主手切换法杖六系循环或近战灵动/OFC/战技循环，换轮自动停止",
+            summaryEn = "Full SP/HP/MP sustain + draughts; auto-detects Staff vs Melee rotation and loops until the current round ends.",
             triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
             buildRule = {
                 buildSemiAutoRoundPreset(
-                    ruleName = "综合半自动清本轮（法师+战士）",
+                    ruleName = "一键半自动清本轮",
                     buttonLabel = "⚡ 半自动",
                     includeMage = true,
                     includeMelee = true,
                 )
             },
         ),
-        RulePresetTemplate(
-            id = "tpl_semiauto_mage",
-            title = "法师半自动清本轮（JPX实战版）",
-            category = "半自动战斗",
-            summary = "内置完整 SP/HP/MP 保命与非遭遇战饮剂；引导期补奥术集中/细胞活化 → 陷危 → 六系法术打第2怪，单怪低蓝普攻",
-            triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
-            buildRule = {
-                buildSemiAutoRoundPreset(
-                    ruleName = "法师半自动清本轮",
-                    buttonLabel = "🔮 法师清轮",
-                    includeMage = true,
-                    includeMelee = false,
-                )
-            },
-        ),
-        RulePresetTemplate(
-            id = "tpl_semiauto_warrior",
-            title = "近战战士半自动清本轮（JPX实战版）",
-            category = "半自动战斗",
-            summary = "内置完整 SP/HP/MP 保命与非遭遇战饮剂；寻心/细胞活化 → OC≥150%灵动 → 6怪OFC → 陷危 → 仁慈/致命打击 → 普攻",
-            triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
-            buildRule = {
-                buildSemiAutoRoundPreset(
-                    ruleName = "近战战士半自动清本轮",
-                    buttonLabel = "⚔️ 战士清轮",
-                    includeMage = false,
-                    includeMelee = true,
-                )
-            },
-        ),
 
-        // ── 战斗快捷按钮（合并原快捷宏） ────────────────────────────────────
+        // ── 战斗快捷按钮 ────────────────────────────────────────────────────
         RulePresetTemplate(
             id = "tpl_btn_draughts_infusion",
             title = "三长效 + 法师魔药（快捷按钮）",
+            titleEn = "3 Draughts + Auto Staff Infusion (Shortcut)",
             category = "战斗快捷按钮",
             summary = "单击触发：振动 → 若主手是法杖按前缀自动补魔药 → 同时喝生命/法力/灵力饮剂（跳过已生效）",
+            summaryEn = "Single tap: vibrate → auto-match elemental infusion if holding a staff → use Health/Mana/Spirit Draughts (skip active buffs).",
             triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
             buildRule = { buildSmartDraughtsAndInfusionPreset() },
         ),
         RulePresetTemplate(
             id = "tpl_btn_seq_heal",
             title = "紧急顺序治疗（快捷按钮）",
+            titleEn = "Emergency Sequential Heal (Shortcut)",
             category = "战斗快捷按钮",
             summary = "单击触发：依次尝试生命药水 → 治疗术 → 完全治疗术 → 生命秘药 → 终极秘药",
+            summaryEn = "Single tap: falls through Health Potion → Cure → Full-Cure → Health Elixir → Last Elixir.",
             triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
             buildRule = {
                 BattleRule(
@@ -1160,8 +1166,10 @@ object BattleRuleEngine {
         RulePresetTemplate(
             id = "tpl_btn_scrolls_batch",
             title = "一键补齐常用卷轴（快捷按钮）",
+            titleEn = "All Common Scrolls Batch (Shortcut)",
             category = "战斗快捷按钮",
             summary = "单击触发：同时使用加速、保护、影纱、吸收、生命卷轴（自动跳过已生效 Buff）",
+            summaryEn = "Single tap: uses Swiftness, Protection, Shadows, Absorption & Life Scrolls together (skips active buffs ≥ 3T).",
             triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
             buildRule = {
                 BattleRule(
@@ -1188,39 +1196,12 @@ object BattleRuleEngine {
             },
         ),
         RulePresetTemplate(
-            id = "tpl_btn_loop_clear_round",
-            title = "单轮循环清怪（示例按钮）",
-            category = "战斗快捷按钮",
-            summary = "单击启动本轮循环：存活怪数 > 0 时持续普通攻击血量最低怪物，换轮自动停止重置（可自行改成法术循环）",
-            triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
-            buildRule = {
-                BattleRule(
-                    id = uid(),
-                    name = "单轮循环清怪",
-                    enabled = true,
-                    triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
-                    buttonLabel = "清完本轮",
-                    buttonGestureMode = ButtonGestureMode.TAP_COUNT,
-                    buttonTapCount = 1,
-                    repeatInRound = true,
-                    logic = ConditionLogic.ALL,
-                    conditions = listOf(
-                        RuleCondition.EnemyCountCompare(CompareOp.GT, 0),
-                    ),
-                    actions = listOf(
-                        RuleAction.BasicAction(
-                            mode = "attack",
-                            targetFilter = RuleTargetFilter.LowestHp,
-                        ),
-                    ),
-                )
-            },
-        ),
-        RulePresetTemplate(
             id = "tpl_btn_burst_hold",
             title = "双大卷轴爆发（长按防误触按钮）",
+            titleEn = "Gods + Avatar Burst (Long-Press Guard)",
             category = "战斗快捷按钮",
             summary = "长按 1.5 秒触发防误触：振动 → 同时使用神之卷轴 + 化身卷轴",
+            summaryEn = "Hold 1.5s to prevent misclicks: vibrate → use Scroll of the Gods + Scroll of the Avatar together.",
             triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
             buildRule = {
                 BattleRule(
@@ -1295,9 +1276,10 @@ object BattleRuleEngine {
             // ── HP 续航与保命 ──
             BattleRule(
                 id = uid(),
-                name = "有生命宝石立即使用",
+                name = "生命 ≤ 85% 吃生命宝石",
                 enabled = true,
                 logic = ConditionLogic.ALL,
+                conditions = listOf(RuleCondition.PlayerVitalCompare(VitalKind.HP, CompareOp.LTE, 85)),
                 actions = listOf(RuleAction.UseItem("Health Gem")),
             ),
             BattleRule(
@@ -1461,42 +1443,6 @@ object BattleRuleEngine {
         ruleName: String,
         targetFilter: RuleTargetFilter?,
     ): BattleRule {
-        fun prefixBranch(name: String, prefix: String, spells: List<String>) = BattleRule(
-            id = uid(),
-            name = name,
-            enabled = true,
-            logic = ConditionLogic.ALL,
-            conditions = listOf(RuleCondition.WeaponPrefixIs(prefix)),
-            childRules = listOf(
-                BattleRule(
-                    id = uid(),
-                    name = "多怪 (≥2) 释放法术",
-                    enabled = true,
-                    logic = ConditionLogic.ALL,
-                    conditions = listOf(RuleCondition.EnemyCountCompare(CompareOp.GTE, 2)),
-                    actions = listOf(RuleAction.CastSequence(spells, targetFilter = targetFilter)),
-                ),
-                BattleRule(
-                    id = uid(),
-                    name = "单怪且 MP ≥ 20% 释放法术",
-                    enabled = true,
-                    logic = ConditionLogic.ALL,
-                    conditions = listOf(RuleCondition.PlayerVitalCompare(VitalKind.MP, CompareOp.GTE, 20)),
-                    actions = listOf(RuleAction.CastSequence(spells, targetFilter = targetFilter)),
-                ),
-                BattleRule(
-                    id = uid(),
-                    name = "单怪低蓝普攻省蓝",
-                    enabled = true,
-                    logic = ConditionLogic.ALL,
-                    conditions = listOf(
-                        RuleCondition.EnemyCountCompare(CompareOp.LTE, 1),
-                        RuleCondition.PlayerVitalCompare(VitalKind.MP, CompareOp.LT, 20),
-                    ),
-                    actions = listOf(RuleAction.BasicAction("attack", targetFilter = targetFilter)),
-                ),
-            ),
-        )
         return BattleRule(
             id = uid(),
             name = ruleName,
@@ -1520,12 +1466,33 @@ object BattleRuleEngine {
                         ),
                     ),
                 ),
-                prefixBranch("灼热法杖（火系）", "Fiery", listOf("Flames of Loki", "Inferno", "Fiery Blast")),
-                prefixBranch("极寒法杖（冰系）", "Arctic", listOf("Fimbulvetr", "Blizzard", "Freeze")),
-                prefixBranch("闪电法杖（电系）", "Shocking", listOf("Wrath of Thor", "Chained Lightning", "Shockblast")),
-                prefixBranch("疾风法杖（风系）", "Tempestuous", listOf("Storms of Njord", "Downburst", "Gale")),
-                prefixBranch("神圣法杖（圣系）", "Hallowed", listOf("Paradise Lost", "Banishment", "Smite")),
-                prefixBranch("恶魔法杖（暗系）", "Demonic", listOf("Ragnarok", "Disintegrate", "Corruption")),
+                BattleRule(
+                    id = uid(),
+                    name = "多怪 (≥2) 或 MP ≥ 20% 释放对应元素法术",
+                    enabled = true,
+                    logic = ConditionLogic.ANY,
+                    conditions = listOf(
+                        RuleCondition.EnemyCountCompare(CompareOp.GTE, 2),
+                        RuleCondition.PlayerVitalCompare(VitalKind.MP, CompareOp.GTE, 20),
+                    ),
+                    actions = listOf(
+                        RuleAction.CastSequence(
+                            skillQueries = listOf("T3", "T2", "T1"),
+                            targetFilter = targetFilter,
+                        ),
+                    ),
+                ),
+                BattleRule(
+                    id = uid(),
+                    name = "单怪低蓝普攻省蓝",
+                    enabled = true,
+                    logic = ConditionLogic.ALL,
+                    conditions = listOf(
+                        RuleCondition.EnemyCountCompare(CompareOp.LTE, 1),
+                        RuleCondition.PlayerVitalCompare(VitalKind.MP, CompareOp.LT, 20),
+                    ),
+                    actions = listOf(RuleAction.BasicAction("attack", targetFilter = targetFilter)),
+                ),
             ),
         )
     }

@@ -163,7 +163,7 @@ class BattleRuleEngineTest {
                 quickSkills = fireSkills,
             ),
         )
-        assertNull(nonElementalDecision)
+        assertTrue(nonElementalDecision is BattleRuleDecision.CastQuickSkill)
     }
 
     @Test

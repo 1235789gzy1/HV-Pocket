@@ -11,6 +11,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -49,6 +50,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -692,7 +694,7 @@ fun AboutSettingsScreen(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val copiedMsg = stringResource(R.string.about_link_copied)
-    val officialWebsiteUrl = "https://1235789gzy1.github.io/HentaiverseAPP/"
+    val officialWebsiteUrl = "https://1235789gzy1.github.io/HV-Pocket/"
     val tiebaUrl = "https://tieba.baidu.com/f?kw=hv%E7%BD%91%E9%A1%B5%E6%B8%B8%E6%88%8F"
     val telegramChannelUrl = "https://t.me/HentaiverseApp"
 
@@ -715,55 +717,78 @@ fun AboutSettingsScreen(
             )
         }
     ) { ip ->
-        Column(
+        val cardColors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.86f),
+        )
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(ip)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(ip),
         ) {
-            // 应用信息卡片
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("HentaiverseApp", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(
-                        text = "Version ${BuildConfig.VERSION_NAME} (arm64-v8a / Android 8.0+)",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                val next = versionTapCount + 1
-                                if (next >= 5) {
-                                    versionTapCount = 0
-                                    navController.navigate(Screen.SettingsDebugMenu.route)
-                                } else {
-                                    versionTapCount = next
-                                }
-                            }
-                            .padding(vertical = 4.dp),
-                    )
-                    if (versionTapCount in 2..4) {
+            Image(
+                painter = painterResource(R.drawable.bg_about_easter_egg),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                alpha = 0.24f,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(0.82f)
+                    .padding(bottom = 8.dp),
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // 应用信息卡片
+                Card(Modifier.fillMaxWidth(), colors = cardColors) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("HV Pocket", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Text(
-                            text = stringResource(R.string.debug_tap_remaining, 5 - versionTapCount),
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "Version ${BuildConfig.VERSION_NAME} (arm64-v8a / Android 8.0+)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val next = versionTapCount + 1
+                                    if (next >= 5) {
+                                        versionTapCount = 0
+                                        navController.navigate(Screen.SettingsDebugMenu.route)
+                                    } else {
+                                        versionTapCount = next
+                                    }
+                                }
+                                .padding(vertical = 4.dp),
+                        )
+                        if (versionTapCount in 2..4) {
+                            Text(
+                                text = stringResource(R.string.debug_tap_remaining, 5 - versionTapCount),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.about_co_built),
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                         )
+                        Text(
+                            stringResource(R.string.about_description),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    Text(
-                        stringResource(R.string.about_description),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
-            }
 
-            // HV 新手帮助页卡片
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { navController.navigate(Screen.SettingsHelp.route) },
-            ) {
+                // HV 新手帮助页卡片
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { navController.navigate(Screen.SettingsHelp.route) },
+                    colors = cardColors,
+                ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -795,7 +820,7 @@ fun AboutSettingsScreen(
             }
 
             // 百度贴吧卡片
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = cardColors) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -844,7 +869,7 @@ fun AboutSettingsScreen(
             }
 
             // 官方网站卡片
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = cardColors) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -893,7 +918,7 @@ fun AboutSettingsScreen(
             }
 
             // Telegram 频道卡片
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = cardColors) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -942,7 +967,7 @@ fun AboutSettingsScreen(
             }
 
             // GitHub 项目地址卡片
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = cardColors) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -991,7 +1016,7 @@ fun AboutSettingsScreen(
             }
 
             // 检查更新卡片
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = cardColors) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1095,6 +1120,31 @@ fun AboutSettingsScreen(
                     }
                 }
             }
+
+            // 免责声明卡片
+            Card(Modifier.fillMaxWidth(), colors = cardColors) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Outlined.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            text = stringResource(R.string.about_disclaimer_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.about_disclaimer_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(180.dp))
+        }
         }
     }
 }
@@ -1113,7 +1163,7 @@ fun HelpGuideSettingsScreen(navController: NavController) {
     val onlineGuideUrl = if (langParam == "en") {
         "https://ehwiki.org/wiki/HentaiVerse"
     } else {
-        "https://1235789gzy1.github.io/HentaiverseAPP/guide/"
+        "https://1235789gzy1.github.io/HV-Pocket/guide/"
     }
 
     Scaffold(
@@ -1254,113 +1304,132 @@ fun DebugMenuScreen(
             )
         }
     ) { ip ->
-        Column(
+        val cardColors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.86f),
+        )
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(ip)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(ip),
         ) {
-            Text(
-                text = stringResource(R.string.debug_menu_subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Image(
+                painter = painterResource(R.drawable.bg_debug_easter_egg),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                alpha = 0.26f,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(0.82f)
+                    .padding(bottom = 8.dp),
             )
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Outlined.BugReport, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.debug_menu_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Card(Modifier.fillMaxWidth(), colors = cardColors) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Outlined.BugReport, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                text = stringResource(R.string.debug_enter_test_battle),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                         Text(
-                            text = stringResource(R.string.debug_enter_test_battle),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            text = stringResource(R.string.debug_enter_test_battle_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    }
-                    Text(
-                        text = stringResource(R.string.debug_enter_test_battle_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Button(
-                        onClick = { navController.navigate(Screen.DebugBattleTest.route) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(R.string.debug_enter_test_battle))
+                        Button(
+                            onClick = { navController.navigate(Screen.DebugBattleTest.route) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(R.string.debug_enter_test_battle))
+                        }
                     }
                 }
-            }
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Outlined.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Card(Modifier.fillMaxWidth(), colors = cardColors) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Outlined.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                text = stringResource(R.string.debug_enter_test_equip_detail),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                         Text(
-                            text = stringResource(R.string.debug_enter_test_equip_detail),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            text = stringResource(R.string.debug_enter_test_equip_detail_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    }
-                    Text(
-                        text = stringResource(R.string.debug_enter_test_equip_detail_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Button(
-                        onClick = {
-                            val sampleId = viewModel.seedSampleEquipmentDetail()
-                            navController.navigate(Screen.EquipmentDetail.createRoute(sampleId, "_"))
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(R.string.debug_enter_test_equip_detail))
+                        Button(
+                            onClick = {
+                                val sampleId = viewModel.seedSampleEquipmentDetail()
+                                navController.navigate(Screen.EquipmentDetail.createRoute(sampleId, "_"))
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(R.string.debug_enter_test_equip_detail))
+                        }
                     }
                 }
-            }
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Outlined.Quiz, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Card(Modifier.fillMaxWidth(), colors = cardColors) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Outlined.Quiz, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                text = stringResource(R.string.debug_enter_test_riddle),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                         Text(
-                            text = stringResource(R.string.debug_enter_test_riddle),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            text = stringResource(R.string.debug_enter_test_riddle_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    }
-                    Text(
-                        text = stringResource(R.string.debug_enter_test_riddle_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Button(
-                        onClick = { navController.navigate(Screen.DebugRiddleTest.route) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(R.string.debug_enter_test_riddle))
+                        Button(
+                            onClick = { navController.navigate(Screen.DebugRiddleTest.route) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(R.string.debug_enter_test_riddle))
+                        }
                     }
                 }
-            }
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Card(Modifier.fillMaxWidth(), colors = cardColors) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                text = stringResource(R.string.debug_enter_onboarding),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                         Text(
-                            text = stringResource(R.string.debug_enter_onboarding),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            text = stringResource(R.string.debug_enter_onboarding_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    }
-                    Text(
-                        text = stringResource(R.string.debug_enter_onboarding_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Button(
-                        onClick = { navController.navigate(Screen.Onboarding.route) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(R.string.debug_enter_onboarding))
+                        Button(
+                            onClick = { navController.navigate(Screen.Onboarding.route) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(R.string.debug_enter_onboarding))
+                        }
                     }
                 }
+                Spacer(Modifier.height(200.dp))
             }
         }
     }

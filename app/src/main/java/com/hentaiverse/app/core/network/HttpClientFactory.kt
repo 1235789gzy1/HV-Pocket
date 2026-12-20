@@ -19,9 +19,10 @@ object HttpClientFactory {
     fun create(config: ProxyConfig? = null, cookieJar: SessionCookieJar): OkHttpClient {
         val builder = OkHttpClient.Builder()
             .cookieJar(cookieJar)
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(25, TimeUnit.SECONDS)
             .addInterceptor(UserAgentInterceptor())
             .addInterceptor(createLoggingInterceptor())
 

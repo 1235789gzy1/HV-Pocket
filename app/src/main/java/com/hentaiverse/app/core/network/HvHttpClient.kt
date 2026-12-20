@@ -2,18 +2,25 @@ package com.hentaiverse.app.core.network
 
 import com.hentaiverse.app.core.data.preferences.AppPreferences
 import com.hentaiverse.app.core.data.preferences.AppPreferencesRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import timber.log.Timber
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.resume
 
 data class HttpFetchResult(
     val isSuccess: Boolean,
@@ -50,12 +57,21 @@ class HvHttpClient @Inject constructor(
                 cachedClient!!
             } else {
                 Timber.d("Rebuilding OkHttpClient with proxy=$config")
+                val oldClient = cachedClient
                 HttpClientFactory.create(config = config, cookieJar = cookieJar).also {
                     cachedProxyConfig = config
                     cachedClient = it
+                    // 代理配置变更后立即中止旧客户端残留的卡死请求并清空旧连接池，避免战斗页长时间无响应
+                    oldClient?.dispatcher?.cancelAll()
+                    oldClient?.connectionPool?.evictAll()
                 }
             }
         }
+    }
+
+    /** 清理当前连接池中的空闲/半开连接（网络抖动、超时或手动刷新时调用，强制下次建立新 TCP 连接）。 */
+    fun evictIdleConnections() {
+        cachedClient?.connectionPool?.evictAll()
     }
 
     suspend fun get(url: String): HttpFetchResult {
@@ -232,16 +248,61 @@ class HvHttpClient @Inject constructor(
             try {
                 val request = buildRequest()
                 val client = getClient()
-                client.newCall(request).execute().use { response ->
-                    val bodyStr = response.body?.string().orEmpty()
-                    HttpFetchResult(
-                        isSuccess = response.isSuccessful,
-                        statusCode = response.code,
-                        finalUrl = response.request.url.toString(),
-                        body = bodyStr,
-                        errorMessage = if (!response.isSuccessful) "HTTP ${response.code}" else null,
+                val call = client.newCall(request)
+                suspendCancellableCoroutine { cont ->
+                    cont.invokeOnCancellation {
+                        call.cancel()
+                    }
+                    call.enqueue(
+                        object : Callback {
+                            override fun onFailure(call: Call, e: IOException) {
+                                if (!cont.isActive) return
+                                Timber.e(e, "HTTP request failed for $fallbackUrl")
+                                cont.resume(
+                                    HttpFetchResult(
+                                        isSuccess = false,
+                                        statusCode = -1,
+                                        finalUrl = fallbackUrl,
+                                        body = "",
+                                        errorMessage = e.localizedMessage ?: e.javaClass.simpleName,
+                                    ),
+                                )
+                            }
+
+                            override fun onResponse(call: Call, response: Response) {
+                                try {
+                                    response.use { res ->
+                                        val bodyStr = res.body?.string().orEmpty()
+                                        if (!cont.isActive) return
+                                        cont.resume(
+                                            HttpFetchResult(
+                                                isSuccess = res.isSuccessful,
+                                                statusCode = res.code,
+                                                finalUrl = res.request.url.toString(),
+                                                body = bodyStr,
+                                                errorMessage = if (!res.isSuccessful) "HTTP ${res.code}" else null,
+                                            ),
+                                        )
+                                    }
+                                } catch (e: Exception) {
+                                    if (!cont.isActive) return
+                                    Timber.e(e, "HTTP response read failed for $fallbackUrl")
+                                    cont.resume(
+                                        HttpFetchResult(
+                                            isSuccess = false,
+                                            statusCode = -1,
+                                            finalUrl = fallbackUrl,
+                                            body = "",
+                                            errorMessage = e.localizedMessage ?: e.javaClass.simpleName,
+                                        ),
+                                    )
+                                }
+                            }
+                        },
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "HTTP request failed for $fallbackUrl")
                 HttpFetchResult(

@@ -1,5 +1,5 @@
 (function () {
-  const REPO = '1235789gzy1/HentaiverseAPP';
+  const REPO = '1235789gzy1/HV-Pocket';
   const RELEASES_API = `https://api.github.com/repos/${REPO}/releases`;
   const FALLBACK_RELEASE_URL = `https://github.com/${REPO}/releases/latest`;
 

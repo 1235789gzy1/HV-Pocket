@@ -1,4 +1,4 @@
-# HentaiverseAPP
+# HV Pocket
 
 English | [简体中文](README.zh-CN.md)
 
@@ -6,9 +6,9 @@ An unofficial native Android client for [HentaiVerse](https://hentaiverse.org), 
 
 **Android 8.0+ (API 26)** · **arm64-v8a** · **Kotlin + Jetpack Compose**
 
-[Official Website & Guide](https://1235789gzy1.github.io/HentaiverseAPP/) · [Releases](https://github.com/1235789gzy1/HentaiverseAPP/releases) · [Telegram Channel](https://t.me/HentaiverseApp) · [Issues](https://github.com/1235789gzy1/HentaiverseAPP/issues)
+[Official Website & Guide](https://1235789gzy1.github.io/HV-Pocket/) · [Releases](https://github.com/1235789gzy1/HV-Pocket/releases) · [Telegram Channel](https://t.me/HentaiverseApp) · [Issues](https://github.com/1235789gzy1/HV-Pocket/issues)
 
-> For full feature showcases, screenshots, animated demos, HV guides, and changelogs, visit the [Official Website](https://1235789gzy1.github.io/HentaiverseAPP/) or [GitHub Releases](https://github.com/1235789gzy1/HentaiverseAPP/releases).
+> For full feature showcases, screenshots, animated demos, HV guides, and changelogs, visit the [Official Website](https://1235789gzy1.github.io/HV-Pocket/) or [GitHub Releases](https://github.com/1235789gzy1/HV-Pocket/releases).
 
 ## Core Features
 
@@ -50,6 +50,13 @@ Requirements: **JDK 21**, **Android SDK Platform 35** (`minSdk = 26`, `targetSdk
 
 Release builds enable R8 code & resource shrinking and target `arm64-v8a`. Signing credentials are never committed to the repository; GitHub Actions handles CI builds, GitHub Releases, and optional Telegram distribution on `v*` tags.
 
+## Disclaimer
+
+- **Non-Affiliation & Copyright**: HV Pocket is an unofficial open-source community client and is not affiliated with, sponsored, or endorsed by HentaiVerse or E-Hentai. All game names, icons, and web assets belong to their respective owners.
+- **Game Rules & Compliance**: Built solely for mobile UI adaptation and interactive assistance. It **does not provide unattended full-auto botting or automated RiddleMaster bypass**. Users are responsible for complying with the official game terms and assume all account risks arising from third-party clients or custom battle rules.
+- **Local-Only Data & Privacy**: Login cookies, rules, and battle logs are stored locally on your device (or your own WebDAV server). No third-party account collection or relay server is operated by this project.
+- **AS-IS Warranty**: Provided free of charge "AS IS" without warranty of any kind. The authors are not liable for parsing issues caused by upstream page changes, misconfigured rules, or in-game losses.
+
 ---
 
-HentaiverseAPP is an open-source community project and is not affiliated with HentaiVerse or E-Hentai.
+HV Pocket · Co-built with Antigravity.

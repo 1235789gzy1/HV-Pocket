@@ -3,6 +3,7 @@ package com.hentaiverse.app.feature.battle.presentation
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.res.Configuration
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -38,6 +40,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -223,6 +226,171 @@ fun BattleRulesPage(
             }
         },
     ) { innerPadding ->
+        val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val renderRuleCard: @Composable (Int, BattleRule, Modifier) -> Unit = { idx, rule, cardModifier ->
+            val warnings = remember(rule, carriedItems) {
+                BattleRuleEngine.inspectRuleItemWarnings(rule, carriedItems)
+            }
+            val isPicked = pickedRuleId == rule.id
+            val isDropTarget = pickedRuleId != null && !isPicked
+            Card(
+                modifier = cardModifier
+                    .combinedClickable(
+                        onClick = {
+                            val from = pickedRuleId
+                            if (from != null) {
+                                if (from != rule.id) onReorder(from, rule.id)
+                                pickedRuleId = null
+                            }
+                        },
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            pickedRuleId = if (isPicked) null else rule.id
+                        },
+                    ),
+                border = when {
+                    isPicked -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                    isDropTarget -> BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f))
+                    else -> null
+                },
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(
+                        alpha = if (rule.enabled) 0.55f else 0.25f,
+                    ),
+                ),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = "${idx + 1}. ${rule.name}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            if (rule.triggerKind == com.hentaiverse.app.feature.battle.domain.RuleTriggerKind.CUSTOM_BUTTON) {
+                                val gestureText = if (rule.buttonGestureMode == com.hentaiverse.app.feature.battle.domain.ButtonGestureMode.LONG_PRESS) {
+                                    tr(isZh, "长按 ${rule.buttonHoldSeconds}秒", "Hold ${rule.buttonHoldSeconds}s")
+                                } else if (rule.buttonTapCount <= 1) {
+                                    tr(isZh, "单击", "Tap")
+                                } else {
+                                    tr(isZh, "连点 ${rule.buttonTapCount}次", "Tap ×${rule.buttonTapCount}")
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f),
+                                ) {
+                                    Text(
+                                        text = tr(isZh, "🔘 战斗按钮「${rule.effectiveButtonLabel}」· $gestureText", "🔘 Shortcut \"${rule.effectiveButtonLabel}\" · $gestureText"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                        }
+                        Switch(
+                            checked = rule.enabled,
+                            onCheckedChange = { onToggle(rule.id, it) },
+                        )
+                    }
+                    RuleBlockMiniPreview(
+                        rule = rule,
+                        skillCatalog = EquippedBattleItemsCache.DEFAULT_SKILL_CATALOG,
+                        language = language,
+                    )
+                    if (warnings.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color(0xFFE65100).copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, Color(0xFFE65100).copy(alpha = 0.6f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
+                                warnings.forEach { w ->
+                                    Text(
+                                        text = "⚠ $w",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFE65100),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(top = 2.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(
+                                onClick = { onEditRule(rule) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            ) {
+                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.battle_rule_edit_title), style = MaterialTheme.typography.labelMedium)
+                            }
+                            TextButton(
+                                onClick = {
+                                    writeClipboardText(context, rule.name, BattleRuleCodec.encodeRule(rule))
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.battle_rule_copied),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            ) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    if (isZh) stringResource(R.string.eqa_copy_url).replace("链接", "规则") else "Copy Rule",
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
+                        Row {
+                            IconButton(
+                                onClick = { onMove(rule.id, -1) },
+                                enabled = idx > 0,
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(Icons.Default.KeyboardArrowUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(
+                                onClick = { onMove(rule.id, +1) },
+                                enabled = idx < rules.lastIndex,
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(
+                                onClick = { pendingDeleteRule = rule },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -403,170 +571,30 @@ fun BattleRulesPage(
                         }
                     }
                 }
-                itemsIndexed(rules, key = { _, r -> r.id }) { idx, rule ->
-                    val warnings = remember(rule, carriedItems) {
-                        BattleRuleEngine.inspectRuleItemWarnings(rule, carriedItems)
-                    }
-                    val isPicked = pickedRuleId == rule.id
-                    val isDropTarget = pickedRuleId != null && !isPicked
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .animateItem()
-                            .combinedClickable(
-                                onClick = {
-                                    val from = pickedRuleId
-                                    if (from != null) {
-                                        if (from != rule.id) onReorder(from, rule.id)
-                                        pickedRuleId = null
-                                    }
-                                },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    pickedRuleId = if (isPicked) null else rule.id
-                                },
-                            ),
-                        border = when {
-                            isPicked -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-                            isDropTarget -> BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f))
-                            else -> null
-                        },
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(
-                                alpha = if (rule.enabled) 0.55f else 0.25f,
-                            ),
-                        ),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                if (isLandscape) {
+                    val rulePairs = rules.withIndex().toList().chunked(2)
+                    itemsIndexed(
+                        items = rulePairs,
+                        key = { _, pair -> pair.joinToString("_") { it.value.id } },
+                    ) { _, pair ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateItem(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.Top,
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    Text(
-                                        text = "${idx + 1}. ${rule.name}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    if (rule.triggerKind == com.hentaiverse.app.feature.battle.domain.RuleTriggerKind.CUSTOM_BUTTON) {
-                                        val gestureText = if (rule.buttonGestureMode == com.hentaiverse.app.feature.battle.domain.ButtonGestureMode.LONG_PRESS) {
-                                            tr(isZh, "长按 ${rule.buttonHoldSeconds}秒", "Hold ${rule.buttonHoldSeconds}s")
-                                        } else if (rule.buttonTapCount <= 1) {
-                                            tr(isZh, "单击", "Tap")
-                                        } else {
-                                            tr(isZh, "连点 ${rule.buttonTapCount}次", "Tap ×${rule.buttonTapCount}")
-                                        }
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f),
-                                        ) {
-                                            Text(
-                                                text = tr(isZh, "🔘 战斗按钮「${rule.effectiveButtonLabel}」· $gestureText", "🔘 Shortcut \"${rule.effectiveButtonLabel}\" · $gestureText"),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                                Switch(
-                                    checked = rule.enabled,
-                                    onCheckedChange = { onToggle(rule.id, it) },
-                                )
-                            }
-                            RuleBlockMiniPreview(
-                                rule = rule,
-                                skillCatalog = EquippedBattleItemsCache.DEFAULT_SKILL_CATALOG,
-                                language = language,
-                            )
-                            if (warnings.isNotEmpty()) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = Color(0xFFE65100).copy(alpha = 0.14f),
-                                    border = BorderStroke(1.dp, Color(0xFFE65100).copy(alpha = 0.6f)),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
-                                        warnings.forEach { w ->
-                                            Text(
-                                                text = "⚠ $w",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = Color(0xFFE65100),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            HorizontalDivider(modifier = Modifier.padding(top = 2.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    TextButton(
-                                        onClick = { onEditRule(rule) },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    ) {
-                                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(stringResource(R.string.battle_rule_edit_title), style = MaterialTheme.typography.labelMedium)
-                                    }
-                                    TextButton(
-                                        onClick = {
-                                            writeClipboardText(context, rule.name, BattleRuleCodec.encodeRule(rule))
-                                            Toast.makeText(
-                                                context,
-                                                context.getString(R.string.battle_rule_copied),
-                                                Toast.LENGTH_SHORT,
-                                            ).show()
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    ) {
-                                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            if (isZh) stringResource(R.string.eqa_copy_url).replace("链接", "规则") else "Copy Rule",
-                                            style = MaterialTheme.typography.labelMedium,
-                                        )
-                                    }
-                                }
-                                Row {
-                                    IconButton(
-                                        onClick = { onMove(rule.id, -1) },
-                                        enabled = idx > 0,
-                                        modifier = Modifier.size(32.dp),
-                                    ) {
-                                        Icon(Icons.Default.KeyboardArrowUp, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    }
-                                    IconButton(
-                                        onClick = { onMove(rule.id, +1) },
-                                        enabled = idx < rules.lastIndex,
-                                        modifier = Modifier.size(32.dp),
-                                    ) {
-                                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    }
-                                    IconButton(
-                                        onClick = { pendingDeleteRule = rule },
-                                        modifier = Modifier.size(32.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Delete,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
+                            renderRuleCard(pair[0].index, pair[0].value, Modifier.weight(1f))
+                            if (pair.size > 1) {
+                                renderRuleCard(pair[1].index, pair[1].value, Modifier.weight(1f))
+                            } else {
+                                Spacer(Modifier.weight(1f))
                             }
                         }
+                    }
+                } else {
+                    itemsIndexed(rules, key = { _, r -> r.id }) { idx, rule ->
+                        renderRuleCard(idx, rule, Modifier.fillMaxWidth().animateItem())
                     }
                 }
             }
@@ -1387,7 +1415,7 @@ fun BasicRulePresetsPage(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Text(
-                                    text = tpl.title,
+                                    text = tpl.displayTitle(isZh),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.weight(1f),
@@ -1413,7 +1441,7 @@ fun BasicRulePresetsPage(
                                 }
                             }
                             Text(
-                                text = tpl.summary,
+                                text = tpl.displaySummary(isZh),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1434,7 +1462,7 @@ fun BasicRulePresetsPage(
                                         onAddDirectly(tpl)
                                         Toast.makeText(
                                             context,
-                                            tr(isZh, "已添加预设「${tpl.title}」", "Added preset \"${tpl.title}\""),
+                                            tr(isZh, "已添加预设「${tpl.title}」", "Added preset \"${tpl.displayTitle(false)}\""),
                                             Toast.LENGTH_SHORT,
                                         ).show()
                                     },
@@ -1536,6 +1564,7 @@ fun BattleShortcutButtonsPage(
     Scaffold(
         topBar = {
             TopAppBar(
+                expandedHeight = 48.dp,
                 title = { Text("${tr(isZh, "快捷按钮", "Shortcut Buttons")} · $worldLabel", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -1553,16 +1582,9 @@ fun BattleShortcutButtonsPage(
             }
         },
     ) { innerPadding ->
-        LazyColumn(
-            state = listState,
-            userScrollEnabled = !isGridDragging,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 84.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            item(key = "buttons_action_bar") {
+        val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+        val actionBarContent: @Composable () -> Unit = {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1630,9 +1652,9 @@ fun BattleShortcutButtonsPage(
                         }
                     }
                 }
-            }
+        }
 
-            item(key = "header_tip") {
+        val headerTipContent: @Composable () -> Unit = {
                 Surface(
                     shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f),
@@ -1665,9 +1687,9 @@ fun BattleShortcutButtonsPage(
                         )
                     }
                 }
-            }
+        }
 
-            item(key = "layout_editor_card") {
+        val layoutEditorCardContent: @Composable () -> Unit = {
                 val enabledButtons = remember(localButtonRules) { localButtonRules.filter { it.enabled } }
                     val gridLayout = remember(enabledButtons, shortcutColumns, shortcutRows) {
                         ShortcutGridLayout.resolve(enabledButtons, shortcutColumns, shortcutRows)
@@ -2199,8 +2221,9 @@ fun BattleShortcutButtonsPage(
                             }
                         }
                     }
-                }
+        }
 
+        val renderButtonRuleItems: LazyListScope.() -> Unit = {
             if (buttonRules.isEmpty()) {
                 item(key = "empty_buttons") {
                     Card(
@@ -2427,6 +2450,54 @@ fun BattleShortcutButtonsPage(
                         }
                     }
                 }
+            }
+        }
+
+        if (isLandscape) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1.05f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState(), enabled = !isGridDragging)
+                        .padding(top = 10.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    layoutEditorCardContent()
+                    headerTipContent()
+                }
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    contentPadding = PaddingValues(top = 10.dp, bottom = 84.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    item(key = "buttons_action_bar") { actionBarContent() }
+                    renderButtonRuleItems()
+                }
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                userScrollEnabled = !isGridDragging,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 84.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item(key = "buttons_action_bar") { actionBarContent() }
+                item(key = "header_tip") { headerTipContent() }
+                item(key = "layout_editor_card") { layoutEditorCardContent() }
+                renderButtonRuleItems()
             }
         }
 

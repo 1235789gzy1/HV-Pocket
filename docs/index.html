@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="HentaiverseAPP · 原生 Android HentaiVerse 客户端，积木式条件判断引擎、双列横屏、实时刷速与通讯延迟监测">
-  <title>HentaiverseAPP · HentaiVerse Android 客户端</title>
+  <meta name="description" content="HV Pocket · 把 HentaiVerse 做成真正的原生 Android 手游：可视化积木引擎（兼容 JPX/JPX-PLUS）、自由 2D 快捷按钮、双列横屏、装备评分对比与 WebDAV 同步">
+  <title>HV Pocket · HentaiVerse 原生 Android 客户端</title>
   <link rel="icon" href="./assets/app-icon.png" type="image/png">
   <link rel="stylesheet" href="./assets/site.css">
   <script defer src="./assets/site.js"></script>
@@ -13,8 +13,8 @@
   <header class="site-header">
     <div class="wrap header-bar">
       <a class="brand" href="./">
-        <span class="brand-icon-slot"><img src="./assets/app-icon.png" alt="HentaiverseAPP" width="36" height="36"></span>
-        <span>HentaiverseAPP</span>
+        <span class="brand-icon-slot"><img src="./assets/app-icon.png" alt="HV Pocket" width="36" height="36"></span>
+        <span>HV Pocket</span>
       </a>
       <nav class="main-nav" aria-label="主要导航">
         <a href="./" aria-current="page" data-zh="主页" data-en="Home">主页</a>
@@ -29,7 +29,7 @@
         </a>
         <button id="lang-toggle" class="icon-btn" type="button">EN</button>
         <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换主题">☀️</button>
-        <a class="icon-btn" href="https://github.com/1235789gzy1/HentaiverseAPP" target="_blank" rel="noopener noreferrer" title="GitHub">GitHub</a>
+        <a class="icon-btn" href="https://github.com/1235789gzy1/HV-Pocket" target="_blank" rel="noopener noreferrer" title="GitHub">GitHub</a>
       </div>
     </div>
   </header>
@@ -41,46 +41,46 @@
           <span class="dot" aria-hidden="true"></span>
           <span id="latest-version-text">v1.0.0 · Android 8.0+ arm64-v8a</span>
         </div>
-        <h1>HentaiverseAPP</h1>
+        <h1>HV Pocket</h1>
         <p class="tagline"
-           data-zh="为 HentaiVerse 打造的原生 Android 客户端（Kotlin + Jetpack Compose）"
-           data-en="Native Android client for HentaiVerse built with Kotlin &amp; Jetpack Compose">
-          为 HentaiVerse 打造的原生 Android 客户端（Kotlin + Jetpack Compose）
+           data-zh="把 HentaiVerse 做成真正的原生手游，而不是套壳浏览器。"
+           data-en="Turn HentaiVerse into a true native mobile RPG — not a wrapped browser.">
+          把 HentaiVerse 做成真正的原生手游，而不是套壳浏览器。
         </p>
 
         <ul class="hero-points">
           <li>
+            <span class="bullet">🧩</span>
+            <span data-zh="积木式条件判断引擎 + 自由 2D 快捷按钮，直接兼容 JPX / JPX-PLUS 配置导入"
+                  data-en="Visual block rule engine &amp; free 2D shortcut grid — imports JPX / JPX-PLUS configs directly">
+              积木式条件判断引擎 + 自由 2D 快捷按钮，直接兼容 JPX / JPX-PLUS 配置导入
+            </span>
+          </li>
+          <li>
             <span class="bullet">⚡</span>
-            <span data-zh="积木式条件判断引擎与快捷宏，支持长按连击自动出招"
-                  data-en="Block-based battle rule engine &amp; custom macros with hold-to-attack">
-              积木式条件判断引擎与快捷宏，支持长按连击自动出招
+            <span data-zh="原生极速战斗：长按连击、彩色伤害跳字、实时刷速与延迟（ms）同屏可见"
+                  data-en="Ultra-responsive native battle: hold-to-attack, damage popups, live speed &amp; latency (ms)">
+              原生极速战斗：长按连击、彩色伤害跳字、实时刷速与延迟（ms）同屏可见
             </span>
           </li>
           <li>
-            <span class="bullet">📡</span>
-            <span data-zh="实时状态监测：战斗刷速（次/秒）与通讯延迟（ms）同屏可见"
-                  data-en="Live telemetry: battle action rate &amp; real-time network latency (ms)">
-              实时状态监测：战斗刷速（次/秒）与通讯延迟（ms）同屏可见
-            </span>
-          </li>
-          <li>
-            <span class="bullet">📱</span>
-            <span data-zh="原生双列横屏 / 相机式原地旋转自由切换，自定义模块顺序"
-                  data-en="Native 2-column landscape &amp; camera-style rotation with customizable layout">
-              原生双列横屏 / 相机式原地旋转自由切换，自定义模块顺序
+            <span class="bullet">🛡️</span>
+            <span data-zh="全设施原生增强：装备词缀评分与换装对比、军械库、祭坛、怪物实验室与战报长图"
+                  data-en="Full native facilities: gear ratings &amp; comparison, Armory, Shrine, Monster Lab &amp; shareable reports">
+              全设施原生增强：装备词缀评分与换装对比、军械库、祭坛、怪物实验室与战报长图
             </span>
           </li>
           <li>
             <span class="bullet">🌌</span>
-            <span data-zh="主世界与异世界无缝切换，支持后台遭遇战提醒与自定义反代地址"
-                  data-en="Persistent &amp; Isekai world switching, encounter alerts &amp; custom endpoint/proxy">
-              主世界与异世界无缝切换，支持后台遭遇战提醒与自定义反代地址
+            <span data-zh="主/异世界独立隔离、后台遭遇战提醒、分流代理与 WebDAV 自动备份（纯本地开源）"
+                  data-en="Isolated Persistent/Isekai worlds, encounter alerts, scoped proxy &amp; WebDAV sync (local-only &amp; open source)">
+              主/异世界独立隔离、后台遭遇战提醒、分流代理与 WebDAV 自动备份（纯本地开源）
             </span>
           </li>
         </ul>
 
         <div class="actions">
-          <a class="btn primary" data-latest-download href="https://github.com/1235789gzy1/HentaiverseAPP/releases/latest">
+          <a class="btn primary" data-latest-download href="https://github.com/1235789gzy1/HV-Pocket/releases/latest">
             <span data-zh="⬇ 下载 Android 版 (v8)" data-en="⬇ Download Android (arm64-v8a)">⬇ 下载 Android 版 (v8)</span>
           </a>
           <a class="btn" href="./guide/" data-zh="📖 HV 教程" data-en="📖 HV Guide">📖 HV 教程</a>
@@ -93,9 +93,9 @@
         </div>
 
         <p class="hero-meta"
-           data-zh="支持 Android 8.0 及以上 arm64-v8a 设备 · 开源免费 · 持续更新"
-           data-en="Supports Android 8.0+ arm64-v8a devices · Open Source · Actively Maintained">
-          支持 Android 8.0 及以上 arm64-v8a 设备 · 开源免费 · 持续更新
+           data-zh="Android 8.0+ (arm64-v8a) · 仅约 5 MB · 纯本地无中转 · 合规交互辅助"
+           data-en="Android 8.0+ (arm64-v8a) · ~5 MB · Local-Only · Fair-Play Interactive Client">
+          Android 8.0+ (arm64-v8a) · 仅约 5 MB · 纯本地无中转 · 合规交互辅助
         </p>
       </div>
 
@@ -128,10 +128,10 @@
             <img src="./images/portrait-equipment.webp" alt="装备词缀分色与优秀度评分" loading="lazy">
           </div>
           <div class="phone-frame right">
-            <img src="./images/portrait-rules.webp" alt="积木式条件判断引擎" loading="lazy">
+            <img src="./images/demo-shortcut-grid.webp" alt="快捷按钮自由网格拖拽与拉边缩放动图" loading="lazy">
           </div>
           <div class="phone-frame center">
-            <img src="./images/demo-battle-portrait.webp" alt="长按连击自动出招与伤害跳字动图">
+            <img src="./images/demo-battle-portrait.webp" alt="长按连击、半自动战斗与快捷栏滑动切换动图">
           </div>
         </div>
       </div>
@@ -148,11 +148,20 @@
 
       <div class="feature-grid">
         <article class="card">
-          <div class="card-icon">📡</div>
-          <h3 data-zh="实时状态监测" data-en="Live Battle Telemetry">实时状态监测</h3>
-          <p data-zh="战斗顶栏实时追踪当前刷速（次/秒）与每次请求的通讯延迟（ms），按网络质量自动红/黄/绿分级提示，随时掌握直连或反代节点状态。"
-             data-en="Track real-time action speed (actions/sec) and per-request HTTP latency (ms) right in the battle header with color-coded quality indicators.">
-            战斗顶栏实时追踪当前刷速（次/秒）与每次请求的通讯延迟（ms），按网络质量自动红/黄/绿分级提示，随时掌握直连或反代节点状态。
+          <div class="card-icon">🧩</div>
+          <h3 data-zh="积木条件引擎 · 兼容 JPX / JPX-PLUS" data-en="Block Rule Engine · JPX / JPX-PLUS Ready">积木条件引擎 · 兼容 JPX / JPX-PLUS</h3>
+          <p data-zh="零代码拼搭嵌套条件与动作，内置精简实战预设与红色「禁用」开关；支持直接导入现有 JPX / JPX-PLUS 配置（增量/覆盖），顺序执行与同时使用均支持技能/物品混排。"
+             data-en="Build nested rules visually with built-in presets and red Disabled markers. Import JPX / JPX-PLUS configs directly, and mix skills &amp; items in sequential or simultaneous actions.">
+            零代码拼搭嵌套条件与动作，内置精简实战预设与红色「禁用」开关；支持直接导入现有 JPX / JPX-PLUS 配置（增量/覆盖），顺序执行与同时使用均支持技能/物品混排。
+          </p>
+        </article>
+
+        <article class="card">
+          <div class="card-icon">🎛️</div>
+          <h3 data-zh="自由 2D 快捷按钮与极速战斗" data-en="Free 2D Shortcut Grid &amp; Fast Battle">自由 2D 快捷按钮与极速战斗</h3>
+          <p data-zh="快捷按钮支持最高 5×6 自由网格拖拽定位与拉边缩放、单击/连击/长按防误触及分级振动；战斗顶栏实时监测刷速（次/秒）与延迟（ms），配合彩色伤害跳字与富文本战报。"
+             data-en="Arrange &amp; resize shortcut buttons on a free 5×6 grid with tap/multi-tap/long-press haptics, paired with live speed &amp; latency (ms) telemetry and rich combat logs.">
+            快捷按钮支持最高 5×6 自由网格拖拽定位与拉边缩放、单击/连击/长按防误触及分级振动；战斗顶栏实时监测刷速（次/秒）与延迟（ms），配合彩色伤害跳字与富文本战报。
           </p>
           <div class="telemetry-demo" aria-hidden="true">
             <span class="telemetry-chip speed">⚡ 2.4/秒</span>
@@ -161,47 +170,38 @@
         </article>
 
         <article class="card">
-          <div class="card-icon">🧩</div>
-          <h3 data-zh="积木式条件判断与快捷宏" data-en="Block Rule Engine &amp; Macros">积木式条件判断与快捷宏</h3>
-          <p data-zh="可视化拖拽排序与嵌套子规则，按武器细分类别、血蓝状态、Buff 倒计时与敌人 Debuff 自动决策；支持长按怪物连击出招与顺序施法/喝药。"
-             data-en="Visual drag-and-swap nested rules based on weapon subtypes, vitals, buff timers, and enemy debuffs, paired with hold-to-attack and sequence macros.">
-            可视化拖拽排序与嵌套子规则，按武器细分类别、血蓝状态、Buff 倒计时与敌人 Debuff 自动决策；支持长按怪物连击出招与顺序施法/喝药。
-          </p>
-        </article>
-
-        <article class="card">
-          <div class="card-icon">🔄</div>
-          <h3 data-zh="三模式横屏与自由布局" data-en="3-Mode Landscape &amp; Custom Layout">三模式横屏与自由布局</h3>
-          <p data-zh="支持原生双列横屏、相机式原地旋转、锁定竖屏三种模式；战斗模块顺序、首页卡片开关、顶栏自动收纳皆可自由定制并持久化。"
-             data-en="Switch freely between Native 2-Column Landscape, Camera-style rotation, and Portrait lock, with customizable module order and collapsible headers.">
-            支持原生双列横屏、相机式原地旋转、锁定竖屏三种模式；战斗模块顺序、首页卡片开关、顶栏自动收纳皆可自由定制并持久化。
-          </p>
-        </article>
-
-        <article class="card">
-          <div class="card-icon">🧪</div>
-          <h3 data-zh="240+ 矢量物品图标与词缀评分" data-en="240+ Vector Icons &amp; Gear Rating">240+ 矢量物品图标与词缀评分</h3>
-          <p data-zh="全套自绘矢量物品与药水阶梯图标，内置装备优秀度评分、品质/前后缀筛选、市场参考价与总库存估值，背包与装备店一眼分清强弱。"
-             data-en="Complete custom vector icon library for potions, crystals, materials, and charms, plus built-in gear excellence ratings and inventory valuation.">
-            全套自绘矢量物品与药水阶梯图标，内置装备优秀度评分、品质/前后缀筛选、市场参考价与总库存估值，背包与装备店一眼分清强弱。
+          <div class="card-icon">🛡️</div>
+          <h3 data-zh="装备评分对比与全设施增强" data-en="Gear Compare &amp; Native Facilities">装备评分对比与全设施增强</h3>
+          <p data-zh="240+ 自绘矢量图标、装备品质/词缀语义分色、优秀度评分与换装属性对比；军械库、19 部位雪花祭坛（出货振动）、怪物实验室与市场参考价全原生适配。"
+             data-en="240+ custom vector icons, affix coloring, gear ratings &amp; side-by-side stat comparison, plus native Armory, 19-slot Shrine, Monster Lab, and market price references.">
+            240+ 自绘矢量图标、装备品质/词缀语义分色、优秀度评分与换装属性对比；军械库、19 部位雪花祭坛（出货振动）、怪物实验室与市场参考价全原生适配。
           </p>
         </article>
 
         <article class="card">
           <div class="card-icon">📊</div>
-          <h3 data-zh="战前预检与战斗结算统计" data-en="Pre-Battle Check &amp; Settlement Stats">战前预检与战斗结算统计</h3>
-          <p data-zh="进场前一键检查装备耐久并快捷修复、确认战斗道具库存；战后汇总伤害分布、道具消耗、掉落单价与净收益，方便优化刷图策略。"
-             data-en="Verify gear durability with 1-tap Quick Repair and check battle item stocks before entering; inspect post-battle damage, drops, and net profit.">
-            进场前一键检查装备耐久并快捷修复、确认战斗道具库存；战后汇总伤害分布、道具消耗、掉落单价与净收益，方便优化刷图策略。
+          <h3 data-zh="战前预检与战报长图分享" data-en="Pre-Battle Check &amp; Shareable Reports">战前预检与战报长图分享</h3>
+          <p data-zh="进场前一键检查装备耐久并快捷修复、核对战斗道具库存；战后汇总伤害分布、消耗、掉落估值与净收益，一键生成高清结算长图直接分享。"
+             data-en="Check gear durability with 1-tap repair and verify battle item stock before combat; inspect damage, drops &amp; net profit after battle and export crisp report images.">
+            进场前一键检查装备耐久并快捷修复、核对战斗道具库存；战后汇总伤害分布、消耗、掉落估值与净收益，一键生成高清结算长图直接分享。
+          </p>
+        </article>
+
+        <article class="card">
+          <div class="card-icon">🔄</div>
+          <h3 data-zh="横屏双列、旋转与中英双语" data-en="2-Column Landscape &amp; Bilingual UI">横屏双列、旋转与中英双语</h3>
+          <p data-zh="原生横屏双列布局、相机式原地旋转、锁定竖屏自由切换；战斗模块与首页卡片均支持长按拖拽排序，覆盖全应用的完整中英文双语界面。"
+             data-en="Switch between native 2-column landscape, camera-style rotation, and portrait lock, with drag-to-reorder battle modules and full Chinese/English UI.">
+            原生横屏双列布局、相机式原地旋转、锁定竖屏自由切换；战斗模块与首页卡片均支持长按拖拽排序，覆盖全应用的完整中英文双语界面。
           </p>
         </article>
 
         <article class="card">
           <div class="card-icon">🌌</div>
-          <h3 data-zh="双世界、后台托管与自定义节点" data-en="Dual Worlds, Alerts &amp; Custom URL">双世界、后台托管与自定义节点</h3>
-          <p data-zh="主世界与异世界（星空主题）无缝切换，支持后台定时检测随机遭遇战并推送提醒、训练计划自动推进，以及自定义反代/备用通讯地址。"
-             data-en="Switch between Persistent &amp; Isekai (starry theme) worlds, receive background encounter alerts, automate training queues, and set custom HV endpoints.">
-            主世界与异世界（星空主题）无缝切换，支持后台定时检测随机遭遇战并推送提醒、训练计划自动推进，以及自定义反代/备用通讯地址。
+          <h3 data-zh="双世界隔离、分流代理与 WebDAV" data-en="Dual Worlds, Scoped Proxy &amp; WebDAV">双世界隔离、分流代理与 WebDAV</h3>
+          <p data-zh="主世界与异世界（星空主题）独立隔离缓存与战斗规则并支持一键同步；后台静默监测遭遇战与训练，支持分流代理、自定义反代节点与本地 ZIP / WebDAV 自动备份。"
+             data-en="Isolated Persistent &amp; Isekai (starry theme) caches &amp; rules with 1-tap sync, background encounter/training alerts, scoped proxy, custom endpoints &amp; WebDAV auto-backup.">
+            主世界与异世界（星空主题）独立隔离缓存与战斗规则并支持一键同步；后台静默监测遭遇战与训练，支持分流代理、自定义反代节点与本地 ZIP / WebDAV 自动备份。
           </p>
         </article>
       </div>
@@ -210,9 +210,9 @@
 
   <footer class="site-footer">
     <div class="wrap footer-inner">
-      <span data-zh="HentaiverseAPP 是 HentaiVerse 的非官方开源 Android 客户端 · 与 Antigravity 共同打造"
-            data-en="HentaiverseAPP is an unofficial open-source Android client for HentaiVerse · Co-built with Antigravity">
-        HentaiverseAPP 是 HentaiVerse 的非官方开源 Android 客户端 · 与 Antigravity 共同打造
+      <span data-zh="HV Pocket 是 HentaiVerse 的非官方开源 Android 客户端（无全自动挂机/绕过验证，数据纯本地，使用风险自负） · 与 Antigravity 共同打造"
+            data-en="HV Pocket is an unofficial open-source Android client for HentaiVerse (no unattended botting/bypass, local-only data, use at your own risk) · Co-built with Antigravity">
+        HV Pocket 是 HentaiVerse 的非官方开源 Android 客户端（无全自动挂机/绕过验证，数据纯本地，使用风险自负） · 与 Antigravity 共同打造
       </span>
       <div class="footer-links">
         <a href="./guide/" data-zh="HV 教程" data-en="HV Guide">HV 教程</a>
@@ -220,8 +220,8 @@
         <a href="./changelog/" data-zh="更新日志" data-en="Changelog">更新日志</a>
         <a href="https://t.me/HentaiverseApp" target="_blank" rel="noopener noreferrer" data-zh="Telegram 频道" data-en="Telegram Channel">Telegram 频道</a>
         <a href="https://t.me/HentaiverseApp_Chat" target="_blank" rel="noopener noreferrer" data-zh="Telegram 交流群" data-en="Telegram Group">Telegram 交流群</a>
-        <a href="https://github.com/1235789gzy1/HentaiverseAPP/issues" target="_blank" rel="noopener noreferrer" data-zh="反馈问题" data-en="Issues">反馈问题</a>
-        <a href="https://github.com/1235789gzy1/HentaiverseAPP" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/1235789gzy1/HV-Pocket/issues" target="_blank" rel="noopener noreferrer" data-zh="反馈问题" data-en="Issues">反馈问题</a>
+        <a href="https://github.com/1235789gzy1/HV-Pocket" target="_blank" rel="noopener noreferrer">GitHub</a>
       </div>
     </div>
   </footer>

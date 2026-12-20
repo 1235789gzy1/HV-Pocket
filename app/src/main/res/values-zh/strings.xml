@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">HentaiverseApp</string>
+    <string name="app_name">HV Pocket</string>
 
     <!-- Bottom Navigation -->
     <string name="nav_character">角色</string>
@@ -9,7 +9,7 @@
     <string name="nav_settings">设置</string>
 
     <!-- Onboarding / Welcome -->
-    <string name="onboarding_welcome_title">欢迎使用 HentaiverseApp</string>
+    <string name="onboarding_welcome_title">欢迎使用 HV Pocket</string>
     <string name="onboarding_welcome_subtitle">深度定制的 HentaiVerse 客户端，开始前请先配置语言与网络代理。</string>
     <string name="onboarding_step_language">1. 选择语言</string>
     <string name="onboarding_step_endpoint">2. HV 通讯地址（可选）</string>
@@ -328,7 +328,10 @@
     <string name="account_not_logged_in">尚未检测到有效登录 Cookie</string>
     <string name="account_cookie_desc">Cookie 已持久化保存在本地，用于直接发送游戏请求及监测 e-hentai.org/news.php。</string>
     <string name="account_logout_relogin">清除 Cookie 并重新登录</string>
-    <string name="about_description">深度定制的 HentaiVerse 原生 Android 客户端（ARMv8 64位，Android 15+），支持自定义代理、本地持久化登录与新闻/遭遇战监测。</string>
+    <string name="about_description">HentaiVerse 非官方原生 Android 客户端（arm64-v8a，Android 8.0+），支持积木式战斗规则、自定义代理、本地持久化登录与遭遇战监测。</string>
+    <string name="about_co_built">与 Antigravity 共同打造</string>
+    <string name="about_disclaimer_title">免责声明</string>
+    <string name="about_disclaimer_body">• 本项目为开源社区非官方第三方客户端，与 HentaiVerse 及 E-Hentai 官方无隶属或背书关系；游戏名称、图标及网页内容版权均归原权利人所有。\n• 客户端仅用于移动端界面适配与交互辅助，不提供无人值守全自动挂机或自动破解/绕过谜语人验证；请遵守游戏官方条款，使用第三方客户端与自定义规则产生的账号风险由使用者自行承担。\n• 登录会话（Cookie）、规则配置与战斗记录仅保存在本地设备（或用户自配 WebDAV），不架设任何第三方账号收集或中转服务器。\n• 本项目按「现状（AS IS）」开源提供，不对游戏网页改版引发的解析异常或游戏内损失承担责任。</string>
 
     <!-- Common -->
     <string name="common_ok">确认</string>

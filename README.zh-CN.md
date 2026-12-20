@@ -1,4 +1,4 @@
-# HentaiverseAPP
+# HV Pocket
 
 [English](README.md) | 简体中文
 
@@ -6,9 +6,9 @@
 
 **Android 8.0+（API 26）** · **arm64-v8a** · **Kotlin + Jetpack Compose**
 
-[官方网站与教程](https://1235789gzy1.github.io/HentaiverseAPP/) · [下载发行版](https://github.com/1235789gzy1/HentaiverseAPP/releases) · [Telegram 频道](https://t.me/HentaiverseApp) · [问题反馈](https://github.com/1235789gzy1/HentaiverseAPP/issues)
+[官方网站与教程](https://1235789gzy1.github.io/HV-Pocket/) · [下载发行版](https://github.com/1235789gzy1/HV-Pocket/releases) · [Telegram 频道](https://t.me/HentaiverseApp) · [问题反馈](https://github.com/1235789gzy1/HV-Pocket/issues)
 
-> 完整功能介绍、实机截图与动图、HV 教程以及版本更新日志请前往 [官方网站](https://1235789gzy1.github.io/HentaiverseAPP/) 或 [GitHub Releases](https://github.com/1235789gzy1/HentaiverseAPP/releases) 查看。
+> 完整功能介绍、实机截图与动图、HV 教程以及版本更新日志请前往 [官方网站](https://1235789gzy1.github.io/HV-Pocket/) 或 [GitHub Releases](https://github.com/1235789gzy1/HV-Pocket/releases) 查看。
 
 ## 基础功能概览
 
@@ -50,6 +50,13 @@ docs/              # 官网静态站点（GitHub Pages + WebP 截图与动图）
 
 Release 构建默认开启 R8 代码与资源压缩，目标架构为 `arm64-v8a`。仓库不包含私有签名证书；推送 `v*` 标签后由 GitHub Actions 自动完成构建、发布 GitHub Release 及可选 Telegram 推送。
 
+## 免责声明
+
+- **非官方与版权归属**：HV Pocket 为开源社区非官方第三方客户端，与 HentaiVerse 及 E-Hentai 官方无隶属、合作或背书关系；游戏名称、图标及网页内容版权均归原权利人所有。
+- **游戏规则与合规边界**：客户端仅用于移动端界面适配与交互辅助，**不提供无人值守全自动挂机或自动破解/绕过谜语人（RiddleMaster）验证**。请遵守游戏官方服务条款，使用第三方客户端或自定义战斗规则产生的账号风险均由使用者自行承担。
+- **本地数据与隐私**：登录会话（Cookie）、规则配置与战斗记录仅保存在用户设备本地（或用户自行配置的 WebDAV），项目不架设任何第三方账号收集或中转服务器。
+- **按现状提供（AS-IS）**：本项目按「现状」免费开源提供，不对游戏网页改版引发的解析异常、规则误配或游戏内物品/货币损失承担责任。
+
 ---
 
-HentaiverseAPP 为开源社区项目，与 HentaiVerse 及 E-Hentai 官方无隶属关系。
+HV Pocket · 与 Antigravity 共同打造。

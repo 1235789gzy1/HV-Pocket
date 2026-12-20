@@ -138,6 +138,7 @@ class BattleViewModel @Inject constructor(
     internal val uiState: StateFlow<BattleUiState> = _uiState.asStateFlow()
 
     private var sequenceJob: Job? = null
+    private var actionJob: Job? = null
     private var fetchJob: Job? = null
     private var fetchIsBackgroundPoll: Boolean = false
     private var lastCelebratedLevel: Int = 0
@@ -718,6 +719,10 @@ class BattleViewModel @Inject constructor(
     private fun resetForBattleWorldSwitch() {
         sequenceJob?.cancel()
         sequenceJob = null
+        actionJob?.cancel()
+        actionJob = null
+        fetchJob?.cancel()
+        fetchJob = null
         hitPopupClearJob?.cancel()
         hitPopupClearJob = null
         ledger = BattleLogLedger()
@@ -740,7 +745,8 @@ class BattleViewModel @Inject constructor(
         itemLastUsedBySlot.clear()
         trackedItemsUsed.clear()
         _uiState.value = BattleUiState(isLoading = true)
-        viewModelScope.launch { doFetchBattle() }
+        fetchIsBackgroundPoll = false
+        fetchJob = viewModelScope.launch { doFetchBattle() }
     }
 
     /**
@@ -1019,16 +1025,26 @@ class BattleViewModel @Inject constructor(
     fun fetchBattle(userInitiated: Boolean = false) {
         if (isDebugTestMode) return
         if (userInitiated) {
+            val state = _uiState.value
+            if (state.isFinished || state.settlement != null) return
+            // 手动点刷新是最高优先级逃生舱：强制中止任何卡住的动作/循环/刷新请求，
+            // 清空半开连接池并重置忙碌态，避免网络抖动或切换代理后战斗页永久卡死。
             cancelActiveLoopForUserAction()
-            // 手动点刷新时允许强行中止上一次卡住的刷新请求并立即重拉
+            actionJob?.cancel()
+            actionJob = null
             if (fetchJob?.isActive == true) {
                 fetchJob?.cancel()
                 fetchJob = null
                 fetchIsBackgroundPoll = false
             }
-            val state = _uiState.value
-            if (state.isSubmitting || state.isFinished || state.isRiddle ||
-                state.settlement != null || state.canAdvanceRound) return
+            httpClient.evictIdleConnections()
+            if (state.isSubmitting || state.isLoading || state.isRiddleSubmitting) {
+                _uiState.value = _uiState.value.copy(
+                    isSubmitting = false,
+                    isLoading = false,
+                    isRiddleSubmitting = false,
+                )
+            }
             fetchIsBackgroundPoll = false
             fetchJob = viewModelScope.launch { doFetchBattle(silent = false) }
             return
@@ -1048,13 +1064,15 @@ class BattleViewModel @Inject constructor(
         cancelActiveLoopForUserAction()
         val state = _uiState.value
         if (!state.canAdvanceRound || state.isLoading || state.isSubmitting || state.settlement != null) return
-        viewModelScope.launch { doFetchBattle() }
+        fetchIsBackgroundPoll = false
+        fetchJob = viewModelScope.launch { doFetchBattle() }
     }
 
     fun refreshAfterRiddle() {
         val state = _uiState.value
         if (!state.isRiddle || state.isLoading || state.isSubmitting || state.isRiddleSubmitting || state.settlement != null) return
-        viewModelScope.launch { doFetchBattle() }
+        fetchIsBackgroundPoll = false
+        fetchJob = viewModelScope.launch { doFetchBattle() }
     }
 
     /**
@@ -1144,6 +1162,12 @@ class BattleViewModel @Inject constructor(
                 return
             }
             handleFetchedBattleHtml(res, actionSnapshot, autoAdvanceAttempt)
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            Timber.w(e, "Battle load timed out")
+            httpClient.evictIdleConnections()
+            if (!silent) {
+                _uiState.value = _uiState.value.copy(isLoading = false, message = BattleMessage.LoadFailure)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1508,7 +1532,7 @@ class BattleViewModel @Inject constructor(
     }
 
     private fun submitAction(mode: String, target: Int, skillInt: Int? = null, skillStr: String? = null) {
-        viewModelScope.launch {
+        actionJob = viewModelScope.launch {
             submitActionAndWait(mode = mode, target = target, skillInt = skillInt, skillStr = skillStr)
         }
     }
@@ -1552,7 +1576,9 @@ class BattleViewModel @Inject constructor(
             val submittedItemName = submittedItem?.name
             recordAction()
             val reqStart = android.os.SystemClock.elapsedRealtime()
-            val res = httpClient.postJsonInWorld(JSON_URL, body.toString(), currentBattleWorld())
+            val res = kotlinx.coroutines.withTimeout(12_000L) {
+                httpClient.postJsonInWorld(JSON_URL, body.toString(), currentBattleWorld())
+            }
             val elapsedMs = (android.os.SystemClock.elapsedRealtime() - reqStart).coerceAtLeast(1L)
             _uiState.value = _uiState.value.copy(lastLatencyMs = elapsedMs)
             Timber.d("Battle action $mode target=$target -> HTTP ${res.statusCode} (${elapsedMs}ms)")
@@ -1597,6 +1623,11 @@ class BattleViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(message = BattleMessage.requestFailure(res.statusCode))
                 false
             }
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            Timber.w(e, "Battle action timed out")
+            httpClient.evictIdleConnections()
+            _uiState.value = _uiState.value.copy(message = BattleMessage.LoadFailure)
+            false
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

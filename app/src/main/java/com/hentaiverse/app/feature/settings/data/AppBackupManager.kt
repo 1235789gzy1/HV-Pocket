@@ -581,8 +581,23 @@ class AppBackupManager @Inject constructor(
         return if (cleanBase.endsWith(".json", ignoreCase = true)) cleanBase else "$cleanBase/$cleanFile"
     }
 
-    private fun authHeader(user: String, pass: String): String? =
-        if (user.isNotBlank() || pass.isNotBlank()) Credentials.basic(user, pass, Charsets.UTF_8) else null
+    private fun authHeader(user: String, pass: String): String? {
+        val u = user.trim()
+        val p = pass.trim()
+        return if (u.isNotEmpty() || p.isNotEmpty()) Credentials.basic(u, p, Charsets.UTF_8) else null
+    }
+
+    /** WebDAV 专用客户端：自动在 301/302 重定向或 401 Basic 质询时补发 Authorization 头，避免重定向丢鉴权。 */
+    private fun webDavClient(user: String, pass: String): OkHttpClient {
+        val basic = authHeader(user, pass)
+        return shortTimeoutClient().newBuilder()
+            .authenticator { _, response ->
+                if (basic == null) return@authenticator null
+                if (response.request.header("Authorization") == basic) return@authenticator null
+                response.request.newBuilder().header("Authorization", basic).build()
+            }
+            .build()
+    }
 
     /** 测试 WebDAV 连通性与鉴权（PROPFIND / OPTIONS）。 */
     suspend fun testWebDav(baseUrl: String, user: String, pass: String): Result<String> = withContext(Dispatchers.IO) {
@@ -591,23 +606,34 @@ class AppBackupManager @Inject constructor(
             require(cleanBase.startsWith("http://", true) || cleanBase.startsWith("https://", true)) {
                 "WebDAV 地址需以 http:// 或 https:// 开头"
             }
-            val client = shortTimeoutClient()
+            val client = webDavClient(user, pass)
             val reqBuilder = Request.Builder()
                 .url("$cleanBase/")
                 .method("PROPFIND", ByteArray(0).toRequestBody(null))
                 .header("Depth", "0")
             authHeader(user, pass)?.let { reqBuilder.header("Authorization", it) }
 
-            val code = client.newCall(reqBuilder.build()).execute().use { it.code }
-            if (code in 200..299 || code == 207) {
-                "连接成功 (HTTP $code)"
-            } else if (code == 405) {
-                val optBuilder = Request.Builder().url("$cleanBase/").method("OPTIONS", null)
-                authHeader(user, pass)?.let { optBuilder.header("Authorization", it) }
-                val optCode = client.newCall(optBuilder.build()).execute().use { it.code }
-                if (optCode in 200..299) "连接成功 (HTTP $optCode)" else error("服务器返回 HTTP $optCode")
-            } else {
-                error("鉴权或连接失败 (HTTP $code)")
+            client.newCall(reqBuilder.build()).execute().use { resp ->
+                val code = resp.code
+                if (code in 200..299 || code == 207) {
+                    "连接成功 (HTTP $code)"
+                } else if (code == 405) {
+                    val optBuilder = Request.Builder().url("$cleanBase/").method("OPTIONS", null)
+                    authHeader(user, pass)?.let { optBuilder.header("Authorization", it) }
+                    val optCode = client.newCall(optBuilder.build()).execute().use { it.code }
+                    if (optCode in 200..299) "连接成功 (HTTP $optCode)" else error("服务器返回 HTTP $optCode")
+                } else if (code == 401) {
+                    val wwwAuth = resp.header("WWW-Authenticate").orEmpty()
+                    val detail = when {
+                        wwwAuth.startsWith("Digest", ignoreCase = true) ->
+                            "服务端要求 Digest 鉴权（当前仅支持 Basic 鉴权）"
+                        else ->
+                            "请检查账号与应用密码是否正确（坚果云需使用「第三方应用密码」而非登录密码）"
+                    }
+                    error("鉴权失败 (HTTP 401)：$detail")
+                } else {
+                    error("鉴权或连接失败 (HTTP $code)")
+                }
             }
         }
     }
@@ -623,7 +649,7 @@ class AppBackupManager @Inject constructor(
         runCatching {
             val targetUrl = buildWebDavFileUrl(baseUrl, fileName)
             val payload = exportBackupZipBytes(options)
-            val client = shortTimeoutClient()
+            val client = webDavClient(user, pass)
             val body = payload.toRequestBody("application/zip".toMediaType())
             val reqBuilder = Request.Builder()
                 .url(targetUrl)
@@ -651,7 +677,7 @@ class AppBackupManager @Inject constructor(
     ): Result<ByteArray> = withContext(Dispatchers.IO) {
         runCatching {
             val targetUrl = buildWebDavFileUrl(baseUrl, fileName)
-            val client = shortTimeoutClient()
+            val client = webDavClient(user, pass)
             val reqBuilder = Request.Builder()
                 .url(targetUrl)
                 .get()

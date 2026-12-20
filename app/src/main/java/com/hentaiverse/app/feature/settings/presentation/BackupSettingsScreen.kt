@@ -291,7 +291,7 @@ fun BackupSettingsScreen(
                                     pendingExportBytes = bytes
                                     val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
                                     val uidPart = currentUid?.let { "-uid$it" }.orEmpty()
-                                    createDocLauncher.launch("HentaiverseAPP$uidPart-backup-$stamp.zip")
+                                    createDocLauncher.launch("HVPocket$uidPart-backup-$stamp.zip")
                                 }.onFailure { e ->
                                     viewModel.notifyLocalBackupMessage(
                                         context.getString(R.string.backup_generate_failed, e.localizedMessage ?: ""),
@@ -352,7 +352,7 @@ fun BackupSettingsScreen(
                     value = webdavUrl,
                     onValueChange = { webdavUrl = it },
                     label = { Text(stringResource(R.string.backup_webdav_url_label)) },
-                    placeholder = { Text("https://dav.jianguoyun.com/dav/HentaiverseAPP") },
+                    placeholder = { Text("https://dav.jianguoyun.com/dav/HVPocket") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth(),

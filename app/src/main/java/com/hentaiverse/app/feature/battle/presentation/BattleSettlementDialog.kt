@@ -1040,7 +1040,7 @@ internal fun BattleSettlementDialog(
                         }
                     }
                     Text(
-                        text = "HentaiverseAPP",
+                        text = "HV Pocket",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

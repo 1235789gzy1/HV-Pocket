@@ -49,8 +49,8 @@ class AppUpdateChecker @Inject constructor(
     }
 
     companion object {
-        const val GITHUB_REPO_URL = "https://github.com/1235789gzy1/HentaiverseAPP"
-        const val RELEASES_API_URL = "https://api.github.com/repos/1235789gzy1/HentaiverseAPP/releases?per_page=10"
+        const val GITHUB_REPO_URL = "https://github.com/1235789gzy1/HV-Pocket"
+        const val RELEASES_API_URL = "https://api.github.com/repos/1235789gzy1/HV-Pocket/releases?per_page=10"
 
         private val json = Json { ignoreUnknownKeys = true }
 

@@ -353,7 +353,7 @@ fun SettingsHomeScreen(
             SettingsNavRow(
                 icon = Icons.Outlined.Info,
                 title = stringResource(R.string.settings_about),
-                subtitle = "HentaiverseApp v${BuildConfig.VERSION_NAME}",
+                subtitle = "HV Pocket v${BuildConfig.VERSION_NAME}",
                 onClick = { navController.navigate(Screen.SettingsAbout.route) },
             )
         }

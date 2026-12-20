@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "HentaiverseApp"
+rootProject.name = "HVPocket"
 include(":app")

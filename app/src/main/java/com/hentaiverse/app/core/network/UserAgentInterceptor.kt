@@ -15,7 +15,7 @@ class UserAgentInterceptor : Interceptor {
                 "Mozilla/5.0 (Linux; Android 15; Pixel 9 Build/AP4A.250105.002; wv) " +
                     "AppleWebKit/537.36 (KHTML, like Gecko) " +
                     "Version/4.0 Chrome/131.0.6778.135 Mobile Safari/537.36 " +
-                    "HentaiverseApp/1.0"
+                    "HVPocket/1.0"
             )
             .build()
         return chain.proceed(request)

@@ -67,14 +67,14 @@ jobs:
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HentaiverseApp-debug-apk
+          name: HVPocket-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
       - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HentaiverseApp-release-apk
+          name: HVPocket-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: warn
 
@@ -82,27 +82,29 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          name: HentaiverseAPP ${{ github.ref_name }}
+          name: HV Pocket ${{ github.ref_name }}
           prerelease: ${{ contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') || contains(github.ref_name, 'rc') }}
           body: |
-            ## HentaiverseAPP ${{ github.ref_name }} 更新说明
+            ## HV Pocket ${{ github.ref_name }} 更新说明
 
             专为 [HentaiVerse](https://hentaiverse.org) 打造的原生 Android 客户端（Kotlin + Jetpack Compose + Material 3），支持 **Android 8.0+（arm64-v8a）**。
 
             ### ✨ 更新内容
-            - **JPX-PLUS 完整兼容**：支持单数组 `rules`、`disabled`（导入的禁用子规则自动附加红色禁用块并置灰）、`spellDebuff`、旧版别名、999/1000 上限导能（Channeling）检测、`kb_*` 快捷键自动映射为快捷按钮、6 种选怪排序模式，并新增玩家等级、已击杀数、站位序号、剩余回合、总回合、难度 6 种条件积木。
-            - **快捷按钮常驻 2D 网格布局与导入导出**：快捷按钮栏位常驻实时 2D 布局预览（最高支持 5 列 × 6 行），支持任意网格拖拽定位与边缘手柄拉动缩放（自动挤压避让周围按钮），并新增快捷按钮专属导入导出（自动绑定快捷按钮触发）；战斗规则与快捷按钮列表均支持长按拖拽排序。
-            - **条件与动作积木全面重构**：
-              - 新增独立红色 **「🚫 禁用」** 条件块（且/或逻辑下均跳过节点与全部子积木，删除红块即恢复）。
-              - 合并「技能 / 物品」动作选择器，支持 **顺序执行 / 同时使用** 混排技能与物品；补齐 11 个单/双手/双持/法杖武器战技与 4 种随机宝石，技能与物品采用统一分类图标样式；基础动作「灵动架势」区分 **开启 / 关闭 / 切换**。
-              - 重排条件编辑器展示层级，「自身 → 技能/物品可用」全面支持技能与物品分类判定；怪物减益统一采用官方状态栏图标，补齐武器/元素特效，「枯竭」默认匹配三种吸取状态；超长规则积木预览默认折叠并支持点击展开。
-            - **战斗设置全英文适配与横屏双列布局**：补齐战斗设置、规则列表、基础预设、快捷按钮与积木编辑器的全部英文界面；战斗设置主页在横屏/宽屏下自动启用左右双列布局。
+            - **正式更名为 HV Pocket**：包名迁移至 `com.hv.pocket`，仓库与官网全面同步更名；「关于」页面新增免责声明与制作致谢，并在「关于」与「调试菜单」加入隐藏背景彩蛋。
+            - **战斗网络防卡死与代理切换即时生效**：底层网络请求由同步阻塞改造为可取消异步协程（`call.enqueue` + `call.cancel()`），设置 `25s` 全局调用超时与 `12s` 战斗动作硬超时；切换代理时立即中止旧客户端残留请求并清空连接池；战斗页右上角刷新按钮在转圈时也支持随时点击强行断链重连。
+            - **基础预设精简与双语化**：战斗基础预设去重精简为 10 套零重叠实战模板并补齐完整英文翻译；优化法师通用循环结构（合并多怪 / 蓝量条件）并修复生命宝石空条件问题。
+            - **条件引擎与横屏布局优化**：
+              - 战斗规则页横屏升级为双列逻辑积木卡片；快捷按钮栏位横屏升级为左右双列布局（左列常驻实时网格预览，右列规则列表）。
+              - 修复横屏战斗中快捷按钮栏因残留旧宏判断而被隐藏的问题。
+              - 修复 `T3 / T2 / T1` 技能别名在技能栏同时存在多系法术时未按当前法杖前缀元素优先匹配的问题，以及多怪名 OR 匹配、防御/专注切换导入、空目标自动回退存活怪物等引擎边界问题。
+            - **WebDAV 备份鉴权增强**：自动清理账号密码首尾空格，支持重定向时自动重附 Basic 鉴权，并针对 HTTP 401 提供坚果云应用密码 / Digest 认证诊断提示。
+            - **官网与文档焕新**：全新打磨官网介绍文案，并全面替换为真机实拍的 21 张高清截图与动态 WebP（含竖/横屏战斗动图、快捷按钮网格拖拽缩放动图、装备属性对比与双列结算战报）。
 
             ### 安装说明
-            - 推荐直接下载已签名的 **arm64-v8a Release APK** 覆盖安装（支持 Android 8.0 及以上设备）。
-            - 如遇覆盖安装签名冲突，请先在设置中通过 JSON / WebDAV 导出数据再重新安装。
+            - 推荐直接下载已签名的 **arm64-v8a Release APK** 安装（支持 Android 8.0 及以上设备）。
+            - **包名变更提示**：本应用已更名为 **HV Pocket**（`applicationId = com.hv.pocket`），原 **HentaiverseAPP** 老用户请先在设置中通过 JSON / WebDAV 导出备份，安装 HV Pocket 后再导入恢复（数据与账号配置完全兼容）。
 
-            [官方网站与教程](https://1235789gzy1.github.io/HentaiverseAPP/) · [HV 贴吧](https://tieba.baidu.com/f?kw=hv%E7%BD%91%E9%A1%B5%E6%B8%B8%E6%88%8F) · [Telegram 频道](https://t.me/HentaiverseApp) · [中文说明](https://github.com/1235789gzy1/HentaiverseAPP/blob/${{ github.ref_name }}/README.zh-CN.md) · [English README](https://github.com/1235789gzy1/HentaiverseAPP/blob/${{ github.ref_name }}/README.md)
+            [官方网站与教程](https://1235789gzy1.github.io/HV-Pocket/) · [HV 贴吧](https://tieba.baidu.com/f?kw=hv%E7%BD%91%E9%A1%B5%E6%B8%B8%E6%88%8F) · [Telegram 频道](https://t.me/HentaiverseApp) · [中文说明](https://github.com/1235789gzy1/HV-Pocket/blob/${{ github.ref_name }}/README.zh-CN.md) · [English README](https://github.com/1235789gzy1/HV-Pocket/blob/${{ github.ref_name }}/README.md)
           files: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
@@ -141,7 +143,7 @@ jobs:
           is_tag = ref.startswith("refs/tags/v")
 
           version_label = ref_name if is_tag else f"{ref_name}-{short_sha}"
-          upload_name = f"HentaiverseAPP-{version_label}-arm64-v8a-release.apk"
+          upload_name = f"HVPocket-{version_label}-arm64-v8a-release.apk"
 
           release_body = ""
           release_url = f"https://github.com/{repo}/commit/{short_sha}"
@@ -153,7 +155,7 @@ jobs:
                       headers={
                           "Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}",
                           "Accept": "application/vnd.github+json",
-                          "User-Agent": "HentaiverseAPP-CI",
+                          "User-Agent": "HVPocket-CI",
                       },
                   )
                   with urllib.request.urlopen(req, timeout=20) as resp:
@@ -168,7 +170,7 @@ jobs:
               ).strip()
 
           size_mb = os.path.getsize(apk_path) / (1024 * 1024)
-          header = f"HentaiverseAPP {version_label} (arm64-v8a, {size_mb:.2f} MB)\n\n"
+          header = f"HV Pocket {version_label} (arm64-v8a, {size_mb:.2f} MB)\n\n"
           footer = f"\n\n{release_url}"
           max_body = 1024 - len(header) - len(footer)
           if len(release_body) > max_body:

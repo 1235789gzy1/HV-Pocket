@@ -384,12 +384,24 @@ object JpxConfigImporter {
                 label = "智能减益 · ${BattleLogTranslator.displayEffectName(name, "zh")}"
             }
             "toggle" -> {
-                if (!name.equals("Spirit", ignoreCase = true)) return EntryConversion.Ignored
-                val wantOn = (obj["toggled"] as? JsonPrimitive)?.booleanOrNull ?: true
-                // 开启灵动架势前先确认当前未开启，避免反复开关
-                convertedConditions.add(0, RuleCondition.PlayerSpiritActive(negated = wantOn))
-                actions = listOf(RuleAction.BasicAction("spirit"))
-                label = if (wantOn) "开启灵动架势" else "关闭灵动架势"
+                when {
+                    name.equals("Spirit", ignoreCase = true) -> {
+                        val wantOn = (obj["toggled"] as? JsonPrimitive)?.booleanOrNull ?: true
+                        // 开启灵动架势前先确认当前未开启，避免反复开关
+                        convertedConditions.add(0, RuleCondition.PlayerSpiritActive(negated = wantOn))
+                        actions = listOf(RuleAction.BasicAction("spirit"))
+                        label = if (wantOn) "开启灵动架势" else "关闭灵动架势"
+                    }
+                    name.equals("Defend", ignoreCase = true) -> {
+                        actions = listOf(RuleAction.BasicAction("defend"))
+                        label = "防御"
+                    }
+                    name.equals("Focus", ignoreCase = true) -> {
+                        actions = listOf(RuleAction.BasicAction("focus"))
+                        label = "专注"
+                    }
+                    else -> return EntryConversion.Ignored
+                }
             }
             "stop" -> {
                 val msg = obj.string("customMessage").orEmpty().ifBlank { "触发 JPX 暂停条件" }
@@ -634,7 +646,7 @@ object JpxConfigImporter {
                 val names = value.mapNotNull { (it as? JsonPrimitive)?.content?.trim() }
                     .filter { it.isNotEmpty() }
                 if (names.isEmpty()) ConditionConversion.Unsupported
-                else ConditionConversion.Mapped(names.map { RuleCondition.TargetNameMatches(it) })
+                else ConditionConversion.Mapped(listOf(RuleCondition.TargetNameMatches(names.joinToString("|"))))
             }
             else -> ConditionConversion.Unsupported
         }
