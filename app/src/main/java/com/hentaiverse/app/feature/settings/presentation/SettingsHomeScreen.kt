@@ -452,9 +452,13 @@ fun SettingsHomeScreen(
         onSetShortcutLayout = { cols, rows -> viewModel.setBattleShortcutLayout(cols, rows) },
         onToggleRule = { id, enabled, isIsekai -> viewModel.toggleBattleRule(id, enabled, isIsekai) },
         onMoveRule = { id, delta, isIsekai -> viewModel.moveBattleRule(id, delta, isIsekai) },
+        onReorderRule = { fromId, toId, isIsekai -> viewModel.reorderBattleRule(fromId, toId, isIsekai) },
         onDeleteRule = { id, isIsekai -> viewModel.deleteBattleRule(id, isIsekai) },
         onSaveRule = { rule, isIsekai -> viewModel.saveBattleRule(rule, isIsekai) },
-        onImportRules = { raw, isIsekai, overwrite, cb -> viewModel.importBattleRules(raw, isIsekai, overwrite, cb) },
+        onSaveRulesBatch = { rules, isIsekai -> viewModel.saveBattleRulesBatch(rules, isIsekai) },
+        onImportRules = { raw, isIsekai, overwrite, forceKind, cb ->
+            viewModel.importBattleRules(raw, isIsekai, overwrite, forceKind, cb)
+        },
         onSyncWorlds = { fromIsekai, overwrite, onDone -> viewModel.syncBattleRulesBetweenWorlds(fromIsekai, overwrite, onDone) },
         onToggleMacro = { id, enabled -> viewModel.toggleBattleMacro(id, enabled) },
         onMoveMacro = { id, delta -> viewModel.moveBattleMacro(id, delta) },

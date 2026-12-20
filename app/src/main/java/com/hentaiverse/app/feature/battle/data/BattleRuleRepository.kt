@@ -126,6 +126,15 @@ class BattleRuleRepository @Inject constructor(
         saveRules(updated, isIsekai)
     }
 
+    /** 原子批量更新多条规则（用于 2D 快捷网格拖拽/挤压排版，避免并发覆盖）。 */
+    suspend fun updateRulesBatch(updatedRules: List<BattleRule>, isIsekai: Boolean = false) {
+        if (updatedRules.isEmpty()) return
+        val byId = updatedRules.associateBy { it.id }
+        val current = rulesForWorld(isIsekai).first()
+        val merged = current.map { byId[it.id] ?: it }
+        saveRules(merged, isIsekai)
+    }
+
     suspend fun deleteRule(ruleId: String, isIsekai: Boolean = false) {
         val current = rulesForWorld(isIsekai).first()
         saveRules(current.filterNot { it.id == ruleId }, isIsekai)
@@ -139,6 +148,18 @@ class BattleRuleRepository @Inject constructor(
         if (target == idx) return
         val item = current.removeAt(idx)
         current.add(target, item)
+        saveRules(current, isIsekai)
+    }
+
+    /** 插入式拖拽重排：把 [fromId] 移动到 [toId] 所在位置。 */
+    suspend fun reorderRule(fromId: String, toId: String, isIsekai: Boolean = false) {
+        if (fromId == toId) return
+        val current = rulesForWorld(isIsekai).first().toMutableList()
+        val fromIdx = current.indexOfFirst { it.id == fromId }
+        val toIdx = current.indexOfFirst { it.id == toId }
+        if (fromIdx < 0 || toIdx < 0 || fromIdx == toIdx) return
+        val item = current.removeAt(fromIdx)
+        current.add(toIdx, item)
         saveRules(current, isIsekai)
     }
 
@@ -171,13 +192,28 @@ class BattleRuleRepository @Inject constructor(
         rawJson: String,
         isIsekai: Boolean = false,
         overwrite: Boolean = false,
+        forceTriggerKind: com.hentaiverse.app.feature.battle.domain.RuleTriggerKind? = null,
     ): Result<Int> {
         val parsed = if (JpxConfigImporter.isJpxConfig(rawJson)) {
             JpxConfigImporter.convert(rawJson).map { it.rules }
         } else {
             BattleRuleCodec.decodeImportedRules(rawJson)
         }
-        val imported = parsed.getOrElse { return Result.failure(it) }
+        val rawImported = parsed.getOrElse { return Result.failure(it) }
+        val imported = if (forceTriggerKind != null) {
+            rawImported.map { r ->
+                r.copy(
+                    triggerKind = forceTriggerKind,
+                    buttonLabel = if (forceTriggerKind == com.hentaiverse.app.feature.battle.domain.RuleTriggerKind.CUSTOM_BUTTON) {
+                        r.buttonLabel.ifBlank { r.name.ifBlank { "快捷按钮" } }
+                    } else {
+                        r.buttonLabel
+                    },
+                )
+            }
+        } else {
+            rawImported
+        }
         val current = rulesForWorld(isIsekai).first()
         val hasTap = imported.any { it.triggerKind == com.hentaiverse.app.feature.battle.domain.RuleTriggerKind.ENEMY_TAP }
         val hasBtn = imported.any { it.triggerKind == com.hentaiverse.app.feature.battle.domain.RuleTriggerKind.CUSTOM_BUTTON }

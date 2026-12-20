@@ -109,17 +109,24 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { battleRuleRepository.toggleRule(id, enabled, isIsekai) }
     fun moveBattleRule(id: String, delta: Int, isIsekai: Boolean = false) =
         viewModelScope.launch { battleRuleRepository.moveRule(id, delta, isIsekai) }
+    fun reorderBattleRule(fromId: String, toId: String, isIsekai: Boolean = false) =
+        viewModelScope.launch { battleRuleRepository.reorderRule(fromId, toId, isIsekai) }
     fun deleteBattleRule(id: String, isIsekai: Boolean = false) =
         viewModelScope.launch { battleRuleRepository.deleteRule(id, isIsekai) }
     fun saveBattleRule(rule: BattleRule, isIsekai: Boolean = false) =
         viewModelScope.launch { battleRuleRepository.updateRule(rule, isIsekai) }
+    fun saveBattleRulesBatch(rules: List<BattleRule>, isIsekai: Boolean = false) =
+        viewModelScope.launch { battleRuleRepository.updateRulesBatch(rules, isIsekai) }
     fun importBattleRules(
         rawJson: String,
         isIsekai: Boolean = false,
         overwrite: Boolean = false,
+        forceTriggerKind: com.hentaiverse.app.feature.battle.domain.RuleTriggerKind? = null,
         onResult: (Result<Int>) -> Unit,
     ) =
-        viewModelScope.launch { onResult(battleRuleRepository.importFromJson(rawJson, isIsekai, overwrite)) }
+        viewModelScope.launch {
+            onResult(battleRuleRepository.importFromJson(rawJson, isIsekai, overwrite, forceTriggerKind))
+        }
     fun syncBattleRulesBetweenWorlds(fromIsekai: Boolean, overwrite: Boolean, onDone: (Int) -> Unit = {}) =
         viewModelScope.launch {
             val count = battleRuleRepository.syncRulesBetweenWorlds(fromIsekai, overwrite)

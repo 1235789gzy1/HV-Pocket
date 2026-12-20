@@ -120,8 +120,11 @@ data class BattleRuleContext(
     val spells: List<Spell> = emptyList(),
     val items: List<BattleItem> = emptyList(),
     val roundNumber: Int = 1,
+    val totalRounds: Int? = null,
     val battleType: BattleType = BattleType.UNKNOWN,
     val towerFloor: Int? = null,
+    val playerLevel: Int? = null,
+    val difficulty: String? = null,
 )
 
 @Serializable
@@ -363,6 +366,59 @@ sealed interface RuleCondition {
         val floor: Int,
         override val negated: Boolean = false,
     ) : RuleCondition
+
+    /** 角色当前等级比较（对应 JPX `pLevel`） */
+    @Serializable
+    @SerialName("player_level")
+    data class PlayerLevelCompare(
+        val op: CompareOp,
+        val level: Int,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 本轮已击杀怪物数量比较（对应 JPX `defeatedMonsters`） */
+    @Serializable
+    @SerialName("defeated_count")
+    data class DefeatedCountCompare(
+        val op: CompareOp,
+        val count: Int,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 选中怪物固定站位序号比较（1..10 对应 A..J，对应 JPX `tIndex`） */
+    @Serializable
+    @SerialName("target_slot")
+    data class TargetSlotCompare(
+        val op: CompareOp,
+        val slot: Int,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 剩余轮次比较（`totalRounds - roundNumber`，对应 JPX `roundLeft`） */
+    @Serializable
+    @SerialName("round_left")
+    data class RoundLeftCompare(
+        val op: CompareOp,
+        val rounds: Int,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 战斗总轮次比较（对应 JPX `roundTotal`） */
+    @Serializable
+    @SerialName("round_total")
+    data class RoundTotalCompare(
+        val op: CompareOp,
+        val rounds: Int,
+        override val negated: Boolean = false,
+    ) : RuleCondition
+
+    /** 当前游戏挑战难度 是/否（如 Normal / Hard / Nightmare / Hell / Nintendo / IWBTH / PFUDOR，对应 JPX `difficulty`） */
+    @Serializable
+    @SerialName("difficulty_is")
+    data class DifficultyIs(
+        val difficulty: String,
+        override val negated: Boolean = false,
+    ) : RuleCondition
 }
 
 /**
@@ -414,12 +470,25 @@ sealed interface RuleTargetFilter {
 }
 
 @Serializable
+enum class TargetSortMode {
+    TOP_DOWN,
+    BOTTOM_UP,
+    HP_LOW_TO_HIGH,
+    HP_HIGH_TO_LOW,
+    HP_PCT_LOW_TO_HIGH,
+    HP_PCT_HIGH_TO_LOW,
+}
+
+@Serializable
 data class TargetPriorityTier(
     val nameQuery: String? = null,
     val requireElite: Boolean = false,
     val requiredEffects: List<String> = emptyList(),
     val ignoredEffects: List<String> = emptyList(),
     val reverse: Boolean = false,
+    val sortMode: TargetSortMode = TargetSortMode.TOP_DOWN,
+    val minSlot: Int? = null,
+    val maxSlot: Int? = null,
 )
 
 /**
@@ -583,6 +652,14 @@ data class BattleRule(
     val buttonGestureMode: ButtonGestureMode = ButtonGestureMode.TAP_COUNT,
     val buttonTapCount: Int = 1,
     val buttonHoldSeconds: Float = 1.5f,
+    /** 自定义快捷按钮在 2D 网格中的固定行（0-based，null 表示自动填充空位）。 */
+    val buttonGridRow: Int? = null,
+    /** 自定义快捷按钮在 2D 网格中的固定列（0-based，null 表示自动填充空位）。 */
+    val buttonGridCol: Int? = null,
+    /** 自定义快捷按钮占用行数（默认 1，可拉伸如 2x3）。 */
+    val buttonRowSpan: Int = 1,
+    /** 自定义快捷按钮占用列数（默认 1，可拉伸如 2x3）。 */
+    val buttonColSpan: Int = 1,
     /** 为 true 时成为「循环判断（本轮）」积木：每回合重判条件并重复执行，换轮或条件不满足时自动停止重置。 */
     val repeatInRound: Boolean = false,
 ) {
@@ -665,4 +742,254 @@ sealed interface BattleRuleDecision {
         val durationMs: Int,
         val amplitude: Int,
     ) : BattleRuleDecision
+}
+
+/** 2D 网格布局中已定位的快捷按钮（0-based 行列 + 跨行/跨列数）。 */
+data class PlacedShortcutButton(
+    val rule: BattleRule,
+    val row: Int,
+    val col: Int,
+    val rowSpan: Int,
+    val colSpan: Int,
+)
+
+/** 快捷按钮 2D 自由网格排版引擎（预览编辑器与战斗页实时渲染共用）。 */
+object ShortcutGridLayout {
+
+    data class LayoutResult(
+        val columns: Int,
+        val rows: Int,
+        val placements: List<PlacedShortcutButton>,
+    )
+
+    fun resolve(
+        rules: List<BattleRule>,
+        columnsSetting: Int,
+        rowsSetting: Int,
+    ): LayoutResult {
+        val cols = if (columnsSetting <= 0) {
+            rules.size.coerceIn(1, 4)
+        } else {
+            columnsSetting.coerceIn(1, 5)
+        }
+        val fixedRows = rowsSetting.takeIf { it > 0 }?.coerceIn(1, 6)
+        val occupied = HashSet<Pair<Int, Int>>()
+        val placed = mutableListOf<PlacedShortcutButton>()
+        val deferred = mutableListOf<BattleRule>()
+
+        fun isAreaFree(r: Int, c: Int, rSpan: Int, cSpan: Int): Boolean {
+            if (r < 0 || c < 0 || c + cSpan > cols) return false
+            if (fixedRows != null && r + rSpan > fixedRows) return false
+            for (dr in 0 until rSpan) {
+                for (dc in 0 until cSpan) {
+                    if ((r + dr) to (c + dc) in occupied) return false
+                }
+            }
+            return true
+        }
+
+        fun markArea(r: Int, c: Int, rSpan: Int, cSpan: Int) {
+            for (dr in 0 until rSpan) {
+                for (dc in 0 until cSpan) {
+                    occupied += (r + dr) to (c + dc)
+                }
+            }
+        }
+
+        for (rule in rules) {
+            val gr = rule.buttonGridRow
+            val gc = rule.buttonGridCol
+            if (gr == null || gc == null) {
+                deferred += rule
+                continue
+            }
+            val cSpan = rule.buttonColSpan.coerceIn(1, cols)
+            val rSpan = rule.buttonRowSpan.coerceIn(1, fixedRows ?: 6)
+            val clampedC = gc.coerceIn(0, (cols - cSpan).coerceAtLeast(0))
+            val clampedR = if (fixedRows != null) {
+                gr.coerceIn(0, (fixedRows - rSpan).coerceAtLeast(0))
+            } else {
+                gr.coerceAtLeast(0)
+            }
+            if (isAreaFree(clampedR, clampedC, rSpan, cSpan)) {
+                markArea(clampedR, clampedC, rSpan, cSpan)
+                placed += PlacedShortcutButton(rule, clampedR, clampedC, rSpan, cSpan)
+            } else {
+                deferred += rule
+            }
+        }
+
+        for (rule in deferred) {
+            val cSpan = rule.buttonColSpan.coerceIn(1, cols)
+            val rSpan = rule.buttonRowSpan.coerceIn(1, fixedRows ?: 6)
+            var found = false
+            val maxSearchRows = fixedRows ?: 32
+            outer@ for (r in 0 until maxSearchRows) {
+                if (fixedRows != null && r + rSpan > fixedRows) break
+                for (c in 0..(cols - cSpan)) {
+                    if (isAreaFree(r, c, rSpan, cSpan)) {
+                        markArea(r, c, rSpan, cSpan)
+                        placed += PlacedShortcutButton(rule, r, c, rSpan, cSpan)
+                        found = true
+                        break@outer
+                    }
+                }
+            }
+            if (!found) {
+                val fallbackRow = (placed.maxOfOrNull { it.row + it.rowSpan } ?: 0)
+                if (fixedRows == null || fallbackRow < fixedRows) {
+                    markArea(fallbackRow, 0, 1, 1)
+                    placed += PlacedShortcutButton(rule, fallbackRow, 0, 1, 1)
+                }
+            }
+        }
+
+        val usedRows = placed.maxOfOrNull { it.row + it.rowSpan } ?: 1
+        val finalRows = maxOf(fixedRows ?: 1, usedRows)
+        return LayoutResult(columns = cols, rows = finalRows, placements = placed)
+    }
+
+    fun canPlace(
+        placements: List<PlacedShortcutButton>,
+        ignoreRuleId: String,
+        targetRow: Int,
+        targetCol: Int,
+        rowSpan: Int,
+        colSpan: Int,
+        columns: Int,
+        maxRows: Int,
+    ): Boolean {
+        if (targetRow < 0 || targetCol < 0 || rowSpan < 1 || colSpan < 1) return false
+        if (targetCol + colSpan > columns || targetRow + rowSpan > maxRows) return false
+        val rEnd = targetRow + rowSpan
+        val cEnd = targetCol + colSpan
+        for (p in placements) {
+            if (p.rule.id == ignoreRuleId) continue
+            val overlapR = targetRow < (p.row + p.rowSpan) && rEnd > p.row
+            val overlapC = targetCol < (p.col + p.colSpan) && cEnd > p.col
+            if (overlapR && overlapC) return false
+        }
+        return true
+    }
+
+    /**
+     * 移动或调整 [targetRuleId] 的大小到 ([newRow], [newCol], [newRowSpan]×[newColSpan])，
+     * 并自动将重叠的周围按钮互换或挤压到最近的空闲网格位置；返回需要批量保存的变更规则列表。
+     */
+    fun placeWithAutoPush(
+        placements: List<PlacedShortcutButton>,
+        targetRuleId: String,
+        newRow: Int,
+        newCol: Int,
+        newRowSpan: Int,
+        newColSpan: Int,
+        columns: Int,
+        maxRows: Int,
+        allowExpandRows: Boolean,
+    ): List<BattleRule> {
+        val target = placements.firstOrNull { it.rule.id == targetRuleId } ?: return emptyList()
+        val effectiveMaxRows = if (allowExpandRows) maxOf(maxRows, newRow + newRowSpan, 12) else maxRows.coerceAtLeast(1)
+        val cSpan = newColSpan.coerceIn(1, columns.coerceAtLeast(1))
+        val rSpan = newRowSpan.coerceIn(1, effectiveMaxRows)
+        val tCol = newCol.coerceIn(0, (columns - cSpan).coerceAtLeast(0))
+        val tRow = newRow.coerceIn(0, (effectiveMaxRows - rSpan).coerceAtLeast(0))
+
+        val occupied = HashSet<Pair<Int, Int>>()
+        fun isFree(r: Int, c: Int, rs: Int, cs: Int): Boolean {
+            if (r < 0 || c < 0 || c + cs > columns || r + rs > effectiveMaxRows) return false
+            for (dr in 0 until rs) {
+                for (dc in 0 until cs) {
+                    if ((r + dr) to (c + dc) in occupied) return false
+                }
+            }
+            return true
+        }
+        fun mark(r: Int, c: Int, rs: Int, cs: Int) {
+            for (dr in 0 until rs) {
+                for (dc in 0 until cs) {
+                    occupied += (r + dr) to (c + dc)
+                }
+            }
+        }
+
+        // 1. 先固定目标按钮
+        mark(tRow, tCol, rSpan, cSpan)
+        val resultMap = linkedMapOf<String, BattleRule>()
+        resultMap[target.rule.id] = target.rule.copy(
+            buttonGridRow = tRow,
+            buttonGridCol = tCol,
+            buttonRowSpan = rSpan,
+            buttonColSpan = cSpan,
+        )
+
+        // 2. 保留未重叠的其他按钮原位，收集被挤压的重叠按钮
+        val displaced = mutableListOf<PlacedShortcutButton>()
+        for (p in placements) {
+            if (p.rule.id == targetRuleId) continue
+            val overlapR = tRow < (p.row + p.rowSpan) && (tRow + rSpan) > p.row
+            val overlapC = tCol < (p.col + p.colSpan) && (tCol + cSpan) > p.col
+            if (!overlapR || !overlapC) {
+                if (isFree(p.row, p.col, p.rowSpan, p.colSpan)) {
+                    mark(p.row, p.col, p.rowSpan, p.colSpan)
+                    resultMap[p.rule.id] = p.rule.copy(
+                        buttonGridRow = p.row,
+                        buttonGridCol = p.col,
+                        buttonRowSpan = p.rowSpan,
+                        buttonColSpan = p.colSpan,
+                    )
+                    continue
+                }
+            }
+            displaced += p
+        }
+
+        // 3. 被挤压的按钮：优先尝试互换到目标按钮原位置，否则按曼哈顿距离找最近空位（放不下时再缩到 1x1）
+        for (p in displaced) {
+            var placedRow = -1
+            var placedCol = -1
+            var placedRs = p.rowSpan.coerceIn(1, effectiveMaxRows)
+            var placedCs = p.colSpan.coerceIn(1, columns)
+
+            if (isFree(target.row, target.col, placedRs, placedCs)) {
+                placedRow = target.row
+                placedCol = target.col
+            } else {
+                fun findNearest(rs: Int, cs: Int): Pair<Int, Int>? {
+                    val candidates = mutableListOf<Pair<Int, Int>>()
+                    for (r in 0..(effectiveMaxRows - rs)) {
+                        for (c in 0..(columns - cs)) {
+                            if (isFree(r, c, rs, cs)) candidates += r to c
+                        }
+                    }
+                    return candidates.minByOrNull { (r, c) ->
+                        kotlin.math.abs(r - p.row) + kotlin.math.abs(c - p.col)
+                    }
+                }
+                val nearest = findNearest(placedRs, placedCs)
+                if (nearest != null) {
+                    placedRow = nearest.first
+                    placedCol = nearest.second
+                } else {
+                    val nearest1x1 = findNearest(1, 1)
+                    if (nearest1x1 != null) {
+                        placedRow = nearest1x1.first
+                        placedCol = nearest1x1.second
+                        placedRs = 1
+                        placedCs = 1
+                    }
+                }
+            }
+
+            if (placedRow >= 0 && placedCol >= 0) {
+                mark(placedRow, placedCol, placedRs, placedCs)
+                resultMap[p.rule.id] = p.rule.copy(
+                    buttonGridRow = placedRow,
+                    buttonGridCol = placedCol,
+                    buttonRowSpan = placedRs,
+                    buttonColSpan = placedCs,
+                )
+            }
+        }
+        return resultMap.values.toList()
+    }
 }

@@ -68,6 +68,7 @@ import androidx.compose.ui.zIndex
 import com.hentaiverse.app.R
 import com.hentaiverse.app.core.data.preferences.AppPreferences
 import com.hentaiverse.app.core.data.preferences.BattleModuleSlot
+import com.hentaiverse.app.core.ui.layout.LocalIsLandscape
 import com.hentaiverse.app.feature.battle.data.CarriedBattleItem
 import com.hentaiverse.app.feature.battle.data.RuleSkillCatalogEntry
 import com.hentaiverse.app.feature.battle.domain.BattleMacro
@@ -127,9 +128,11 @@ fun BattleSettingsFullScreenHost(
     onSetShortcutLayout: (Int, Int) -> Unit = { _, _ -> },
     onToggleRule: (String, Boolean, Boolean) -> Unit,
     onMoveRule: (String, Int, Boolean) -> Unit,
+    onReorderRule: (String, String, Boolean) -> Unit = { _, _, _ -> },
     onDeleteRule: (String, Boolean) -> Unit,
     onSaveRule: (BattleRule, Boolean) -> Unit,
-    onImportRules: (String, Boolean, Boolean, (Result<Int>) -> Unit) -> Unit,
+    onSaveRulesBatch: (List<BattleRule>, Boolean) -> Unit = { list, isekai -> list.forEach { onSaveRule(it, isekai) } },
+    onImportRules: (String, Boolean, Boolean, com.hentaiverse.app.feature.battle.domain.RuleTriggerKind?, (Result<Int>) -> Unit) -> Unit,
     onSyncWorlds: (Boolean, Boolean, (Int) -> Unit) -> Unit = { _, _, _ -> },
     onToggleMacro: (String, Boolean) -> Unit,
     onMoveMacro: (String, Int) -> Unit,
@@ -144,8 +147,17 @@ fun BattleSettingsFullScreenHost(
     var editingIsekaiWorld by remember(visible, prefs.isekaiMode) { mutableStateOf(prefs.isekaiMode) }
     var showSyncConfirmDialog by remember { mutableStateOf(false) }
     val activeRules = if (editingIsekaiWorld) isekaiRules else rules
-    val worldLabel = if (editingIsekaiWorld) "异世界" else "主世界"
-    val otherWorldLabel = if (editingIsekaiWorld) "主世界" else "异世界"
+    val isZh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language?.startsWith("zh") == true
+    val worldLabel = if (editingIsekaiWorld) {
+        if (isZh) "异世界" else "Isekai"
+    } else {
+        if (isZh) "主世界" else "Persistent"
+    }
+    val otherWorldLabel = if (editingIsekaiWorld) {
+        if (isZh) "主世界" else "Persistent"
+    } else {
+        if (isZh) "异世界" else "Isekai"
+    }
     val hostContext = androidx.compose.ui.platform.LocalContext.current
 
     // 记忆规则列表、基础预设、快捷按钮栏位三页的滚动位置：编辑积木返回后精准停留在原处
@@ -261,8 +273,9 @@ fun BattleSettingsFullScreenHost(
                     onEditRule = { rule -> currentPage = BattleSettingsSubPage.EditRule(rule, returnTo = BattleSettingsSubPage.Rules) },
                     onToggle = { id, en -> onToggleRule(id, en, editingIsekaiWorld) },
                     onMove = { id, d -> onMoveRule(id, d, editingIsekaiWorld) },
+                    onReorder = { fromId, toId -> onReorderRule(fromId, toId, editingIsekaiWorld) },
                     onDelete = { id -> onDeleteRule(id, editingIsekaiWorld) },
-                    onImport = { raw, overwrite, cb -> onImportRules(raw, editingIsekaiWorld, overwrite, cb) },
+                    onImport = { raw, overwrite, forceKind, cb -> onImportRules(raw, editingIsekaiWorld, overwrite, forceKind, cb) },
                     onOpenBasicPresets = {
                         currentPage = BattleSettingsSubPage.BasicPresets(returnTo = BattleSettingsSubPage.Rules)
                     },
@@ -316,7 +329,18 @@ fun BattleSettingsFullScreenHost(
                     onBack = { currentPage = BattleSettingsSubPage.Root },
                     onToggle = { id, en -> onToggleRule(id, en, editingIsekaiWorld) },
                     onMove = { id, d -> onMoveRule(id, d, editingIsekaiWorld) },
+                    onReorder = { fromId, toId -> onReorderRule(fromId, toId, editingIsekaiWorld) },
                     onSaveRule = { r -> onSaveRule(r, editingIsekaiWorld) },
+                    onSaveRulesBatch = { list -> onSaveRulesBatch(list, editingIsekaiWorld) },
+                    onImport = { raw, overwrite, cb ->
+                        onImportRules(
+                            raw,
+                            editingIsekaiWorld,
+                            overwrite,
+                            com.hentaiverse.app.feature.battle.domain.RuleTriggerKind.CUSTOM_BUTTON,
+                            cb,
+                        )
+                    },
                     onEditRule = { rule ->
                         currentPage = BattleSettingsSubPage.EditRule(
                             existing = rule,
@@ -348,11 +372,20 @@ fun BattleSettingsFullScreenHost(
                 var syncOverwrite by remember { mutableStateOf(false) }
                 androidx.compose.material3.AlertDialog(
                     onDismissRequest = { showSyncConfirmDialog = false },
-                    title = { Text("同步战斗配置（二次确认）", fontWeight = FontWeight.Bold) },
+                    title = {
+                        Text(
+                            if (isZh) "同步战斗配置（二次确认）" else "Sync Battle Config",
+                            fontWeight = FontWeight.Bold,
+                        )
+                    },
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
-                                text = "来源：「$worldLabel」（共 ${activeRules.size} 条） → 目标：「$otherWorldLabel」",
+                                text = if (isZh) {
+                                    "来源：「$worldLabel」（共 ${activeRules.size} 条） → 目标：「$otherWorldLabel」"
+                                } else {
+                                    "Source: $worldLabel (${activeRules.size}) → Target: $otherWorldLabel"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -360,19 +393,27 @@ fun BattleSettingsFullScreenHost(
                                 FilterChip(
                                     selected = !syncOverwrite,
                                     onClick = { syncOverwrite = false },
-                                    label = { Text("增量同步", style = MaterialTheme.typography.labelSmall) },
+                                    label = { Text(if (isZh) "增量同步" else "Incremental", style = MaterialTheme.typography.labelSmall) },
                                 )
                                 FilterChip(
                                     selected = syncOverwrite,
                                     onClick = { syncOverwrite = true },
-                                    label = { Text("覆盖同步", style = MaterialTheme.typography.labelSmall) },
+                                    label = { Text(if (isZh) "覆盖同步" else "Overwrite", style = MaterialTheme.typography.labelSmall) },
                                 )
                             }
                             Text(
                                 text = if (syncOverwrite) {
-                                    "⚠ 覆盖模式：将清空「$otherWorldLabel」原有全部规则与快捷按钮，完全替换为「$worldLabel」配置。"
+                                    if (isZh) {
+                                        "⚠ 覆盖模式：将清空「$otherWorldLabel」原有全部规则与快捷按钮，完全替换为「$worldLabel」配置。"
+                                    } else {
+                                        "⚠ Overwrite: clears all existing rules & shortcut buttons in $otherWorldLabel and replaces them with $worldLabel."
+                                    }
                                 } else {
-                                    "增量模式：保留「$otherWorldLabel」原有配置，仅追加目标中尚未存在的规则与快捷按钮。"
+                                    if (isZh) {
+                                        "增量模式：保留「$otherWorldLabel」原有配置，仅追加目标中尚未存在的规则与快捷按钮。"
+                                    } else {
+                                        "Incremental: keeps existing $otherWorldLabel config and appends only missing rules & shortcut buttons."
+                                    }
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (syncOverwrite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -386,9 +427,9 @@ fun BattleSettingsFullScreenHost(
                                 showSyncConfirmDialog = false
                                 onSyncWorlds(editingIsekaiWorld, overwriteMode) { count ->
                                     val msg = if (overwriteMode) {
-                                        "已覆盖同步 $count 条配置到「$otherWorldLabel」"
+                                        if (isZh) "已覆盖同步 $count 条配置到「$otherWorldLabel」" else "Overwrote $otherWorldLabel with $count rules"
                                     } else {
-                                        "已增量追加 $count 条新配置到「$otherWorldLabel」"
+                                        if (isZh) "已增量追加 $count 条新配置到「$otherWorldLabel」" else "Appended $count new rules to $otherWorldLabel"
                                     }
                                     android.widget.Toast.makeText(
                                         hostContext,
@@ -399,7 +440,11 @@ fun BattleSettingsFullScreenHost(
                             },
                         ) {
                             Text(
-                                if (syncOverwrite) "确认覆盖同步" else "确认增量同步",
+                                if (syncOverwrite) {
+                                    if (isZh) "确认覆盖同步" else "Confirm Overwrite"
+                                } else {
+                                    if (isZh) "确认增量同步" else "Confirm Incremental"
+                                },
                                 color = if (syncOverwrite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -407,7 +452,7 @@ fun BattleSettingsFullScreenHost(
                     },
                     dismissButton = {
                         androidx.compose.material3.TextButton(onClick = { showSyncConfirmDialog = false }) {
-                            Text("取消")
+                            Text(if (isZh) "取消" else "Cancel")
                         }
                     },
                 )
@@ -450,69 +495,10 @@ private fun BattleSettingsPage(
     }
     val currentOrder by rememberUpdatedState(localOrder)
     val currentOnSetOrder by rememberUpdatedState(onSetLayoutOrder)
+    val isLandscape = LocalIsLandscape.current
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                expandedHeight = 48.dp,
-                title = { Text(stringResource(R.string.battle_settings_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ),
-            )
-        },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            // ── 主世界 / 异世界 独立配置切换栏 ──────────────────────────────────
-            Surface(
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(
-                            selected = !editingIsekaiWorld,
-                            onClick = { onSelectWorld(false) },
-                            label = { Text("主世界配置", style = MaterialTheme.typography.labelSmall) },
-                        )
-                        FilterChip(
-                            selected = editingIsekaiWorld,
-                            onClick = { onSelectWorld(true) },
-                            label = { Text("异世界配置", style = MaterialTheme.typography.labelSmall) },
-                        )
-                    }
-                    androidx.compose.material3.TextButton(
-                        onClick = onRequestSync,
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    ) {
-                        Text(
-                            text = if (editingIsekaiWorld) "同步→主世界" else "同步→异世界",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
-            }
-
+    val rulesAndDisplayContent: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             // ── 战斗规则入口卡片 ────────────────────────────────────────────────
             Card(
                 modifier = Modifier
@@ -575,14 +561,19 @@ private fun BattleSettingsPage(
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.secondary,
                     )
+                    val isZhShortcut = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language?.startsWith("zh") == true
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "快捷按钮栏位",
+                            text = if (isZhShortcut) "快捷按钮栏位" else "Battle Shortcut Buttons",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "已绑定 $enabledMacroCount 个战斗快捷按钮（由条件判断引擎统一管理）",
+                            text = if (isZhShortcut) {
+                                "已绑定 $enabledMacroCount 个战斗快捷按钮（由条件判断引擎统一管理）"
+                            } else {
+                                "$enabledMacroCount active shortcut buttons (managed by Condition Engine)"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -637,7 +628,11 @@ private fun BattleSettingsPage(
                     )
                 }
             }
+        }
+    }
 
+    val layoutModulesContent: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             // ── 布局与模块（长按拖拽排序 + 开关） ───────────────────────────────
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -782,6 +777,93 @@ private fun BattleSettingsPage(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                expandedHeight = 48.dp,
+                title = { Text(stringResource(R.string.battle_settings_title)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
+            )
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // ── 主世界 / 异世界 独立配置切换栏 ──────────────────────────────────
+            Surface(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                val isZh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language?.startsWith("zh") == true
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = !editingIsekaiWorld,
+                            onClick = { onSelectWorld(false) },
+                            label = { Text(if (isZh) "主世界配置" else "Persistent", style = MaterialTheme.typography.labelSmall) },
+                        )
+                        FilterChip(
+                            selected = editingIsekaiWorld,
+                            onClick = { onSelectWorld(true) },
+                            label = { Text(if (isZh) "异世界配置" else "Isekai", style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                    androidx.compose.material3.TextButton(
+                        onClick = onRequestSync,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    ) {
+                        Text(
+                            text = if (editingIsekaiWorld) {
+                                if (isZh) "同步→主世界" else "Sync→Persistent"
+                            } else {
+                                if (isZh) "同步→异世界" else "Sync→Isekai"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+
+            if (isLandscape) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    androidx.compose.foundation.layout.Box(modifier = Modifier.weight(1f)) {
+                        rulesAndDisplayContent()
+                    }
+                    androidx.compose.foundation.layout.Box(modifier = Modifier.weight(1f)) {
+                        layoutModulesContent()
+                    }
+                }
+            } else {
+                rulesAndDisplayContent()
+                layoutModulesContent()
             }
 
             Spacer(Modifier.height(16.dp))

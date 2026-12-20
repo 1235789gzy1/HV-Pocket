@@ -164,6 +164,11 @@ object BattleMacroEngine {
         MacroItemCatalogEntry("Scroll of Life", "卷轴", defaultBuffEn = "Spark of Life"),
         MacroItemCatalogEntry("Scroll of the Gods", "卷轴", defaultBuffEn = "Protection"),
         MacroItemCatalogEntry("Scroll of the Avatar", "卷轴"),
+        // 战斗随机宝石（ikey_p，击杀怪物后随机掉落出现）
+        MacroItemCatalogEntry("Health Gem", "宝石"),
+        MacroItemCatalogEntry("Mana Gem", "宝石"),
+        MacroItemCatalogEntry("Spirit Gem", "宝石"),
+        MacroItemCatalogEntry("Mystic Gem", "宝石"),
     )
 
     fun filterSelfOnlySkills(catalog: List<RuleSkillCatalogEntry>): List<RuleSkillCatalogEntry> {

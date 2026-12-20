@@ -302,8 +302,8 @@ class AppPreferencesRepository @Inject constructor(
             battleShowActionBar = p[PrefKeys.BATTLE_SHOW_ACTION_BAR] ?: true,
             battleShowLogDrawer = p[PrefKeys.BATTLE_SHOW_LOG_DRAWER] ?: true,
             battleShowCustomBar = p[PrefKeys.BATTLE_SHOW_CUSTOM_BAR] ?: false,
-            battleShortcutColumns = (p[PrefKeys.BATTLE_SHORTCUT_COLUMNS] ?: 0).coerceIn(0, 4),
-            battleShortcutRows = (p[PrefKeys.BATTLE_SHORTCUT_ROWS] ?: 1).coerceIn(0, 3),
+            battleShortcutColumns = (p[PrefKeys.BATTLE_SHORTCUT_COLUMNS] ?: 0).coerceIn(0, 5),
+            battleShortcutRows = (p[PrefKeys.BATTLE_SHORTCUT_ROWS] ?: 1).coerceIn(0, 6),
             battleLayoutOrder = BattleModuleSlot.parseOrder(p[PrefKeys.BATTLE_LAYOUT_ORDER]),
             equipAffixDisplay = p[PrefKeys.EQUIP_AFFIX_DISPLAY] ?: "both",
             lastMainHandName = p[PrefKeys.LAST_MAIN_HAND_NAME] ?: "",
@@ -397,8 +397,8 @@ class AppPreferencesRepository @Inject constructor(
         context.dataStore.edit { it[PrefKeys.BATTLE_SHOW_CUSTOM_BAR] = enabled }
     suspend fun setBattleShortcutLayout(columns: Int, rows: Int) =
         context.dataStore.edit {
-            it[PrefKeys.BATTLE_SHORTCUT_COLUMNS] = columns.coerceIn(0, 4)
-            it[PrefKeys.BATTLE_SHORTCUT_ROWS] = rows.coerceIn(0, 3)
+            it[PrefKeys.BATTLE_SHORTCUT_COLUMNS] = columns.coerceIn(0, 5)
+            it[PrefKeys.BATTLE_SHORTCUT_ROWS] = rows.coerceIn(0, 6)
         }
     suspend fun setBattleLayoutOrder(order: List<BattleModuleSlot>) =
         context.dataStore.edit { it[PrefKeys.BATTLE_LAYOUT_ORDER] = BattleModuleSlot.serializeOrder(order) }

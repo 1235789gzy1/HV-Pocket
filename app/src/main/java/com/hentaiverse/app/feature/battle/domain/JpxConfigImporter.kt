@@ -96,8 +96,17 @@ object JpxConfigImporter {
         val modes = extractModeMap(root)
         require(modes.isNotEmpty()) { "未在配置中找到包含规则的 JPX 流派" }
         modes.map { (key, obj) ->
-            val supports = (obj["supports"] as? JsonArray)?.size ?: 0
-            val attacks = (obj["attacks"] as? JsonArray)?.size ?: 0
+            val rulesArr = obj["rules"] as? JsonArray
+            val supports = if (rulesArr != null) {
+                rulesArr.count { (it as? JsonObject)?.string("type") in setOf("item", "itemInstant", "itemDuration", "spellSupport", "spellInstant", "spellDuration", "stop") }
+            } else {
+                (obj["supports"] as? JsonArray)?.size ?: 0
+            }
+            val attacks = if (rulesArr != null) {
+                rulesArr.size - supports
+            } else {
+                (obj["attacks"] as? JsonArray)?.size ?: 0
+            }
             JpxModeSummary(
                 modeKey = key,
                 displayName = formatModeDisplayName(key),
@@ -142,8 +151,9 @@ object JpxConfigImporter {
 
         for ((modeKey, modeObj) in targetModes) {
             val childRules = mutableListOf<BattleRule>()
-            val supports = modeObj["supports"] as? JsonArray ?: JsonArray(emptyList())
-            val attacks = modeObj["attacks"] as? JsonArray ?: JsonArray(emptyList())
+            val mergedRules = modeObj["rules"] as? JsonArray
+            val supports = if (mergedRules != null) JsonArray(emptyList()) else (modeObj["supports"] as? JsonArray ?: JsonArray(emptyList()))
+            val attacks = mergedRules ?: (modeObj["attacks"] as? JsonArray ?: JsonArray(emptyList()))
 
             for (entry in supports) {
                 val obj = entry as? JsonObject ?: continue
@@ -170,7 +180,9 @@ object JpxConfigImporter {
                         lastWasTarget = true
                         val hasMeaningful = pendingTargetTiers.any {
                             !it.nameQuery.isNullOrBlank() || it.requireElite ||
-                                it.requiredEffects.isNotEmpty() || it.ignoredEffects.isNotEmpty() || it.reverse
+                                it.requiredEffects.isNotEmpty() || it.ignoredEffects.isNotEmpty() ||
+                                it.reverse || it.sortMode != TargetSortMode.TOP_DOWN ||
+                                it.minSlot != null || it.maxSlot != null
                         }
                         activeTargetFilter = if (hasMeaningful) {
                             RuleTargetFilter.PriorityChain(pendingTargetTiers.toList())
@@ -183,13 +195,61 @@ object JpxConfigImporter {
                     continue
                 }
                 lastWasTarget = false
-                when (val converted = convertEntry(obj, isSupport = false, skippedConditionCounts, activeTargetFilter)) {
+                val isSupportInMerged = mergedRules != null &&
+                    obj.string("type") in setOf("item", "itemInstant", "itemDuration", "spellSupport", "spellInstant", "spellDuration", "stop")
+                when (val converted = convertEntry(obj, isSupport = isSupportInMerged, skippedConditionCounts, activeTargetFilter)) {
                     is EntryConversion.Rule -> {
                         if (converted.disabledForSafety) disabledForSafety++
                         childRules += converted.rule
                     }
                     EntryConversion.SkippedTarget -> skippedEntries++
                     EntryConversion.Ignored -> Unit
+                }
+            }
+
+            // 转换 JPX / JPX-PLUS 自定义按键组 kb_* -> 本应用快捷按钮规则 (CUSTOM_BUTTON)
+            for ((k, v) in modeObj) {
+                if (!k.startsWith("kb_")) continue
+                val kbArr = v as? JsonArray ?: continue
+                if (kbArr.isEmpty()) continue
+                val kbChildren = mutableListOf<BattleRule>()
+                var kbTargetFilter: RuleTargetFilter.PriorityChain? = null
+                val kbTiers = mutableListOf<TargetPriorityTier>()
+                var kbLastTarget = false
+                for (entry in kbArr) {
+                    val obj = entry as? JsonObject ?: continue
+                    if (obj.string("type") == "target") {
+                        val tier = parseTargetPriorityTier(obj)
+                        if (tier != null) {
+                            if (!kbLastTarget) kbTiers.clear()
+                            kbTiers += tier
+                            kbLastTarget = true
+                            kbTargetFilter = RuleTargetFilter.PriorityChain(kbTiers.toList())
+                        }
+                        continue
+                    }
+                    kbLastTarget = false
+                    when (val converted = convertEntry(obj, isSupport = false, skippedConditionCounts, kbTargetFilter)) {
+                        is EntryConversion.Rule -> {
+                            if (converted.disabledForSafety) disabledForSafety++
+                            kbChildren += converted.rule
+                        }
+                        else -> Unit
+                    }
+                }
+                if (kbChildren.isNotEmpty()) {
+                    val comboLabel = k.removePrefix("kb_").ifBlank { "宏" }
+                    rules += BattleRule(
+                        id = UUID.randomUUID().toString(),
+                        name = "[JPX 快捷键] $comboLabel",
+                        enabled = true,
+                        triggerKind = RuleTriggerKind.CUSTOM_BUTTON,
+                        buttonLabel = comboLabel,
+                        logic = ConditionLogic.ALL,
+                        conditions = weaponConditionsForMode(modeKey),
+                        childRules = kbChildren,
+                    )
+                    totalChildRules += kbChildren.size
                 }
             }
 
@@ -241,7 +301,13 @@ object JpxConfigImporter {
         skippedConditionCounts: MutableMap<String, Int>,
         defaultTargetFilter: RuleTargetFilter? = null,
     ): EntryConversion {
-        val type = obj.string("type") ?: return EntryConversion.Ignored
+        val rawType = obj.string("type") ?: return EntryConversion.Ignored
+        val type = when (rawType) {
+            "spellInstant", "spellDuration" -> "spellSupport"
+            "itemInstant", "itemDuration" -> "item"
+            else -> rawType
+        }
+        val explicitlyDisabled = (obj["disabled"] as? JsonPrimitive)?.booleanOrNull == true
         val name = obj.string("name").orEmpty()
         val rawConditions = (obj["conditions"] as? JsonArray)
             ?.mapNotNull { it as? JsonObject }
@@ -293,13 +359,14 @@ object JpxConfigImporter {
                 actions = listOf(RuleAction.UseItem(itemQuery = name))
                 label = "道具 · ${HvDictionary.item(name, "zh")}"
             }
-            "spellSupport", "spellDamage", "spell", "skill" -> {
+            "spellSupport", "spellDamage", "spellDebuff", "spell", "skill" -> {
                 if (name.isBlank()) return EntryConversion.Ignored
                 val useTarget = if (type == "spellSupport") null else defaultTargetFilter
                 actions = listOf(RuleAction.CastSkill(skillQuery = name, targetFilter = useTarget))
                 val prefix = when (type) {
                     "spellSupport" -> "辅助"
                     "spellDamage" -> "法术"
+                    "spellDebuff" -> "减益"
                     "skill" -> "技能"
                     else -> "施法"
                 }
@@ -352,7 +419,7 @@ object JpxConfigImporter {
         val rule = BattleRule(
             id = UUID.randomUUID().toString(),
             name = if (isSupport) "[辅助] $label" else label,
-            enabled = !disabledForSafety,
+            enabled = !disabledForSafety && !explicitlyDisabled,
             logic = ConditionLogic.ALL,
             conditions = convertedConditions,
         ).withActions(actions)
@@ -395,9 +462,26 @@ object JpxConfigImporter {
             "roundCurrent" -> convertIntRange(value, minTrivial = 1, maxTrivial = 9000) { op, n ->
                 RuleCondition.RoundCompare(op, n)
             }
+            "roundLeft" -> convertIntRange(value, minTrivial = -1, maxTrivial = 9000) { op, n ->
+                RuleCondition.RoundLeftCompare(op, n)
+            }
+            "roundTotal" -> convertIntRange(value, minTrivial = 0, maxTrivial = 9000) { op, n ->
+                RuleCondition.RoundTotalCompare(op, n)
+            }
             "floor" -> convertIntRange(value, minTrivial = 0, maxTrivial = 9000) { op, n ->
                 RuleCondition.TowerFloorCompare(op, n)
             }
+            "pLevel" -> convertIntRange(value, minTrivial = 0, maxTrivial = 9000) { op, n ->
+                RuleCondition.PlayerLevelCompare(op, n)
+            }
+            "defeatedMonsters" -> convertIntRange(value, minTrivial = -1, maxTrivial = 10) { op, n ->
+                RuleCondition.DefeatedCountCompare(op, n)
+            }
+            "tIndex" -> convertIntRange(value, minTrivial = 0, maxTrivial = 10) { op, n ->
+                RuleCondition.TargetSlotCompare(op, n)
+            }
+            "pActionCooldown" -> convertActionCooldown(value)
+            "difficulty" -> convertDifficulty(value)
             "activeBosses" -> convertIntRange(value, minTrivial = -1, maxTrivial = 10) { op, n ->
                 RuleCondition.EliteCountCompare(op, n)
             }
@@ -470,8 +554,8 @@ object JpxConfigImporter {
         val out = mutableListOf<RuleCondition>()
         for (eff in effectNames) {
             if (isIgnored) {
-                // pIgnoredEffects / tIgnoredEffects: 期望没有该状态（或剩余回合低于下限）
-                if (minTurns <= 1 && maxTurns >= 9000) {
+                // pIgnoredEffects / tIgnoredEffects: 期望没有该状态（或剩余回合低于下限）；兼容 JPX-PLUS 常用上限 999 / 1000
+                if (minTurns <= 1 && maxTurns >= 999) {
                     out += if (isPlayer) {
                         RuleCondition.PlayerHasEffect(eff, negated = true)
                     } else {
@@ -494,8 +578,8 @@ object JpxConfigImporter {
                             RuleCondition.TargetHasEffect(eff, negated = true)
                         }
                     }
-                    minTurns <= 1 && maxTurns >= 9000 -> {
-                        // [0, 9999, "Channeling"] 表示拥有该状态
+                    minTurns <= 1 && maxTurns >= 999 -> {
+                        // [0, 999, "Channeling"] / [0, 1000, "Channeling"] / [0, 9999, ...] 表示拥有该状态
                         out += if (isPlayer) {
                             RuleCondition.PlayerHasEffect(eff, negated = false)
                         } else {
@@ -606,6 +690,36 @@ object JpxConfigImporter {
         }
     }
 
+    private val allDifficulties = listOf("Normal", "Hard", "Nightmare", "Hell", "Nintendo", "IWBTH", "PFUDOR")
+
+    private fun convertActionCooldown(value: JsonElement?): ConditionConversion {
+        val arr = value as? JsonArray ?: return ConditionConversion.Unsupported
+        if (arr.size < 3) return ConditionConversion.Unsupported
+        val minCd = (arr[0] as? JsonPrimitive)?.intOrNull ?: return ConditionConversion.Unsupported
+        val maxCd = (arr[1] as? JsonPrimitive)?.intOrNull ?: return ConditionConversion.Unsupported
+        val skillNames = arr.drop(2).mapNotNull { (it as? JsonPrimitive)?.content?.trim() }.filter { it.isNotEmpty() }
+        if (skillNames.isEmpty()) return ConditionConversion.Unsupported
+        return when {
+            minCd <= 0 && maxCd == 0 -> ConditionConversion.Mapped(skillNames.map { RuleCondition.SkillReady(it, negated = false) })
+            minCd >= 1 -> ConditionConversion.Mapped(skillNames.map { RuleCondition.SkillReady(it, negated = true) })
+            else -> ConditionConversion.NoOp
+        }
+    }
+
+    private fun convertDifficulty(value: JsonElement?): ConditionConversion {
+        val arr = value as? JsonArray ?: return ConditionConversion.Unsupported
+        val diffs = arr.mapNotNull { (it as? JsonPrimitive)?.content?.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (diffs.isEmpty()) return ConditionConversion.Unsupported
+        if (diffs.size == 1) return ConditionConversion.Mapped(listOf(RuleCondition.DifficultyIs(diffs.first(), negated = false)))
+        val lowerSet = diffs.map { it.lowercase() }.toSet()
+        val excluded = allDifficulties.filterNot { it.lowercase() in lowerSet }
+        return if (excluded.isEmpty()) {
+            ConditionConversion.NoOp
+        } else {
+            ConditionConversion.Mapped(excluded.map { RuleCondition.DifficultyIs(it, negated = true) })
+        }
+    }
+
     /** 将 JPX `type = "target"` 选怪优先级条目转为 [TargetPriorityTier]；纯 HVDB 扫描选怪返回 null 跳过。 */
     private fun parseTargetPriorityTier(obj: JsonObject): TargetPriorityTier? {
         val rawConditions = (obj["conditions"] as? JsonArray)
@@ -614,11 +728,23 @@ object JpxConfigImporter {
         // HVDB 扫描器专用选怪（tDaysSinceUpdate），不参与常规战斗选怪
         if (rawConditions.any { it.string("key") == "tDaysSinceUpdate" }) return null
 
-        val reverse = obj.string("priorityRule")?.contains("bottom", ignoreCase = true) == true
+        val pr = obj.string("priorityRule").orEmpty()
+        val sortMode = when {
+            pr.equals("Bottom Up", ignoreCase = true) -> TargetSortMode.BOTTOM_UP
+            pr.equals("Current HP Low to High", ignoreCase = true) -> TargetSortMode.HP_LOW_TO_HIGH
+            pr.equals("Current HP High to Low", ignoreCase = true) -> TargetSortMode.HP_HIGH_TO_LOW
+            pr.equals("Current HP Percent Low to High", ignoreCase = true) -> TargetSortMode.HP_PCT_LOW_TO_HIGH
+            pr.equals("Current HP Percent High to Low", ignoreCase = true) -> TargetSortMode.HP_PCT_HIGH_TO_LOW
+            pr.contains("bottom", ignoreCase = true) -> TargetSortMode.BOTTOM_UP
+            else -> TargetSortMode.TOP_DOWN
+        }
+        val reverse = sortMode == TargetSortMode.BOTTOM_UP
         var nameQuery: String? = null
         var requireElite = false
         val requiredEffects = mutableListOf<String>()
         val ignoredEffects = mutableListOf<String>()
+        var minSlot: Int? = null
+        var maxSlot: Int? = null
 
         for (cond in rawConditions) {
             val key = cond.string("key") ?: continue
@@ -654,6 +780,15 @@ object JpxConfigImporter {
                             .forEach { ignoredEffects += it }
                     }
                 }
+                "tIndex" -> {
+                    val arr = v as? JsonArray
+                    if (arr != null && arr.size >= 2) {
+                        val lo = (arr[0] as? JsonPrimitive)?.intOrNull
+                        val hi = (arr[1] as? JsonPrimitive)?.intOrNull
+                        if (lo != null && lo > 1) minSlot = lo
+                        if (hi != null && hi < 10) maxSlot = hi
+                    }
+                }
             }
         }
         return TargetPriorityTier(
@@ -662,6 +797,9 @@ object JpxConfigImporter {
             requiredEffects = requiredEffects,
             ignoredEffects = ignoredEffects,
             reverse = reverse,
+            sortMode = sortMode,
+            minSlot = minSlot,
+            maxSlot = maxSlot,
         )
     }
 
@@ -684,8 +822,17 @@ object JpxConfigImporter {
                 listOf(RuleCondition.WeaponCategoryIs("空手/无"))
             else -> emptyList()
         }
-        return if (lower.endsWith("_tower")) {
-            base + RuleCondition.BattleTypeIs("塔楼")
+        val modeBattleType = when {
+            lower.endsWith("_tower") -> "塔楼"
+            lower.endsWith("_battle1000") || lower.endsWith("_grindfest") -> "压榨界"
+            lower.endsWith("_arena") -> "竞技场"
+            lower.endsWith("_encounter") -> "遭遇战"
+            lower.endsWith("_colosseum") -> "浴血擂台"
+            lower.endsWith("_item") -> "道具界"
+            else -> null
+        }
+        return if (modeBattleType != null) {
+            base + RuleCondition.BattleTypeIs(modeBattleType)
         } else {
             base
         }
@@ -711,6 +858,9 @@ object JpxConfigImporter {
             lower.endsWith("_general") -> "通用"
             lower.endsWith("_tower") -> "爬塔"
             lower.endsWith("_arena") -> "竞技场"
+            lower.endsWith("_battle1000") || lower.endsWith("_grindfest") -> "压榨界"
+            lower.endsWith("_encounter") -> "遭遇战"
+            lower.endsWith("_colosseum") -> "浴血擂台"
             lower.endsWith("_item") -> "道具界"
             else -> modeKey.substringAfterLast("_", missingDelimiterValue = "")
         }
@@ -728,25 +878,31 @@ object JpxConfigImporter {
     }
 
     private fun isModeObject(obj: JsonObject): Boolean {
+        if (obj["rules"] is JsonArray) return true
         val hasSupports = obj["supports"] is JsonArray
         val hasAttacks = obj["attacks"] is JsonArray
-        return hasSupports && hasAttacks
+        if (hasSupports && hasAttacks) return true
+        return obj.entries.any { (k, v) -> k.startsWith("kb_") && v is JsonArray }
+    }
+
+    private fun modeEntryCount(obj: JsonObject): Int {
+        val r = (obj["rules"] as? JsonArray)?.size ?: 0
+        val s = (obj["supports"] as? JsonArray)?.size ?: 0
+        val a = (obj["attacks"] as? JsonArray)?.size ?: 0
+        val kb = obj.entries.sumOf { (k, v) -> if (k.startsWith("kb_")) (v as? JsonArray)?.size ?: 0 else 0 }
+        return r + s + a + kb
     }
 
     private fun extractModeMap(root: JsonObject): LinkedHashMap<String, JsonObject> {
         val out = LinkedHashMap<String, JsonObject>()
         if (isModeObject(root)) {
-            val s = (root["supports"] as? JsonArray)?.size ?: 0
-            val a = (root["attacks"] as? JsonArray)?.size ?: 0
-            if (s + a > 0) out["SingleMode"] = root
+            if (modeEntryCount(root) > 0) out["SingleMode"] = root
             return out
         }
         for ((k, v) in root) {
             val obj = v as? JsonObject ?: continue
             if (!isModeObject(obj)) continue
-            val s = (obj["supports"] as? JsonArray)?.size ?: 0
-            val a = (obj["attacks"] as? JsonArray)?.size ?: 0
-            if (s + a > 0) out[k] = obj
+            if (modeEntryCount(obj) > 0) out[k] = obj
         }
         return out
     }

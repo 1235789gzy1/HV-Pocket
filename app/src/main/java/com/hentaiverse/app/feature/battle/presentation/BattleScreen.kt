@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -2232,8 +2233,11 @@ private fun CustomShortcutBar(
     onRunButtonRule: (com.hentaiverse.app.feature.battle.domain.BattleRule) -> Unit = {},
 ) {
     if (buttonRules.isEmpty()) return
-    // 自动单行模式（默认：<=3 均分，>3 横向滚动）
-    if (shortcutColumns == 0 && shortcutRows == 1) {
+    val hasCustomGrid = buttonRules.any {
+        it.buttonGridRow != null || it.buttonGridCol != null || it.buttonRowSpan > 1 || it.buttonColSpan > 1
+    }
+    // 自动单行模式（默认：未自定义网格时 <=3 均分，>3 横向滚动）
+    if (shortcutColumns == 0 && shortcutRows == 1 && !hasCustomGrid) {
         val useScroll = buttonRules.size > 3
         Row(
             modifier = Modifier
@@ -2257,36 +2261,37 @@ private fun CustomShortcutBar(
         return
     }
 
-    // 自定义多列/多行网格模式
-    val cols = if (shortcutColumns > 0) shortcutColumns else 3
-    val allRows = buttonRules.chunked(cols)
-    val visibleRows = if (shortcutRows > 0) allRows.take(shortcutRows) else allRows
-    Column(
+    // 自定义 2D 自由网格模式（支持任意放置、留空与跨行/跨列拉伸）
+    val grid = remember(buttonRules, shortcutColumns, shortcutRows) {
+        com.hentaiverse.app.feature.battle.domain.ShortcutGridLayout.resolve(
+            rules = buttonRules,
+            columnsSetting = shortcutColumns,
+            rowsSetting = shortcutRows,
+        )
+    }
+    val cellHeight = 32.dp
+    val gap = 5.dp
+    val totalHeight = cellHeight * grid.rows + gap * (grid.rows - 1).coerceAtLeast(0)
+    androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .height(totalHeight),
     ) {
-        visibleRows.forEach { rowRules ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                rowRules.forEach { rule ->
-                    RuleButtonShortcutButton(
-                        rule = rule,
-                        isLoopRunning = activeLoopRuleId == rule.id,
-                        onRunRule = onRunButtonRule,
-                        isVertical = false,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(30.dp),
-                    )
-                }
-                repeat((cols - rowRules.size).coerceAtLeast(0)) {
-                    Spacer(Modifier.weight(1f))
-                }
-            }
+        val cellWidth = (maxWidth - gap * (grid.columns - 1).coerceAtLeast(0)) / grid.columns
+        grid.placements.forEach { p ->
+            val btnW = cellWidth * p.colSpan + gap * (p.colSpan - 1)
+            val btnH = cellHeight * p.rowSpan + gap * (p.rowSpan - 1)
+            RuleButtonShortcutButton(
+                rule = p.rule,
+                isLoopRunning = activeLoopRuleId == p.rule.id,
+                onRunRule = onRunButtonRule,
+                isVertical = false,
+                modifier = Modifier
+                    .offset(x = (cellWidth + gap) * p.col, y = (cellHeight + gap) * p.row)
+                    .width(btnW)
+                    .height(btnH),
+            )
         }
     }
 }

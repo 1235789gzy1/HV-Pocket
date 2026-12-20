@@ -380,6 +380,30 @@ object BattleRuleEngine {
                 val floor = context.towerFloor
                 floor != null && condition.op.evaluate(floor, condition.floor)
             }
+            is RuleCondition.PlayerLevelCompare -> {
+                val lv = context.playerLevel
+                lv != null && condition.op.evaluate(lv, condition.level)
+            }
+            is RuleCondition.DefeatedCountCompare -> {
+                val defeated = context.allEnemies.count { it.hpPercent <= 0 }
+                condition.op.evaluate(defeated, condition.count)
+            }
+            is RuleCondition.TargetSlotCompare -> {
+                val target = context.selectedEnemy ?: context.allEnemies.firstOrNull { it.hpPercent > 0 }
+                target != null && condition.op.evaluate(target.targetIndex, condition.slot)
+            }
+            is RuleCondition.RoundLeftCompare -> {
+                val total = context.totalRounds
+                total != null && condition.op.evaluate((total - context.roundNumber).coerceAtLeast(0), condition.rounds)
+            }
+            is RuleCondition.RoundTotalCompare -> {
+                val total = context.totalRounds
+                total != null && condition.op.evaluate(total, condition.rounds)
+            }
+            is RuleCondition.DifficultyIs -> {
+                val cur = context.difficulty?.trim().orEmpty()
+                cur.isNotEmpty() && cur.equals(condition.difficulty.trim(), ignoreCase = true)
+            }
         }
         return if (condition.negated) !raw else raw
     }
@@ -532,14 +556,28 @@ object BattleRuleEngine {
             }
             is RuleTargetFilter.PriorityChain -> {
                 for (tier in targetFilter.tiers) {
-                    val ordered = if (tier.reverse) alive.asReversed() else alive
+                    val effectiveSort = if (tier.sortMode == TargetSortMode.TOP_DOWN && tier.reverse) {
+                        TargetSortMode.BOTTOM_UP
+                    } else {
+                        tier.sortMode
+                    }
+                    val ordered = when (effectiveSort) {
+                        TargetSortMode.TOP_DOWN -> alive
+                        TargetSortMode.BOTTOM_UP -> alive.asReversed()
+                        TargetSortMode.HP_LOW_TO_HIGH -> alive.sortedBy { it.estimatedHp ?: it.hpPercent }
+                        TargetSortMode.HP_HIGH_TO_LOW -> alive.sortedByDescending { it.estimatedHp ?: it.hpPercent }
+                        TargetSortMode.HP_PCT_LOW_TO_HIGH -> alive.sortedBy { it.hpPercent }
+                        TargetSortMode.HP_PCT_HIGH_TO_LOW -> alive.sortedByDescending { it.hpPercent }
+                    }
                     val match = ordered.firstOrNull { enemy ->
                         val nameOk = tier.nameQuery.isNullOrBlank() ||
                             enemy.name.contains(tier.nameQuery, ignoreCase = true)
                         val eliteOk = !tier.requireElite || enemy.isElite
                         val reqOk = tier.requiredEffects.all { eff -> hasMatchingEffect(enemy.effects, eff) }
                         val ignOk = tier.ignoredEffects.none { eff -> hasMatchingEffect(enemy.effects, eff) }
-                        nameOk && eliteOk && reqOk && ignOk
+                        val minSlotOk = tier.minSlot == null || enemy.targetIndex >= tier.minSlot
+                        val maxSlotOk = tier.maxSlot == null || enemy.targetIndex <= tier.maxSlot
+                        nameOk && eliteOk && reqOk && ignOk && minSlotOk && maxSlotOk
                     }
                     if (match != null) return match
                 }

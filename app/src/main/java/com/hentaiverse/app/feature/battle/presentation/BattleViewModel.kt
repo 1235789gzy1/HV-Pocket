@@ -131,6 +131,7 @@ class BattleViewModel @Inject constructor(
     private val battleWorldSession: BattleWorldSession,
     private val alertFeedbackPlayer: com.hentaiverse.app.core.system.AlertFeedbackPlayer,
     private val battleHistoryRepository: BattleHistoryRepository,
+    private val characterOverviewRepository: com.hentaiverse.app.feature.character.data.CharacterOverviewRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BattleUiState())
@@ -448,8 +449,11 @@ class BattleViewModel @Inject constructor(
             spells = page.spells,
             items = page.items,
             roundNumber = ledger.round?.current ?: 1,
+            totalRounds = ledger.round?.total,
             battleType = resolveCurrentBattleType(),
             towerFloor = resolveCurrentTowerFloor(page),
+            playerLevel = characterOverviewRepository.state.value.page?.levelNumber,
+            difficulty = characterOverviewRepository.state.value.page?.difficultyName?.takeIf { it.isNotBlank() },
         )
     }
 

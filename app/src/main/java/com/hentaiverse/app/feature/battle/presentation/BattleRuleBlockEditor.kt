@@ -126,50 +126,306 @@ private val ActionBasicBorder = Color(0xFF2F8E37)
 private val ActionAlertColor = Color(0xFFE85A6A)
 private val ActionAlertBorder = Color(0xFFBE3646)
 
+private fun btr(isZh: Boolean, zh: String, en: String): String = if (isZh) zh else en
+
+private fun RuleAlertSound.displayLabel(isZh: Boolean): String = if (isZh) labelZh else when (this) {
+    RuleAlertSound.NOTIFICATION -> "Notification"
+    RuleAlertSound.ALARM -> "Alarm"
+    RuleAlertSound.CLICK -> "Click"
+    RuleAlertSound.BEEP -> "Beep"
+}
+
 internal data class EffectPresetOption(
     val label: String,
     val iconUrl: String,
+    val enLabel: String = label,
 )
 
 internal val DEBUFF_PRESETS: List<EffectPresetOption> = listOf(
-    EffectPresetOption("陷危", "/y/e/imperil.png"),
-    EffectPresetOption("虚弱", "/y/a/0333.png"),
-    EffectPresetOption("缓慢", "/y/a/0233.png"),
-    EffectPresetOption("沉眠", "/y/a/0433.png"),
-    EffectPresetOption("沉默", "/y/a/0833.png"),
-    EffectPresetOption("盲目", "/y/a/0933.png"),
-    EffectPresetOption("混乱", "/y/a/0733.png"),
-    EffectPresetOption("枯竭", "/y/a/0133.png"),
-    EffectPresetOption("固定", "/y/a/m2082.png"),
-    EffectPresetOption("冰封肢体", "/y/e/coldslow.png"),
-    EffectPresetOption("灼烧皮肤", "/y/e/firedot.png"),
-    EffectPresetOption("破甲", "/y/e/wpn_ap.png"),
+    EffectPresetOption("陷危", "/y/e/imperil.png", "Imperiled"),
+    EffectPresetOption("虚弱", "/y/a/0333.png", "Weakened"),
+    EffectPresetOption("缓慢", "/y/a/0233.png", "Slowed"),
+    EffectPresetOption("沉眠", "/y/a/0433.png", "Asleep"),
+    EffectPresetOption("沉默", "/y/a/0833.png", "Silenced"),
+    EffectPresetOption("盲目", "/y/a/0933.png", "Blinded"),
+    EffectPresetOption("混乱", "/y/a/0733.png", "Confused"),
+    EffectPresetOption("枯竭", "/y/a/0133.png", "Drained"),
+    EffectPresetOption("固定", "/y/a/m2082.png", "Immobilized"),
+    EffectPresetOption("冰封肢体", "/y/e/coldslow.png", "Freezing Limbs"),
+    EffectPresetOption("灼烧皮肤", "/y/e/firedot.png", "Searing Skin"),
+    EffectPresetOption("破甲", "/y/e/wpn_ap.png", "Penetrated Armor"),
 )
 
 internal val BUFF_PRESETS: List<EffectPresetOption> = listOf(
-    EffectPresetOption("引导", "/y/e/channeling.png"),
-    EffectPresetOption("生命火花", "/y/e/sparklife.png"),
-    EffectPresetOption("细胞活化", "/y/e/regen.png"),
-    EffectPresetOption("加速", "/y/e/haste.png"),
-    EffectPresetOption("守护", "/y/e/protection.png"),
-    EffectPresetOption("影纱", "/y/e/shadowveil.png"),
-    EffectPresetOption("吸收结界", "/y/e/absorb.png"),
-    EffectPresetOption("灵力盾", "/y/e/spiritshield.png"),
-    EffectPresetOption("奥术集中", "/y/e/arcanemeditation.png"),
-    EffectPresetOption("觅心者", "/y/e/heartseeker.png"),
-    EffectPresetOption("海扁（泡泡糖）", "/y/e/kickingass.png"),
-    EffectPresetOption("御谜士的祝福", "/y/e/riddlemaster.png"),
-    EffectPresetOption("生命恢复", "/y/e/healthpot.png"),
-    EffectPresetOption("魔力恢复", "/y/e/manapot.png"),
-    EffectPresetOption("灵力恢复", "/y/e/spiritpot.png"),
-    EffectPresetOption("火焰注入", "/y/e/infusion_fire.png"),
-    EffectPresetOption("冰霜缠绕", "/y/e/infusion_cold.png"),
-    EffectPresetOption("雷电缠身", "/y/e/infusion_elec.png"),
-    EffectPresetOption("暴风环绕", "/y/e/infusion_wind.png"),
-    EffectPresetOption("神圣附体", "/y/e/infusion_holy.png"),
-    EffectPresetOption("黑暗笼罩", "/y/e/infusion_dark.png"),
-    EffectPresetOption("魔力回流", "/y/e/ethertap.png"),
+    EffectPresetOption("引导", "/y/e/channeling.png", "Channeling"),
+    EffectPresetOption("生命火花", "/y/e/sparklife.png", "Spark of Life"),
+    EffectPresetOption("细胞活化", "/y/e/regen.png", "Regen"),
+    EffectPresetOption("加速", "/y/e/haste.png", "Haste"),
+    EffectPresetOption("守护", "/y/e/protection.png", "Protection"),
+    EffectPresetOption("影纱", "/y/e/shadowveil.png", "Shadow Veil"),
+    EffectPresetOption("吸收结界", "/y/e/absorb.png", "Absorb"),
+    EffectPresetOption("灵力盾", "/y/e/spiritshield.png", "Spirit Shield"),
+    EffectPresetOption("奥术集中", "/y/e/arcanemeditation.png", "Arcane Focus"),
+    EffectPresetOption("觅心者", "/y/e/heartseeker.png", "Heartseeker"),
+    EffectPresetOption("海扁（泡泡糖）", "/y/e/kickingass.png", "Kicking Ass"),
+    EffectPresetOption("御谜士的祝福", "/y/e/riddlemaster.png", "Riddlemaster's Blessing"),
+    EffectPresetOption("生命恢复", "/y/e/healthpot.png", "Health Restoration"),
+    EffectPresetOption("魔力恢复", "/y/e/manapot.png", "Mana Restoration"),
+    EffectPresetOption("灵力恢复", "/y/e/spiritpot.png", "Spirit Restoration"),
+    EffectPresetOption("火焰注入", "/y/e/infusion_fire.png", "Fire Infusion"),
+    EffectPresetOption("冰霜缠绕", "/y/e/infusion_cold.png", "Cold Infusion"),
+    EffectPresetOption("雷电缠身", "/y/e/infusion_elec.png", "Elec Infusion"),
+    EffectPresetOption("暴风环绕", "/y/e/infusion_wind.png", "Wind Infusion"),
+    EffectPresetOption("神圣附体", "/y/e/infusion_holy.png", "Holy Infusion"),
+    EffectPresetOption("黑暗笼罩", "/y/e/infusion_dark.png", "Dark Infusion"),
+    EffectPresetOption("魔力回流", "/y/e/ethertap.png", "Ether Tap"),
 )
+
+private val WEAPON_CAT_ZH_TO_EN: Map<String, String> = mapOf(
+    "法杖" to "Staff",
+    "单手武器" to "1H Weapon",
+    "双手武器" to "2H Weapon",
+    "盾牌" to "Shield",
+    "空手/无" to "None / Unarmed",
+    "小圆盾" to "Buckler",
+    "鸢盾" to "Kite Shield",
+    "力场盾" to "Force Shield",
+    "斧" to "Axe",
+    "棍" to "Club",
+    "西洋剑" to "Rapier",
+    "短剑" to "Shortsword",
+    "胁差" to "Wakizashi",
+    "匕首" to "Dagger",
+    "长剑" to "Longsword",
+    "太刀" to "Katana",
+    "刺剑" to "Estoc",
+    "战锤" to "Mace",
+    "镰刀" to "Scythe",
+    "战斧" to "Battleaxe",
+    "长戟" to "Halberd",
+)
+
+private fun displayWeaponCategoryLocal(raw: String, isZh: Boolean): String {
+    if (isZh) return displayWeaponCategory(raw)
+    val trimmed = raw.trim()
+    return WEAPON_CAT_ZH_TO_EN[trimmed] ?: trimmed
+}
+
+private fun displayEquipAffixLocal(raw: String, isPrefix: Boolean, language: String, isZh: Boolean): String {
+    if (isZh) return HvDictionary.equipment(raw, language)
+    val trimmed = raw.trim()
+    val dict = if (isPrefix) EquipmentDictZh.prefixes else EquipmentDictZh.suffixes
+    val matchedEn = dict.entries.firstOrNull { it.value == trimmed }?.key
+    if (matchedEn != null) {
+        return matchedEn.split(" ").joinToString(" ") { w ->
+            w.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+        }
+    }
+    return trimmed
+}
+
+private fun displayEffectLocalized(raw: String, language: String, isZh: Boolean): String {
+    if (isZh) return BattleLogTranslator.displayEffectName(raw, language)
+    val trimmed = raw.trim()
+    (DEBUFF_PRESETS + BUFF_PRESETS)
+        .firstOrNull { it.label.equals(trimmed, ignoreCase = true) }
+        ?.let { return it.enLabel }
+    return BattleLogTranslator.displayEffectName(trimmed, language)
+}
+
+private fun displayVitalKindLocal(kind: VitalKind, isZh: Boolean): String = if (isZh) {
+    displayVitalKind(kind)
+} else {
+    when (kind) {
+        VitalKind.HP -> "HP"
+        VitalKind.MP -> "MP"
+        VitalKind.SP -> "SP"
+        VitalKind.OVERCHARGE -> "OC"
+    }
+}
+
+private fun displayItemCategoryLocal(catKey: String, isZh: Boolean): String = when (catKey) {
+    "已携带" -> btr(isZh, "已携带", "Equipped")
+    "全部" -> btr(isZh, "全部", "All")
+    "宝石" -> btr(isZh, "宝石", "Gems")
+    "回复品" -> btr(isZh, "回复品", "Restoratives")
+    "魔药" -> btr(isZh, "魔药", "Infusions")
+    "卷轴" -> btr(isZh, "卷轴", "Scrolls")
+    else -> catKey
+}
+
+private fun formatTargetFilterLocal(filter: RuleTargetFilter?, language: String, isZh: Boolean): String = when (filter) {
+    null -> ""
+    is RuleTargetFilter.ByEffect -> {
+        val eff = displayEffectLocalized(filter.effectName, language, isZh)
+        if (isZh) {
+            val yn = if (filter.negated) "无" else "有"
+            "【选${yn}「$eff」怪】"
+        } else {
+            val yn = if (filter.negated) "without" else "with"
+            "[Target $yn $eff]"
+        }
+    }
+    RuleTargetFilter.LowestHp -> btr(isZh, "【选血量最低怪】", "[Lowest HP]")
+    RuleTargetFilter.HighestHp -> btr(isZh, "【选血量最高怪】", "[Highest HP]")
+    RuleTargetFilter.Elite -> btr(isZh, "【选精英怪】", "[Elite]")
+    is RuleTargetFilter.ByPosition -> if (isZh) {
+        if (filter.reverse) "【选倒数第${filter.index}怪】" else "【选正序第${filter.index}怪】"
+    } else {
+        if (filter.reverse) "[Slot #${filter.index} from end]" else "[Slot #${filter.index}]"
+    }
+    is RuleTargetFilter.PriorityChain -> btr(
+        isZh,
+        "【优先选怪(${filter.tiers.size}级)】",
+        "[Priority (${filter.tiers.size} tiers)]",
+    )
+}
+
+private fun formatConditionLocal(c: RuleCondition, language: String, isZh: Boolean): String {
+    val yn = if (c.negated) btr(isZh, "否", "No") else btr(isZh, "是", "Yes")
+    return when (c) {
+        is RuleCondition.WeaponCategoryIs -> "${btr(isZh, "主手", "Main")} $yn ${displayWeaponCategoryLocal(c.category, isZh)}"
+        is RuleCondition.WeaponPrefixIs -> "${btr(isZh, "主手前缀", "Main Prefix")} $yn ${displayEquipAffixLocal(c.prefix, true, language, isZh)}"
+        is RuleCondition.WeaponSuffixIs -> "${btr(isZh, "主手后缀", "Main Suffix")} $yn ${displayEquipAffixLocal(c.suffix, false, language, isZh)}"
+        is RuleCondition.OffHandCategoryIs -> "${btr(isZh, "副手", "Offhand")} $yn ${displayWeaponCategoryLocal(c.category, isZh)}"
+        is RuleCondition.OffHandPrefixIs -> "${btr(isZh, "副手前缀", "Offhand Prefix")} $yn ${displayEquipAffixLocal(c.prefix, true, language, isZh)}"
+        is RuleCondition.OffHandSuffixIs -> "${btr(isZh, "副手后缀", "Offhand Suffix")} $yn ${displayEquipAffixLocal(c.suffix, false, language, isZh)}"
+        is RuleCondition.TargetHasEffect -> "${btr(isZh, "怪物", "Target")} $yn ${displayEffectLocalized(c.effectName, language, isZh)}"
+        is RuleCondition.TargetHpCompare -> "${btr(isZh, "怪物HP", "Target HP")} ${c.op.symbol} ${c.percent}%"
+        is RuleCondition.TargetIsElite -> "${btr(isZh, "怪物", "Target")} $yn ${btr(isZh, "精英", "Elite")}"
+        is RuleCondition.PlayerHasEffect -> "${btr(isZh, "自身", "Self")} $yn ${displayEffectLocalized(c.effectName, language, isZh)}"
+        is RuleCondition.PlayerVitalCompare -> "${btr(isZh, "自身", "Self ")}${displayVitalKindLocal(c.vital, isZh)} ${c.op.symbol} ${c.percent}%"
+        is RuleCondition.PlayerSparkTriggered -> "${btr(isZh, "生命火花", "Spark of Life")} $yn ${btr(isZh, "已触发", "Triggered")}"
+        is RuleCondition.EnemyCountCompare -> "${btr(isZh, "存活怪数", "Alive Enemies")} ${c.op.symbol} ${c.count}"
+        is RuleCondition.SkillReady -> "${btr(isZh, "技能可用", "Skill Ready")} $yn ${displayEffectLocalized(c.skillQuery, language, isZh)}"
+        is RuleCondition.AllEnemiesHaveEffect -> {
+            val eff = displayEffectLocalized(c.effectName, language, isZh)
+            if (c.negated) {
+                btr(isZh, "存在怪物缺少 $eff", "Any enemy lacks $eff")
+            } else {
+                btr(isZh, "所有怪物都有 $eff", "All enemies have $eff")
+            }
+        }
+        is RuleCondition.PlayerEffectDurationCompare ->
+            "${btr(isZh, "自身", "Self ")}${displayEffectLocalized(c.effectName, language, isZh)} ${c.op.symbol} ${c.turns}T"
+        is RuleCondition.TargetEffectDurationCompare ->
+            "${btr(isZh, "怪物", "Target ")}${displayEffectLocalized(c.effectName, language, isZh)} ${c.op.symbol} ${c.turns}T"
+        is RuleCondition.PlayerSpiritActive -> "${btr(isZh, "灵动架势", "Spirit Stance")} $yn ${btr(isZh, "已开启", "Active")}"
+        is RuleCondition.RoundCompare -> if (isZh) "轮次 ${c.op.symbol} 第${c.round}轮" else "Round ${c.op.symbol} ${c.round}"
+        is RuleCondition.TargetNameMatches -> "${btr(isZh, "怪物名称", "Target Name")} $yn ${c.nameQuery}"
+        is RuleCondition.BattleTypeIs -> {
+            val label = BattleType.fromQuery(c.battleType)?.label(isZh) ?: c.battleType
+            "${btr(isZh, "战局", "Battle")} $yn $label"
+        }
+        is RuleCondition.EliteCountCompare -> "${btr(isZh, "精英数", "Elites")} ${c.op.symbol} ${c.count}"
+        is RuleCondition.TowerFloorCompare -> if (isZh) "塔层 ${c.op.symbol} 第${c.floor}层" else "Floor ${c.op.symbol} ${c.floor}"
+        is RuleCondition.PlayerLevelCompare -> "${btr(isZh, "等级", "Lv.")} ${c.op.symbol} ${c.level}"
+        is RuleCondition.DefeatedCountCompare -> "${btr(isZh, "已击杀", "Defeated")} ${c.op.symbol} ${c.count}"
+        is RuleCondition.TargetSlotCompare -> "${btr(isZh, "站位", "Slot")} ${c.op.symbol} #${c.slot}"
+        is RuleCondition.RoundLeftCompare -> "${btr(isZh, "剩余轮次", "Rounds Left")} ${c.op.symbol} ${c.rounds}"
+        is RuleCondition.RoundTotalCompare -> "${btr(isZh, "总轮次", "Total Rounds")} ${c.op.symbol} ${c.rounds}"
+        is RuleCondition.DifficultyIs -> "${btr(isZh, "难度", "Difficulty")} $yn ${c.difficulty}"
+    }
+}
+
+private fun formatActionLocal(a: RuleAction, language: String, isZh: Boolean): String = when (a) {
+    is RuleAction.CastSkill -> {
+        val t = formatTargetFilterLocal(a.targetFilter, language, isZh)
+        val s = displayEffectLocalized(a.skillQuery, language, isZh)
+        if (t.isNotBlank()) "${btr(isZh, "释放", "Cast")} $s $t" else "${btr(isZh, "释放", "Cast")} $s"
+    }
+    is RuleAction.CastSequence -> {
+        val t = formatTargetFilterLocal(a.targetFilter, language, isZh)
+        val seq = a.skillQueries.joinToString(" → ") { q ->
+            val canonical = BattleMacroEngine.canonicalizeItemQuery(q)
+            val isItem = BattleMacroEngine.ALL_BATTLE_ITEMS.any { it.nameEn.equals(canonical, ignoreCase = true) }
+            if (isItem) HvDictionary.item(canonical, language) else displayEffectLocalized(q, language, isZh)
+        }
+        if (t.isNotBlank()) "${btr(isZh, "顺序", "Seq")}: $seq $t" else "${btr(isZh, "顺序", "Seq")}: $seq"
+    }
+    is RuleAction.UseItem -> {
+        val canonical = BattleMacroEngine.canonicalizeItemQuery(a.itemQuery)
+        val slot = a.slotKey?.takeIf { it.isNotBlank() }?.let { "[${EquippedBattleItemsCache.formatSlotLabel(it)}] " }.orEmpty()
+        "${btr(isZh, "使用", "Use")} $slot${HvDictionary.item(canonical, language)}"
+    }
+    is RuleAction.UseItemsBatch -> {
+        val items = a.itemQueries.joinToString(" + ") { q ->
+            HvDictionary.item(BattleMacroEngine.canonicalizeItemQuery(q), language)
+        }
+        "${btr(isZh, "同时使用", "Batch Use")}: $items"
+    }
+    is RuleAction.BasicAction -> {
+        val m = when (a.mode.lowercase()) {
+            "attack" -> btr(isZh, "普通攻击", "Attack")
+            "spirit" -> btr(isZh, "灵动架势", "Spirit Stance")
+            "defend" -> btr(isZh, "防御", "Defend")
+            "focus" -> btr(isZh, "专注", "Focus")
+            else -> a.mode
+        }
+        val t = formatTargetFilterLocal(a.targetFilter, language, isZh)
+        if (t.isNotBlank()) "$m $t" else m
+    }
+    is RuleAction.GuiAlert -> "${btr(isZh, "弹窗", "Alert")}: [${a.title}] ${a.message}"
+    is RuleAction.GuiToast -> "${btr(isZh, "提示", "Toast")}: ${a.message}"
+    is RuleAction.PauseHoldAttack -> btr(isZh, "暂停长按连击", "Pause Hold-Attack")
+    is RuleAction.StopAllLoops -> btr(isZh, "停止所有循环", "Stop All Loops")
+    is RuleAction.PlaySound -> "🔊 ${RuleAlertSound.fromName(a.sound).displayLabel(isZh)} (${a.volumePercent}%)"
+    is RuleAction.Vibrate -> "📳 ${btr(isZh, "振动", "Vibrate")} ${a.durationMs}ms"
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LocalizedEffectPresetStrip(
+    options: List<EffectPresetOption>,
+    selectedLabel: String,
+    isZh: Boolean,
+    onPick: (String) -> Unit,
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        options.forEach { opt ->
+            val selected = selectedLabel.equals(opt.label, ignoreCase = true) ||
+                selectedLabel.equals(opt.enLabel, ignoreCase = true)
+            val disp = if (isZh) opt.label else opt.enLabel
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                ),
+                modifier = Modifier.clickable { onPick(opt.label) },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (opt.iconUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = fullHvUrl(opt.iconUrl),
+                            contentDescription = disp,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(RoundedCornerShape(4.dp)),
+                        )
+                    }
+                    Text(
+                        text = disp,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
 
 private fun resolveEffectIconUrl(effectQuery: String): String? {
     val q = effectQuery.trim().lowercase()
@@ -579,6 +835,7 @@ fun BattleRuleEditPage(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
+    val isZh = language.startsWith("zh")
     val isEditing = existingRule != null
 
     var rootRule by remember(existingRule?.id) {
@@ -705,14 +962,14 @@ fun BattleRuleEditPage(
                 },
                 actions = {
                     IconButton(onClick = { undo() }, enabled = undoStack.isNotEmpty()) {
-                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "撤销")
+                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = btr(isZh, "撤销", "Undo"))
                     }
                     IconButton(onClick = { redo() }, enabled = redoStack.isNotEmpty()) {
-                        Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "重做")
+                        Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = btr(isZh, "重做", "Redo"))
                     }
                     TextButton(
                         onClick = {
-                            onSave(rootRule.copy(name = rootRule.name.trim().ifBlank { "自定义规则" }))
+                            onSave(rootRule.copy(name = rootRule.name.trim().ifBlank { btr(isZh, "自定义规则", "Custom Rule") }))
                         },
                     ) {
                         Text(stringResource(R.string.eqa_confirm), fontWeight = FontWeight.Bold)
@@ -736,7 +993,7 @@ fun BattleRuleEditPage(
                 value = rootRule.name,
                 onValueChange = { rootRule = rootRule.copy(name = it) },
                 label = { Text(stringResource(R.string.battle_rule_name_label)) },
-                placeholder = { Text("例如：疾风法杖半自动循环 / 三长效+法师魔药") },
+                placeholder = { Text(btr(isZh, "例如：疾风法杖半自动循环 / 三长效+法师魔药", "e.g., Tempestuous Staff Loop / Buffs + Infusion")) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -764,19 +1021,19 @@ fun BattleRuleEditPage(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "触发方式",
+                            text = btr(isZh, "触发方式", "Trigger"),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                         )
                         FilterChip(
                             selected = rootRule.triggerKind == RuleTriggerKind.ENEMY_TAP,
                             onClick = { commitRuleChange(rootRule.copy(triggerKind = RuleTriggerKind.ENEMY_TAP)) },
-                            label = { Text("点击怪物触发", style = MaterialTheme.typography.labelSmall) },
+                            label = { Text(btr(isZh, "点击怪物触发", "Tap Enemy"), style = MaterialTheme.typography.labelSmall) },
                         )
                         FilterChip(
                             selected = rootRule.triggerKind == RuleTriggerKind.CUSTOM_BUTTON,
                             onClick = { commitRuleChange(rootRule.copy(triggerKind = RuleTriggerKind.CUSTOM_BUTTON)) },
-                            label = { Text("战斗快捷按钮", style = MaterialTheme.typography.labelSmall) },
+                            label = { Text(btr(isZh, "战斗快捷按钮", "Quick Button"), style = MaterialTheme.typography.labelSmall) },
                         )
                     }
 
@@ -784,8 +1041,8 @@ fun BattleRuleEditPage(
                         OutlinedTextField(
                             value = rootRule.buttonLabel,
                             onValueChange = { rootRule = rootRule.copy(buttonLabel = it) },
-                            label = { Text("按钮名称（留空则使用规则名称）") },
-                            placeholder = { Text("例如：三长效+法师魔药") },
+                            label = { Text(btr(isZh, "按钮名称（留空则使用规则名称）", "Button Label (uses rule name if blank)")) },
+                            placeholder = { Text(btr(isZh, "例如：三长效+法师魔药", "e.g., Triple Draught + Infusion")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -794,19 +1051,19 @@ fun BattleRuleEditPage(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = "触发手势",
+                                text = btr(isZh, "触发手势", "Gesture"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             FilterChip(
                                 selected = rootRule.buttonGestureMode == ButtonGestureMode.TAP_COUNT,
                                 onClick = { commitRuleChange(rootRule.copy(buttonGestureMode = ButtonGestureMode.TAP_COUNT)) },
-                                label = { Text("点击 X 次", style = MaterialTheme.typography.labelSmall) },
+                                label = { Text(btr(isZh, "点击 X 次", "Tap X Times"), style = MaterialTheme.typography.labelSmall) },
                             )
                             FilterChip(
                                 selected = rootRule.buttonGestureMode == ButtonGestureMode.LONG_PRESS,
                                 onClick = { commitRuleChange(rootRule.copy(buttonGestureMode = ButtonGestureMode.LONG_PRESS)) },
-                                label = { Text("长按 X 秒", style = MaterialTheme.typography.labelSmall) },
+                                label = { Text(btr(isZh, "长按 X 秒", "Hold X Sec"), style = MaterialTheme.typography.labelSmall) },
                             )
                         }
                         if (rootRule.buttonGestureMode == ButtonGestureMode.TAP_COUNT) {
@@ -820,7 +1077,7 @@ fun BattleRuleEditPage(
                                         rootRule = rootRule.copy(buttonTapCount = parsed)
                                     }
                                 },
-                                label = { Text("点击次数（1=单击触发，≥2 需 3 秒内连点确认）") },
+                                label = { Text(btr(isZh, "点击次数（1=单击触发，≥2 需 3 秒内连点确认）", "Tap Count (1=single tap, ≥2=multi-tap within 3s)")) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -844,13 +1101,17 @@ fun BattleRuleEditPage(
                                         rootRule = rootRule.copy(buttonHoldSeconds = parsed)
                                     }
                                 },
-                                label = { Text("长按时长（秒，支持小数如 0.8 / 1.5 / 3）") },
+                                label = { Text(btr(isZh, "长按时长（秒，支持小数如 0.8 / 1.5 / 3）", "Hold Duration (seconds, e.g. 0.8 / 1.5 / 3)")) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
                         Text(
-                            text = "按钮触发时会依次执行：本节点提醒/振动 → 所有命中的子如果分支 → 本节点剩余战斗动作（非常适合「法杖前缀自动补魔药 + 同时喝三长效饮剂」）。",
+                            text = btr(
+                                isZh,
+                                "按钮触发时会依次执行：本节点提醒/振动 → 所有命中的子如果分支 → 本节点剩余战斗动作（非常适合「法杖前缀自动补魔药 + 同时喝三长效饮剂」）。",
+                                "When pressed, executes in order: this block's alerts/vibration → all matching Sub-If branches → this block's remaining battle actions (great for staff-prefix infusion + draught batch).",
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -859,7 +1120,11 @@ fun BattleRuleEditPage(
             }
 
             Text(
-                text = "长按拖动可调整位置（拖回原位松手即可取消）；点选后再次点自身或「取消」可放下；右上角支持随时撤销 / 重做。",
+                text = btr(
+                    isZh,
+                    "长按拖动可调整位置（拖回原位松手即可取消）；点选后再次点自身或「取消」可放下；右上角支持随时撤销 / 重做。",
+                    "Long-press and drag to reorder (release over original spot to cancel); tap again or Cancel to deselect; Undo / Redo available in top-right.",
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -874,9 +1139,9 @@ fun BattleRuleEditPage(
                 ) {
                     Text(
                         text = if (hasTarget) {
-                            "已瞄准目标：松手交换 / 移入位置"
+                            btr(isZh, "已瞄准目标：松手交换 / 移入位置", "Target locked: release to swap / move")
                         } else {
-                            "拖动中：松手放回原位（不会改变位置）"
+                            btr(isZh, "拖动中：松手放回原位（不会改变位置）", "Dragging: release here to return to original position")
                         },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
@@ -887,9 +1152,9 @@ fun BattleRuleEditPage(
             } else {
             swapSelection?.let { sel ->
                 val bannerText = when (sel) {
-                    is RuleSwapSelection.Node -> "已选中层级：点按另一个「如果 / 子如果」顶盖交换；再点自身或「取消」放回原位"
-                    is RuleSwapSelection.Condition -> "已选中触发器：点按目标交换/移入；再点自身或「取消」放回原位"
-                    is RuleSwapSelection.Action -> "已选中操作：点按目标交换/移入；再点自身或「取消」放回原位"
+                    is RuleSwapSelection.Node -> btr(isZh, "已选中层级：点按另一个「如果 / 子如果」顶盖交换；再点自身或「取消」放回原位", "Block selected: tap another If/Sub-If header to swap; tap itself or Cancel to release")
+                    is RuleSwapSelection.Condition -> btr(isZh, "已选中触发器：点按目标交换/移入；再点自身或「取消」放回原位", "Condition selected: tap target to swap/move; tap itself or Cancel to release")
+                    is RuleSwapSelection.Action -> btr(isZh, "已选中操作：点按目标交换/移入；再点自身或「取消」放回原位", "Action selected: tap target to swap/move; tap itself or Cancel to release")
                 }
                 Surface(
                     shape = RoundedCornerShape(10.dp),
@@ -913,7 +1178,7 @@ fun BattleRuleEditPage(
                             onClick = { swapSelection = null },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         ) {
-                            Text("取消", style = MaterialTheme.typography.labelSmall)
+                            Text(btr(isZh, "取消", "Cancel"), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -992,7 +1257,11 @@ fun BattleRuleEditPage(
                         val encoded = com.hentaiverse.app.feature.battle.data.BattleRuleCodec.encodeRule(node)
                         val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                         cm?.setPrimaryClip(android.content.ClipData.newPlainText("HV Rule Block", encoded))
-                        android.widget.Toast.makeText(context, "已复制该积木到剪贴板", android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(
+                            context,
+                            btr(isZh, "已复制该积木到剪贴板", "Block copied to clipboard"),
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
                     }
                 },
                 onRequestExtractNode = { nodeId ->
@@ -1071,7 +1340,7 @@ fun BattleRuleEditPage(
 
             Button(
                 onClick = {
-                    onSave(rootRule.copy(name = rootRule.name.trim().ifBlank { "自定义规则" }))
+                    onSave(rootRule.copy(name = rootRule.name.trim().ifBlank { btr(isZh, "自定义规则", "Custom Rule") }))
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -1142,11 +1411,23 @@ fun BattleRuleEditPage(
     pendingDelete?.let { request ->
         val (title, body) = when (request) {
             is PendingRuleDelete.Node ->
-                "删除整块积木" to "将删除这个「如果」积木及其内部全部触发器与动作，无法撤销。"
+                btr(isZh, "删除整块积木", "Delete Block") to btr(
+                    isZh,
+                    "将删除这个「如果」积木及其内部全部触发器与动作，无法撤销。",
+                    "Delete this If block along with all its conditions, nested blocks, and actions?",
+                )
             is PendingRuleDelete.Condition ->
-                "删除触发器" to "将删除这个触发器条件，规则的其他部分保持不变。"
+                btr(isZh, "删除触发器", "Delete Condition") to btr(
+                    isZh,
+                    "将删除这个触发器条件，规则的其他部分保持不变。",
+                    "Delete this condition? The rest of the rule remains unchanged.",
+                )
             is PendingRuleDelete.Action ->
-                "删除执行动作" to "将删除这个执行动作，规则的其他部分保持不变。"
+                btr(isZh, "删除执行动作", "Delete Action") to btr(
+                    isZh,
+                    "将删除这个执行动作，规则的其他部分保持不变。",
+                    "Delete this action? The rest of the rule remains unchanged.",
+                )
         }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { pendingDelete = null },
@@ -1174,11 +1455,11 @@ fun BattleRuleEditPage(
                         pendingDelete = null
                     },
                 ) {
-                    Text("删除", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                    Text(btr(isZh, "删除", "Delete"), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
+                TextButton(onClick = { pendingDelete = null }) { Text(btr(isZh, "取消", "Cancel")) }
             },
         )
     }
@@ -1186,23 +1467,27 @@ fun BattleRuleEditPage(
     // 拆分为独立顶层规则弹窗
     pendingExtractNode?.let { node ->
         var newName by remember(node.id) {
-            mutableStateOf(node.name.ifBlank { "拆分规则" })
+            mutableStateOf(node.name.ifBlank { btr(isZh, "拆分规则", "Extracted Rule") })
         }
         var removeFromCurrent by remember(node.id) { mutableStateOf(true) }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { pendingExtractNode = null },
-            title = { Text("拆分为独立规则", fontWeight = FontWeight.Bold) },
+            title = { Text(btr(isZh, "拆分为独立规则", "Extract as Standalone Rule"), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "将该子积木拆出为一条独立的顶层规则（可单独开关或改成快捷按钮）：",
+                        text = btr(
+                            isZh,
+                            "将该子积木拆出为一条独立的顶层规则（可单独开关或改成快捷按钮）：",
+                            "Extract this sub-block into a standalone top-level rule (can be toggled or turned into a quick button):",
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     OutlinedTextField(
                         value = newName,
                         onValueChange = { newName = it },
-                        label = { Text("独立规则名称") },
+                        label = { Text(btr(isZh, "独立规则名称", "Standalone Rule Name")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -1214,7 +1499,7 @@ fun BattleRuleEditPage(
                             checked = removeFromCurrent,
                             onCheckedChange = { removeFromCurrent = it },
                         )
-                        Text("拆分后从当前大积木中移出", style = MaterialTheme.typography.bodySmall)
+                        Text(btr(isZh, "拆分后从当前大积木中移出", "Remove from current block after extracting"), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             },
@@ -1222,7 +1507,7 @@ fun BattleRuleEditPage(
                 TextButton(
                     onClick = {
                         val standalone = cloneRuleWithFreshIds(node).copy(
-                            name = newName.trim().ifBlank { "拆分规则" },
+                            name = newName.trim().ifBlank { btr(isZh, "拆分规则", "Extracted Rule") },
                             enabled = true,
                         )
                         onExtractStandaloneRule(standalone)
@@ -1231,17 +1516,17 @@ fun BattleRuleEditPage(
                         }
                         android.widget.Toast.makeText(
                             context,
-                            "已拆分为独立规则「${standalone.name}」",
+                            btr(isZh, "已拆分为独立规则「${standalone.name}」", "Extracted as rule \"${standalone.name}\""),
                             android.widget.Toast.LENGTH_SHORT,
                         ).show()
                         pendingExtractNode = null
                     },
                 ) {
-                    Text("确认拆分", fontWeight = FontWeight.Bold)
+                    Text(btr(isZh, "确认拆分", "Extract"), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingExtractNode = null }) { Text("取消") }
+                TextButton(onClick = { pendingExtractNode = null }) { Text(btr(isZh, "取消", "Cancel")) }
             },
         )
     }
@@ -1254,7 +1539,7 @@ fun BattleRuleEditPage(
         var deleteSourceAfterMerge by remember(parentId) { mutableStateOf(false) }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { mergeTargetParentId = null },
-            title = { Text("塞入 / 合并子积木", fontWeight = FontWeight.Bold) },
+            title = { Text(btr(isZh, "塞入 / 合并子积木", "Insert / Merge Sub-Block"), fontWeight = FontWeight.Bold) },
             text = {
                 Column(
                     modifier = Modifier
@@ -1277,26 +1562,26 @@ fun BattleRuleEditPage(
                                 )
                                 android.widget.Toast.makeText(
                                     context,
-                                    "已从剪贴板塞入 ${fresh.size} 个子积木",
+                                    btr(isZh, "已从剪贴板塞入 ${fresh.size} 个子积木", "Inserted ${fresh.size} sub-block(s) from clipboard"),
                                     android.widget.Toast.LENGTH_SHORT,
                                 ).show()
                                 mergeTargetParentId = null
                             }.onFailure {
                                 android.widget.Toast.makeText(
                                     context,
-                                    "剪贴板里没有有效的规则积木 JSON",
+                                    btr(isZh, "剪贴板里没有有效的规则积木 JSON", "No valid rule block JSON found in clipboard"),
                                     android.widget.Toast.LENGTH_SHORT,
                                 ).show()
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("📋 从剪贴板粘贴子积木", fontWeight = FontWeight.Bold)
+                        Text(btr(isZh, "📋 从剪贴板粘贴子积木", "📋 Paste Sub-Block from Clipboard"), fontWeight = FontWeight.Bold)
                     }
 
                     if (otherRules.isNotEmpty()) {
                         Text(
-                            text = "或从现有规则列表中挑选塞入：",
+                            text = btr(isZh, "或从现有规则列表中挑选塞入：", "Or pick an existing rule to insert:"),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                         )
@@ -1308,7 +1593,7 @@ fun BattleRuleEditPage(
                                 checked = deleteSourceAfterMerge,
                                 onCheckedChange = { deleteSourceAfterMerge = it },
                             )
-                            Text("塞入后删除原顶层规则（移动合并）", style = MaterialTheme.typography.bodySmall)
+                            Text(btr(isZh, "塞入后删除原顶层规则（移动合并）", "Delete source rule after inserting (move & merge)"), style = MaterialTheme.typography.bodySmall)
                         }
                         otherRules.forEach { src ->
                             Surface(
@@ -1327,9 +1612,10 @@ fun BattleRuleEditPage(
                                         if (deleteSourceAfterMerge) {
                                             onDeleteMergedSourceRule(src.id)
                                         }
+                                        val srcName = src.name.ifBlank { btr(isZh, "未命名规则", "Untitled Rule") }
                                         android.widget.Toast.makeText(
                                             context,
-                                            "已将「${src.name.ifBlank { "未命名规则" }}」塞入当前积木",
+                                            btr(isZh, "已将「$srcName」塞入当前积木", "Inserted \"$srcName\" into current block"),
                                             android.widget.Toast.LENGTH_SHORT,
                                         ).show()
                                         mergeTargetParentId = null
@@ -1341,13 +1627,13 @@ fun BattleRuleEditPage(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Text(
-                                        text = src.name.ifBlank { "未命名规则" },
+                                        text = src.name.ifBlank { btr(isZh, "未命名规则", "Untitled Rule") },
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.weight(1f),
                                     )
                                     Text(
-                                        text = "塞入 →",
+                                        text = btr(isZh, "塞入 →", "Insert →"),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.Bold,
@@ -1359,7 +1645,7 @@ fun BattleRuleEditPage(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { mergeTargetParentId = null }) { Text("关闭") }
+                TextButton(onClick = { mergeTargetParentId = null }) { Text(btr(isZh, "关闭", "Close")) }
             },
         )
     }
@@ -1398,6 +1684,7 @@ private fun RuleCBlockNode(
     onLongPressAction: (String) -> Unit,
     onTapActionForSwap: (String) -> Unit,
 ) {
+    val isZh = language.startsWith("zh")
     val (blockColor, borderColor) = if (node.repeatInRound) {
         Color(0xFF00838F) to Color(0xFF005662)
     } else {
@@ -1515,9 +1802,9 @@ private fun RuleCBlockNode(
                     ) {
                         Text(
                             text = when {
-                                node.repeatInRound -> "🔁 循环判断(本轮)"
-                                isRoot -> "如果"
-                                else -> "子如果"
+                                node.repeatInRound -> btr(isZh, "🔁 循环判断(本轮)", "🔁 Loop (Round)")
+                                isRoot -> btr(isZh, "如果", "If")
+                                else -> btr(isZh, "子如果", "Sub-If")
                             },
                             color = Color.White,
                             fontWeight = FontWeight.ExtraBold,
@@ -1533,7 +1820,11 @@ private fun RuleCBlockNode(
                             modifier = Modifier.clickable { onToggleRepeatInRound(node.id) },
                         ) {
                             Text(
-                                text = if (node.repeatInRound) "换轮即停 · 切单次" else "🔁 改循环",
+                                text = if (node.repeatInRound) {
+                                    btr(isZh, "换轮即停 · 切单次", "Stops Next Round · Once")
+                                } else {
+                                    btr(isZh, "🔁 改循环", "🔁 Loop")
+                                },
                                 color = if (node.repeatInRound) Color(0xFF64FFDA) else Color.White.copy(alpha = 0.92f),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -1546,7 +1837,7 @@ private fun RuleCBlockNode(
                                 color = Color(0xFF64FFDA),
                             ) {
                                 Text(
-                                    text = "松手交换",
+                                    text = btr(isZh, "松手交换", "Release to Swap"),
                                     color = Color(0xFF00382E),
                                     fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.labelSmall,
@@ -1561,7 +1852,11 @@ private fun RuleCBlockNode(
                                 modifier = Modifier.clickable { onToggleLogic(node.id) },
                             ) {
                                 Text(
-                                    text = if (node.logic == ConditionLogic.ALL) "且（全满足）" else "或（任一满足）",
+                                    text = if (node.logic == ConditionLogic.ALL) {
+                                        btr(isZh, "且（全满足）", "AND (All)")
+                                    } else {
+                                        btr(isZh, "或（任一满足）", "OR (Any)")
+                                    },
                                     color = Color.White,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
@@ -1571,7 +1866,7 @@ private fun RuleCBlockNode(
                         }
                         if (node.conditions.isEmpty()) {
                             Text(
-                                text = "（始终满足）",
+                                text = btr(isZh, "（始终满足）", "(Always True)"),
                                 color = Color.White.copy(alpha = 0.85f),
                                 fontSize = 11.sp,
                             )
@@ -1588,7 +1883,7 @@ private fun RuleCBlockNode(
                                     modifier = Modifier.clickable { moreMenuOpen = true },
                                 ) {
                                     Text(
-                                        text = "拆分/复制",
+                                        text = btr(isZh, "拆分/复制", "Split/Copy"),
                                         color = Color.White,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
@@ -1600,14 +1895,14 @@ private fun RuleCBlockNode(
                                     onDismissRequest = { moreMenuOpen = false },
                                 ) {
                                     androidx.compose.material3.DropdownMenuItem(
-                                        text = { Text("📋 复制子积木到剪贴板") },
+                                        text = { Text(btr(isZh, "📋 复制子积木到剪贴板", "📋 Copy Sub-Block to Clipboard")) },
                                         onClick = {
                                             moreMenuOpen = false
                                             onCopyNodeToClipboard(node.id)
                                         },
                                     )
                                     androidx.compose.material3.DropdownMenuItem(
-                                        text = { Text("✂ 拆分为独立规则") },
+                                        text = { Text(btr(isZh, "✂ 拆分为独立规则", "✂ Extract as Standalone Rule")) },
                                         onClick = {
                                             moreMenuOpen = false
                                             onRequestExtractNode(node.id)
@@ -1697,6 +1992,7 @@ private fun RuleCBlockNode(
                             isPicked = condIsTarget || swapSelection == RuleSwapSelection.Condition(node.id, idx),
                             isSwapTarget = swapSelection is RuleSwapSelection.Condition &&
                                 swapSelection != RuleSwapSelection.Condition(node.id, idx),
+                            language = language,
                             onEdit = { onOpenConditionToolbox(node.id, idx) },
                             onToggleNegation = { onToggleConditionNegation(node.id, idx) },
                             onRemove = { onRemoveCondition(node.id, idx) },
@@ -1718,7 +2014,7 @@ private fun RuleCBlockNode(
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                            Text("条件", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(btr(isZh, "条件", "Condition"), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1865,7 +2161,7 @@ private fun RuleCBlockNode(
                                     modifier = Modifier.size(14.dp),
                                 )
                                 Text(
-                                    text = "嵌套如果",
+                                    text = btr(isZh, "嵌套如果", "Nested If"),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = ControlColors[(depth + 1).coerceAtMost(ControlColors.lastIndex)].second,
@@ -1880,7 +2176,7 @@ private fun RuleCBlockNode(
                             modifier = Modifier.clickable { onOpenMergeBlock(node.id) },
                         ) {
                             Text(
-                                text = "📥 塞入/合并",
+                                text = btr(isZh, "📥 塞入/合并", "📥 Insert/Merge"),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF00838F),
@@ -1907,7 +2203,11 @@ private fun RuleCBlockNode(
                                 modifier = Modifier.size(14.dp),
                             )
                             Text(
-                                text = if (node.effectiveActions.isEmpty()) "添加动作积木" else "再加一个动作",
+                                text = if (node.effectiveActions.isEmpty()) {
+                                    btr(isZh, "添加动作积木", "Add Action")
+                                } else {
+                                    btr(isZh, "再加一个动作", "Add Another Action")
+                                },
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = ActionSkillBorder,
@@ -1941,12 +2241,14 @@ private fun ConditionReporterBlock(
     condition: RuleCondition,
     isPicked: Boolean,
     isSwapTarget: Boolean,
+    language: String,
     onEdit: () -> Unit,
     onToggleNegation: () -> Unit,
     onRemove: () -> Unit,
     onLongPress: () -> Unit,
     onTapForSwap: () -> Unit,
 ) {
+    val isZh = language.startsWith("zh")
     val bgColor = when (condition) {
         is RuleCondition.WeaponCategoryIs,
         is RuleCondition.WeaponPrefixIs,
@@ -1964,13 +2266,19 @@ private fun ConditionReporterBlock(
         is RuleCondition.PlayerVitalCompare,
         is RuleCondition.PlayerSparkTriggered,
         is RuleCondition.PlayerEffectDurationCompare,
-        is RuleCondition.PlayerSpiritActive -> CondPlayerColor
+        is RuleCondition.PlayerSpiritActive,
+        is RuleCondition.PlayerLevelCompare -> CondPlayerColor
         is RuleCondition.EnemyCountCompare,
         is RuleCondition.EliteCountCompare,
+        is RuleCondition.DefeatedCountCompare,
         is RuleCondition.SkillReady,
         is RuleCondition.RoundCompare,
+        is RuleCondition.RoundLeftCompare,
+        is RuleCondition.RoundTotalCompare,
         is RuleCondition.TowerFloorCompare,
-        is RuleCondition.BattleTypeIs -> CondFieldColor
+        is RuleCondition.BattleTypeIs,
+        is RuleCondition.DifficultyIs -> CondFieldColor
+        is RuleCondition.TargetSlotCompare -> CondTargetColor
     }
     val iconUrl = when (condition) {
         is RuleCondition.TargetHasEffect -> resolveEffectIconUrl(condition.effectName)
@@ -1981,36 +2289,46 @@ private fun ConditionReporterBlock(
         else -> null
     }
     val (prefixLabel, valueLabel) = when (condition) {
-        is RuleCondition.WeaponCategoryIs -> "主手" to displayWeaponCategory(condition.category)
-        is RuleCondition.WeaponPrefixIs -> "主手前缀" to HvDictionary.equipment(condition.prefix, "zh")
-        is RuleCondition.WeaponSuffixIs -> "主手后缀" to HvDictionary.equipment(condition.suffix, "zh")
-        is RuleCondition.OffHandCategoryIs -> "副手" to displayWeaponCategory(condition.category)
-        is RuleCondition.OffHandPrefixIs -> "副手前缀" to HvDictionary.equipment(condition.prefix, "zh")
-        is RuleCondition.OffHandSuffixIs -> "副手后缀" to HvDictionary.equipment(condition.suffix, "zh")
-        is RuleCondition.TargetHasEffect -> "怪物状态" to BattleLogTranslator.displayEffectName(condition.effectName, "zh")
-        is RuleCondition.TargetHpCompare -> "怪物HP ${condition.op.symbol}" to "${condition.percent}%"
-        is RuleCondition.TargetIsElite -> "怪物" to "精英"
-        is RuleCondition.PlayerHasEffect -> "自身状态" to BattleLogTranslator.displayEffectName(condition.effectName, "zh")
-        is RuleCondition.PlayerVitalCompare -> "自身${displayVitalKind(condition.vital)} ${condition.op.symbol}" to "${condition.percent}%"
-        is RuleCondition.PlayerSparkTriggered -> "生命火花" to "已触发"
-        is RuleCondition.EnemyCountCompare -> "存活怪数 ${condition.op.symbol}" to "${condition.count}"
-        is RuleCondition.SkillReady -> "技能可用" to BattleLogTranslator.displayEffectName(condition.skillQuery, "zh")
+        is RuleCondition.WeaponCategoryIs -> btr(isZh, "主手", "Main") to displayWeaponCategoryLocal(condition.category, isZh)
+        is RuleCondition.WeaponPrefixIs -> btr(isZh, "主手前缀", "Main Prefix") to displayEquipAffixLocal(condition.prefix, true, language, isZh)
+        is RuleCondition.WeaponSuffixIs -> btr(isZh, "主手后缀", "Main Suffix") to displayEquipAffixLocal(condition.suffix, false, language, isZh)
+        is RuleCondition.OffHandCategoryIs -> btr(isZh, "副手", "Offhand") to displayWeaponCategoryLocal(condition.category, isZh)
+        is RuleCondition.OffHandPrefixIs -> btr(isZh, "副手前缀", "Offhand Prefix") to displayEquipAffixLocal(condition.prefix, true, language, isZh)
+        is RuleCondition.OffHandSuffixIs -> btr(isZh, "副手后缀", "Offhand Suffix") to displayEquipAffixLocal(condition.suffix, false, language, isZh)
+        is RuleCondition.TargetHasEffect -> btr(isZh, "怪物状态", "Target Effect") to displayEffectLocalized(condition.effectName, language, isZh)
+        is RuleCondition.TargetHpCompare -> "${btr(isZh, "怪物HP", "Target HP")} ${condition.op.symbol}" to "${condition.percent}%"
+        is RuleCondition.TargetIsElite -> btr(isZh, "怪物", "Target") to btr(isZh, "精英", "Elite")
+        is RuleCondition.PlayerHasEffect -> btr(isZh, "自身状态", "Self Effect") to displayEffectLocalized(condition.effectName, language, isZh)
+        is RuleCondition.PlayerVitalCompare -> "${btr(isZh, "自身", "Self ")}${displayVitalKindLocal(condition.vital, isZh)} ${condition.op.symbol}" to "${condition.percent}%"
+        is RuleCondition.PlayerSparkTriggered -> btr(isZh, "生命火花", "Spark of Life") to btr(isZh, "已触发", "Triggered")
+        is RuleCondition.EnemyCountCompare -> "${btr(isZh, "存活怪数", "Alive Enemies")} ${condition.op.symbol}" to "${condition.count}"
+        is RuleCondition.SkillReady -> btr(isZh, "技能可用", "Skill Ready") to displayEffectLocalized(condition.skillQuery, language, isZh)
         is RuleCondition.AllEnemiesHaveEffect -> {
-            val eff = BattleLogTranslator.displayEffectName(condition.effectName, "zh")
+            val eff = displayEffectLocalized(condition.effectName, language, isZh)
             // 取反 = 存在任意一怪没有该状态（不是「所有怪都没有」）
-            if (condition.negated) "存在怪物缺少" to eff else "所有怪物都有" to eff
+            if (condition.negated) {
+                btr(isZh, "存在怪物缺少", "Any Enemy Lacks") to eff
+            } else {
+                btr(isZh, "所有怪物都有", "All Enemies Have") to eff
+            }
         }
-        is RuleCondition.PlayerEffectDurationCompare -> "自身倒计时" to "${BattleLogTranslator.displayEffectName(condition.effectName, "zh")} ${condition.op.symbol} ${condition.turns}T"
-        is RuleCondition.TargetEffectDurationCompare -> "怪物倒计时" to "${BattleLogTranslator.displayEffectName(condition.effectName, "zh")} ${condition.op.symbol} ${condition.turns}T"
-        is RuleCondition.PlayerSpiritActive -> "灵动架势" to "已开启"
-        is RuleCondition.RoundCompare -> "当前轮次 ${condition.op.symbol}" to "第${condition.round}轮"
-        is RuleCondition.TargetNameMatches -> "怪物名称" to condition.nameQuery
+        is RuleCondition.PlayerEffectDurationCompare -> btr(isZh, "自身倒计时", "Self Timer") to "${displayEffectLocalized(condition.effectName, language, isZh)} ${condition.op.symbol} ${condition.turns}T"
+        is RuleCondition.TargetEffectDurationCompare -> btr(isZh, "怪物倒计时", "Target Timer") to "${displayEffectLocalized(condition.effectName, language, isZh)} ${condition.op.symbol} ${condition.turns}T"
+        is RuleCondition.PlayerSpiritActive -> btr(isZh, "灵动架势", "Spirit Stance") to btr(isZh, "已开启", "Active")
+        is RuleCondition.RoundCompare -> "${btr(isZh, "当前轮次", "Round")} ${condition.op.symbol}" to if (isZh) "第${condition.round}轮" else "${condition.round}"
+        is RuleCondition.TargetNameMatches -> btr(isZh, "怪物名称", "Target Name") to condition.nameQuery
         is RuleCondition.BattleTypeIs -> {
-            val label = BattleType.fromQuery(condition.battleType)?.zhLabel ?: condition.battleType
-            "战局类型" to label
+            val label = BattleType.fromQuery(condition.battleType)?.label(isZh) ?: condition.battleType
+            btr(isZh, "战局类型", "Battle Type") to label
         }
-        is RuleCondition.EliteCountCompare -> "精英/Boss数 ${condition.op.symbol}" to "${condition.count}"
-        is RuleCondition.TowerFloorCompare -> "塔楼层数 ${condition.op.symbol}" to "第${condition.floor}层"
+        is RuleCondition.EliteCountCompare -> "${btr(isZh, "精英/Boss数", "Elites/Bosses")} ${condition.op.symbol}" to "${condition.count}"
+        is RuleCondition.TowerFloorCompare -> "${btr(isZh, "塔楼层数", "Tower Floor")} ${condition.op.symbol}" to if (isZh) "第${condition.floor}层" else "F${condition.floor}"
+        is RuleCondition.PlayerLevelCompare -> "${btr(isZh, "角色等级", "Player Level")} ${condition.op.symbol}" to "Lv.${condition.level}"
+        is RuleCondition.DefeatedCountCompare -> "${btr(isZh, "已击杀数", "Defeated")} ${condition.op.symbol}" to "${condition.count}"
+        is RuleCondition.TargetSlotCompare -> "${btr(isZh, "怪物站位", "Target Slot")} ${condition.op.symbol}" to if (isZh) "${condition.slot}号位" else "#${condition.slot}"
+        is RuleCondition.RoundLeftCompare -> "${btr(isZh, "剩余轮次", "Rounds Left")} ${condition.op.symbol}" to "${condition.rounds}"
+        is RuleCondition.RoundTotalCompare -> "${btr(isZh, "总轮次", "Total Rounds")} ${condition.op.symbol}" to "${condition.rounds}"
+        is RuleCondition.DifficultyIs -> btr(isZh, "挑战难度", "Difficulty") to condition.difficulty
     }
 
     Surface(
@@ -2041,7 +2359,7 @@ private fun ConditionReporterBlock(
                 modifier = Modifier.clickable(onClick = onToggleNegation),
             ) {
                 Text(
-                    text = if (condition.negated) "否" else "是",
+                    text = if (condition.negated) btr(isZh, "否", "No") else btr(isZh, "是", "Yes"),
                     color = Color.White,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -2093,22 +2411,31 @@ private fun ActionStackBlock(
     onLongPress: () -> Unit,
     onTapForSwap: () -> Unit,
 ) {
+    val isZh = language.startsWith("zh")
     val (bgColor, borderColor, headerLabel) = when (action) {
-        is RuleAction.CastSkill -> Triple(ActionSkillColor, ActionSkillBorder, "释放技能")
-        is RuleAction.CastSequence -> Triple(ActionSkillColor, ActionSkillBorder, "顺序使用")
-        is RuleAction.UseItem -> Triple(ActionItemColor, ActionItemBorder, "使用道具")
+        is RuleAction.CastSkill -> Triple(ActionSkillColor, ActionSkillBorder, btr(isZh, "释放技能", "Cast Skill"))
+        is RuleAction.CastSequence -> Triple(ActionSkillColor, ActionSkillBorder, btr(isZh, "顺序使用", "Cast Sequence"))
+        is RuleAction.UseItem -> Triple(ActionItemColor, ActionItemBorder, btr(isZh, "使用道具", "Use Item"))
         is RuleAction.UseItemsBatch -> Triple(
             ActionItemColor,
             ActionItemBorder,
-            if (action.skipIfBuffActive) "同时使用物品（剩余 <${action.refreshBelowTurns}T 可续）" else "同时使用物品",
+            if (action.skipIfBuffActive) {
+                btr(
+                    isZh,
+                    "同时使用物品（剩余 <${action.refreshBelowTurns}T 可续）",
+                    "Use Items Batch (refresh <${action.refreshBelowTurns}T)",
+                )
+            } else {
+                btr(isZh, "同时使用物品", "Use Items Batch")
+            },
         )
-        is RuleAction.BasicAction -> Triple(ActionBasicColor, ActionBasicBorder, "基础动作")
-        is RuleAction.GuiAlert -> Triple(ActionAlertColor, ActionAlertBorder, "弹窗提醒")
-        is RuleAction.GuiToast -> Triple(ActionAlertColor, ActionAlertBorder, "轻提示")
-        is RuleAction.PauseHoldAttack -> Triple(ActionAlertColor, ActionAlertBorder, "暂停长按连击")
-        is RuleAction.StopAllLoops -> Triple(ActionAlertColor, ActionAlertBorder, "停止所有循环")
-        is RuleAction.PlaySound -> Triple(ActionAlertColor, ActionAlertBorder, "提示音")
-        is RuleAction.Vibrate -> Triple(ActionAlertColor, ActionAlertBorder, "振动")
+        is RuleAction.BasicAction -> Triple(ActionBasicColor, ActionBasicBorder, btr(isZh, "基础动作", "Basic Action"))
+        is RuleAction.GuiAlert -> Triple(ActionAlertColor, ActionAlertBorder, btr(isZh, "弹窗提醒", "Popup Alert"))
+        is RuleAction.GuiToast -> Triple(ActionAlertColor, ActionAlertBorder, btr(isZh, "轻提示", "Toast"))
+        is RuleAction.PauseHoldAttack -> Triple(ActionAlertColor, ActionAlertBorder, btr(isZh, "暂停长按连击", "Pause Hold-Attack"))
+        is RuleAction.StopAllLoops -> Triple(ActionAlertColor, ActionAlertBorder, btr(isZh, "停止所有循环", "Stop All Loops"))
+        is RuleAction.PlaySound -> Triple(ActionAlertColor, ActionAlertBorder, btr(isZh, "提示音", "Play Sound"))
+        is RuleAction.Vibrate -> Triple(ActionAlertColor, ActionAlertBorder, btr(isZh, "振动", "Vibrate"))
     }
 
     Surface(
@@ -2139,13 +2466,14 @@ private fun ActionStackBlock(
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 val targetTag = when (action) {
-                    is RuleAction.CastSkill -> formatTargetFilter(action.targetFilter)
-                    is RuleAction.CastSequence -> formatTargetFilter(action.targetFilter)
-                    is RuleAction.BasicAction -> formatTargetFilter(action.targetFilter)
+                    is RuleAction.CastSkill -> formatTargetFilterLocal(action.targetFilter, language, isZh)
+                    is RuleAction.CastSequence -> formatTargetFilterLocal(action.targetFilter, language, isZh)
+                    is RuleAction.BasicAction -> formatTargetFilterLocal(action.targetFilter, language, isZh)
                     else -> ""
                 }
+                val thenWord = btr(isZh, "那么", "Then")
                 Text(
-                    text = if (targetTag.isNotBlank()) "那么 · $headerLabel $targetTag" else "那么 · $headerLabel",
+                    text = if (targetTag.isNotBlank()) "$thenWord · $headerLabel $targetTag" else "$thenWord · $headerLabel",
                     color = Color.White.copy(alpha = 0.92f),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -2190,7 +2518,7 @@ private fun ActionStackBlock(
                     }
                     is RuleAction.UseItem -> {
                         val slotText = action.slotKey?.takeIf { it.isNotBlank() }?.let {
-                            "[槽位 ${EquippedBattleItemsCache.formatSlotLabel(it)}] "
+                            "[${btr(isZh, "槽位", "Slot")} ${EquippedBattleItemsCache.formatSlotLabel(it)}] "
                         }.orEmpty()
                         val canonicalItem = BattleMacroEngine.canonicalizeItemQuery(action.itemQuery)
                         SkillPillOnBlock(
@@ -2223,18 +2551,18 @@ private fun ActionStackBlock(
                         }
                     }
                     is RuleAction.BasicAction -> {
-                        val modeZh = when (action.mode.lowercase()) {
-                            "attack" -> "普通攻击 / 法杖敲击"
-                            "spirit" -> "灵动架势"
-                            "defend" -> "防御"
-                            "focus" -> "专注"
+                        val modeLabel = when (action.mode.lowercase()) {
+                            "attack" -> btr(isZh, "普通攻击 / 法杖敲击", "Attack / Staff Strike")
+                            "spirit" -> btr(isZh, "灵动架势", "Spirit Stance")
+                            "defend" -> btr(isZh, "防御", "Defend")
+                            "focus" -> btr(isZh, "专注", "Focus")
                             else -> action.mode
                         }
-                        Text(modeZh, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(modeLabel, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     is RuleAction.GuiAlert -> {
                         Text(
-                            text = "【${action.title}】${action.message}",
+                            text = if (isZh) "【${action.title}】${action.message}" else "[${action.title}] ${action.message}",
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -2245,7 +2573,7 @@ private fun ActionStackBlock(
                     }
                     is RuleAction.PauseHoldAttack -> {
                         Text(
-                            text = action.message.ifBlank { "触发后立即中止长按连击模式" },
+                            text = action.message.ifBlank { btr(isZh, "触发后立即中止长按连击模式", "Immediately stops hold-attack mode when triggered") },
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -2253,7 +2581,7 @@ private fun ActionStackBlock(
                     }
                     is RuleAction.StopAllLoops -> {
                         Text(
-                            text = action.message.ifBlank { "触发后立即停止所有本轮循环与长按连击" },
+                            text = action.message.ifBlank { btr(isZh, "触发后立即停止所有本轮循环与长按连击", "Immediately stops all round loops and hold-attack") },
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -2261,7 +2589,7 @@ private fun ActionStackBlock(
                     }
                     is RuleAction.PlaySound -> {
                         Text(
-                            text = "🔊 ${RuleAlertSound.fromName(action.sound).labelZh} · 音量 ${action.volumePercent}%",
+                            text = "🔊 ${RuleAlertSound.fromName(action.sound).displayLabel(isZh)} · ${btr(isZh, "音量", "Vol")} ${action.volumePercent}%",
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -2269,7 +2597,7 @@ private fun ActionStackBlock(
                     }
                     is RuleAction.Vibrate -> {
                         Text(
-                            text = "📳 振动 ${action.durationMs}ms · 强度 ${action.amplitude}",
+                            text = "📳 ${btr(isZh, "振动", "Vibrate")} ${action.durationMs}ms · ${btr(isZh, "强度", "Amp")} ${action.amplitude}",
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -2315,6 +2643,9 @@ private fun SkillPillOnBlock(label: String, iconUrl: String?, itemName: String? 
 }
 
 /** 规则列表页的紧凑积木缩略预览（让列表页与积木编辑器视觉风格完全统一）。 */
+private fun countRuleTreeNodes(rule: BattleRule): Int =
+    1 + rule.childRules.sumOf { countRuleTreeNodes(it) }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RuleBlockMiniPreview(
@@ -2322,7 +2653,17 @@ internal fun RuleBlockMiniPreview(
     skillCatalog: List<RuleSkillCatalogEntry>,
     language: String,
     depth: Int = 0,
+    collapsedParent: Boolean = false,
 ) {
+    val isZh = language.startsWith("zh")
+    val totalNodes = remember(rule) { if (depth == 0) countRuleTreeNodes(rule) else 0 }
+    val isLargeTree = depth == 0 && (rule.childRules.size > 3 || totalNodes > 5)
+    var expanded by remember(rule.id) { mutableStateOf(false) }
+    val shouldTruncate = (isLargeTree && !expanded) || collapsedParent
+    val maxChildrenToShow = if (depth == 0) 3 else 2
+    val visibleChildren = if (shouldTruncate) rule.childRules.take(maxChildrenToShow) else rule.childRules
+    val hiddenChildCount = (rule.childRules.size - visibleChildren.size).coerceAtLeast(0)
+
     val (blockColor, _) = if (rule.repeatInRound) {
         Color(0xFF00838F) to Color(0xFF005662)
     } else {
@@ -2341,21 +2682,21 @@ internal fun RuleBlockMiniPreview(
             ) {
                 Text(
                     text = when {
-                        rule.repeatInRound -> "🔁 循环(本轮)"
-                        depth == 0 -> "如果"
-                        else -> "子如果"
+                        rule.repeatInRound -> btr(isZh, "🔁 循环(本轮)", "🔁 Loop (Round)")
+                        depth == 0 -> btr(isZh, "如果", "If")
+                        else -> btr(isZh, "子如果", "Sub-If")
                     },
                     color = Color.White,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold,
                 )
                 if (rule.conditions.isEmpty()) {
-                    Text("始终满足", color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp)
+                    Text(btr(isZh, "始终满足", "Always True"), color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp)
                 } else {
                     rule.conditions.forEachIndexed { idx, c ->
                         if (idx > 0) {
                             Text(
-                                text = if (rule.logic == ConditionLogic.ALL) "且" else "或",
+                                text = if (rule.logic == ConditionLogic.ALL) btr(isZh, "且", "AND") else btr(isZh, "或", "OR"),
                                 color = Color.White.copy(alpha = 0.9f),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -2383,7 +2724,7 @@ internal fun RuleBlockMiniPreview(
                                     )
                                 }
                                 Text(
-                                    text = formatCondition(c),
+                                    text = formatConditionLocal(c, language, isZh),
                                     color = Color.White,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -2413,13 +2754,55 @@ internal fun RuleBlockMiniPreview(
                 .padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 2.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-                rule.childRules.forEach { child ->
+                visibleChildren.forEach { child ->
                     RuleBlockMiniPreview(
                         rule = child,
                         skillCatalog = skillCatalog,
                         language = language,
                         depth = depth + 1,
+                        collapsedParent = shouldTruncate,
                     )
+                }
+                if (depth > 0 && hiddenChildCount > 0) {
+                    Text(
+                        text = btr(
+                            isZh,
+                            "… 另有 $hiddenChildCount 条子积木（展开顶层查看）",
+                            "… $hiddenChildCount more sub-block(s) (expand root to view)",
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 2.dp),
+                    )
+                }
+                if (isLargeTree) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { expanded = !expanded },
+                    ) {
+                        Text(
+                            text = if (expanded) {
+                                btr(
+                                    isZh,
+                                    "▲ 收起预览（共 ${rule.childRules.size} 条子规则 / $totalNodes 个积木）",
+                                    "▲ Collapse (${rule.childRules.size} sub-rules / $totalNodes blocks)",
+                                )
+                            } else {
+                                btr(
+                                    isZh,
+                                    "▼ 展开全部（已折叠 ${if (hiddenChildCount > 0) "$hiddenChildCount 条子规则 / " else ""}共 $totalNodes 个积木）",
+                                    "▼ Expand All (${if (hiddenChildCount > 0) "$hiddenChildCount hidden / " else ""}$totalNodes blocks)",
+                                )
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
                 }
                 rule.effectiveActions.forEachIndexed { actionIdx, act ->
                     val actBg = when (act) {
@@ -2437,9 +2820,9 @@ internal fun RuleBlockMiniPreview(
                         Text(
                             // 多动作时标注序号，明确执行顺序
                             text = if (rule.effectiveActions.size > 1) {
-                                "${actionIdx + 1}. ${formatAction(act)}"
+                                "${actionIdx + 1}. ${formatActionLocal(act, language, isZh)}"
                             } else {
-                                "那么 ${formatAction(act)}"
+                                "${btr(isZh, "那么", "Then")} ${formatActionLocal(act, language, isZh)}"
                             },
                             color = Color.White,
                             fontSize = 11.sp,
@@ -2469,6 +2852,8 @@ private fun ConditionToolboxSheet(
     onAddCondition: (RuleCondition) -> Unit,
 ) {
     androidx.activity.compose.BackHandler(onBack = onDismiss)
+    val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
+    val isZh = language.startsWith("zh")
 
     // 内部仍使用 0..8 细分子类型，顶层界面压缩合并为 5 大类：
     // 0=装备(0), 1=状态效果(1), 2=自身(2=资源, 5=灵动架势), 3=怪物(3=血量, 4=存活怪数, 7=名称), 4=战局(6=轮次, 8=战局类型)
@@ -2488,17 +2873,23 @@ private fun ConditionToolboxSheet(
                 is RuleCondition.PlayerEffectDurationCompare,
                 is RuleCondition.TargetEffectDurationCompare,
                 is RuleCondition.PlayerSparkTriggered -> 1
-                is RuleCondition.PlayerVitalCompare -> 2
+                is RuleCondition.PlayerVitalCompare,
+                is RuleCondition.PlayerLevelCompare -> 2
                 is RuleCondition.TargetHpCompare -> 3
                 is RuleCondition.EnemyCountCompare,
-                is RuleCondition.EliteCountCompare -> 4
-                is RuleCondition.PlayerSpiritActive -> 5
+                is RuleCondition.EliteCountCompare,
+                is RuleCondition.DefeatedCountCompare -> 4
+                is RuleCondition.PlayerSpiritActive,
+                is RuleCondition.SkillReady -> 5
                 is RuleCondition.RoundCompare,
+                is RuleCondition.RoundLeftCompare,
+                is RuleCondition.RoundTotalCompare,
                 is RuleCondition.TowerFloorCompare -> 6
                 is RuleCondition.TargetNameMatches,
                 is RuleCondition.TargetIsElite,
-                is RuleCondition.SkillReady -> 7
-                is RuleCondition.BattleTypeIs -> 8
+                is RuleCondition.TargetSlotCompare -> 7
+                is RuleCondition.BattleTypeIs,
+                is RuleCondition.DifficultyIs -> 8
             }
         )
     }
@@ -2561,16 +2952,22 @@ private fun ConditionToolboxSheet(
                 is RuleCondition.TargetEffectDurationCompare -> existingCondition.effectName
                 is RuleCondition.PlayerSparkTriggered -> "生命火花"
                 is RuleCondition.PlayerVitalCompare -> existingCondition.percent.toString()
+                is RuleCondition.PlayerLevelCompare -> existingCondition.level.toString()
                 is RuleCondition.TargetHpCompare -> existingCondition.percent.toString()
                 is RuleCondition.EnemyCountCompare -> existingCondition.count.toString()
                 is RuleCondition.EliteCountCompare -> existingCondition.count.toString()
+                is RuleCondition.DefeatedCountCompare -> existingCondition.count.toString()
                 is RuleCondition.PlayerSpiritActive -> ""
                 is RuleCondition.RoundCompare -> existingCondition.round.toString()
+                is RuleCondition.RoundLeftCompare -> existingCondition.rounds.toString()
+                is RuleCondition.RoundTotalCompare -> existingCondition.rounds.toString()
                 is RuleCondition.TowerFloorCompare -> existingCondition.floor.toString()
                 is RuleCondition.TargetNameMatches -> existingCondition.nameQuery
                 is RuleCondition.TargetIsElite -> "Elite"
+                is RuleCondition.TargetSlotCompare -> existingCondition.slot.toString()
                 is RuleCondition.SkillReady -> existingCondition.skillQuery
                 is RuleCondition.BattleTypeIs -> existingCondition.battleType
+                is RuleCondition.DifficultyIs -> existingCondition.difficulty
                 null -> "法杖"
             }
         )
@@ -2596,17 +2993,81 @@ private fun ConditionToolboxSheet(
     var vitalKind by remember(existingCondition) {
         mutableStateOf((existingCondition as? RuleCondition.PlayerVitalCompare)?.vital ?: VitalKind.HP)
     }
+    var selfSubMode by remember(existingCondition) {
+        mutableIntStateOf(if (existingCondition is RuleCondition.PlayerLevelCompare) 1 else 0)
+    }
+    var countSubMode by remember(existingCondition) {
+        mutableIntStateOf(
+            when (existingCondition) {
+                is RuleCondition.EliteCountCompare -> 1
+                is RuleCondition.DefeatedCountCompare -> 2
+                else -> 0
+            },
+        )
+    }
+    var spiritSkillSubMode by remember(existingCondition) {
+        mutableIntStateOf(if (existingCondition is RuleCondition.SkillReady) 1 else 0)
+    }
+    var roundSubMode by remember(existingCondition) {
+        mutableIntStateOf(
+            when (existingCondition) {
+                is RuleCondition.RoundLeftCompare -> 1
+                is RuleCondition.RoundTotalCompare -> 2
+                is RuleCondition.TowerFloorCompare -> 3
+                else -> 0
+            },
+        )
+    }
+    var targetTraitSubMode by remember(existingCondition) {
+        mutableIntStateOf(
+            when (existingCondition) {
+                is RuleCondition.TargetIsElite -> 1
+                is RuleCondition.TargetSlotCompare -> 2
+                else -> 0
+            },
+        )
+    }
+    var battleMetaSubMode by remember(existingCondition) {
+        mutableIntStateOf(if (existingCondition is RuleCondition.DifficultyIs) 1 else 0)
+    }
     var vitalOp by remember(existingCondition) {
-        mutableStateOf((existingCondition as? RuleCondition.PlayerVitalCompare)?.op ?: CompareOp.LT)
+        mutableStateOf(
+            when (existingCondition) {
+                is RuleCondition.PlayerVitalCompare -> existingCondition.op
+                is RuleCondition.PlayerLevelCompare -> existingCondition.op
+                else -> CompareOp.LT
+            },
+        )
     }
     var targetHpOp by remember(existingCondition) {
-        mutableStateOf((existingCondition as? RuleCondition.TargetHpCompare)?.op ?: CompareOp.LT)
+        mutableStateOf(
+            when (existingCondition) {
+                is RuleCondition.TargetHpCompare -> existingCondition.op
+                is RuleCondition.TargetSlotCompare -> existingCondition.op
+                else -> CompareOp.LT
+            },
+        )
     }
     var enemyCountOp by remember(existingCondition) {
-        mutableStateOf((existingCondition as? RuleCondition.EnemyCountCompare)?.op ?: CompareOp.GTE)
+        mutableStateOf(
+            when (existingCondition) {
+                is RuleCondition.EnemyCountCompare -> existingCondition.op
+                is RuleCondition.EliteCountCompare -> existingCondition.op
+                is RuleCondition.DefeatedCountCompare -> existingCondition.op
+                else -> CompareOp.GTE
+            },
+        )
     }
     var roundOp by remember(existingCondition) {
-        mutableStateOf((existingCondition as? RuleCondition.RoundCompare)?.op ?: CompareOp.GTE)
+        mutableStateOf(
+            when (existingCondition) {
+                is RuleCondition.RoundCompare -> existingCondition.op
+                is RuleCondition.RoundLeftCompare -> existingCondition.op
+                is RuleCondition.RoundTotalCompare -> existingCondition.op
+                is RuleCondition.TowerFloorCompare -> existingCondition.op
+                else -> CompareOp.GTE
+            },
+        )
     }
 
     fun defaultValueForCurrent(): String = when (categoryIdx) {
@@ -2623,13 +3084,22 @@ private fun ConditionToolboxSheet(
             effectTarget == 1 && effectMode == 1 -> "细胞活化"
             else -> "陷危"
         }
-        2 -> "30"
+        2 -> if (selfSubMode == 1) "300" else "30"
         3 -> "50"
-        4 -> "2"
-        5 -> ""
-        6 -> "10"
-        7 -> "Yggdrasil"
-        else -> "遭遇战"
+        4 -> if (countSubMode == 1) "1" else "2"
+        5 -> if (spiritSkillSubMode == 1) "T3" else ""
+        6 -> when (roundSubMode) {
+            1 -> "0"
+            2 -> "25"
+            3 -> "40"
+            else -> "10"
+        }
+        7 -> when (targetTraitSubMode) {
+            1 -> "Elite"
+            2 -> "4"
+            else -> "Yggdrasil"
+        }
+        else -> if (battleMetaSubMode == 1) "PFUDOR" else "遭遇战"
     }
 
     val prefixPresets = remember {
@@ -2645,7 +3115,9 @@ private fun ConditionToolboxSheet(
 
     fun submitCondition() {
         val v = condValue.trim()
-        if (categoryIdx != 5 && v.isEmpty()) return
+        val needsValue = !(categoryIdx == 5 && spiritSkillSubMode == 0) &&
+            !(categoryIdx == 7 && targetTraitSubMode == 1)
+        if (needsValue && v.isEmpty()) return
         val cond = when (categoryIdx) {
             0 -> when {
                 equipHand == 0 && equipAttr == 0 -> RuleCondition.WeaponCategoryIs(v, condNegated)
@@ -2662,13 +3134,38 @@ private fun ConditionToolboxSheet(
                 effectMode == 0 -> RuleCondition.TargetHasEffect(v, condNegated)
                 else -> RuleCondition.TargetEffectDurationCompare(v, durationOp, durationTurns.toIntOrNull() ?: 3, condNegated)
             }
-            2 -> RuleCondition.PlayerVitalCompare(vitalKind, vitalOp, v.toIntOrNull() ?: 30, condNegated)
+            2 -> if (selfSubMode == 1) {
+                RuleCondition.PlayerLevelCompare(vitalOp, v.toIntOrNull() ?: 300, condNegated)
+            } else {
+                RuleCondition.PlayerVitalCompare(vitalKind, vitalOp, v.toIntOrNull() ?: 30, condNegated)
+            }
             3 -> RuleCondition.TargetHpCompare(targetHpOp, v.toIntOrNull() ?: 50, condNegated)
-            4 -> RuleCondition.EnemyCountCompare(enemyCountOp, v.toIntOrNull() ?: 2, condNegated)
-            5 -> RuleCondition.PlayerSpiritActive(condNegated)
-            6 -> RuleCondition.RoundCompare(roundOp, v.toIntOrNull() ?: 10, condNegated)
-            7 -> RuleCondition.TargetNameMatches(v, condNegated)
-            else -> RuleCondition.BattleTypeIs(v, condNegated)
+            4 -> when (countSubMode) {
+                1 -> RuleCondition.EliteCountCompare(enemyCountOp, v.toIntOrNull() ?: 1, condNegated)
+                2 -> RuleCondition.DefeatedCountCompare(enemyCountOp, v.toIntOrNull() ?: 1, condNegated)
+                else -> RuleCondition.EnemyCountCompare(enemyCountOp, v.toIntOrNull() ?: 2, condNegated)
+            }
+            5 -> if (spiritSkillSubMode == 1) {
+                RuleCondition.SkillReady(v, condNegated)
+            } else {
+                RuleCondition.PlayerSpiritActive(condNegated)
+            }
+            6 -> when (roundSubMode) {
+                1 -> RuleCondition.RoundLeftCompare(roundOp, v.toIntOrNull() ?: 0, condNegated)
+                2 -> RuleCondition.RoundTotalCompare(roundOp, v.toIntOrNull() ?: 25, condNegated)
+                3 -> RuleCondition.TowerFloorCompare(roundOp, v.toIntOrNull() ?: 40, condNegated)
+                else -> RuleCondition.RoundCompare(roundOp, v.toIntOrNull() ?: 10, condNegated)
+            }
+            7 -> when (targetTraitSubMode) {
+                1 -> RuleCondition.TargetIsElite(condNegated)
+                2 -> RuleCondition.TargetSlotCompare(targetHpOp, (v.toIntOrNull() ?: 4).coerceIn(1, 10), condNegated)
+                else -> RuleCondition.TargetNameMatches(v, condNegated)
+            }
+            else -> if (battleMetaSubMode == 1) {
+                RuleCondition.DifficultyIs(v, condNegated)
+            } else {
+                RuleCondition.BattleTypeIs(v, condNegated)
+            }
         }
         onAddCondition(cond)
     }
@@ -2681,20 +3178,27 @@ private fun ConditionToolboxSheet(
         else -> 4
     }
     val q = searchQuery.trim()
-    val quickCategoryMatches = remember(q) {
+    val quickCategoryMatches = remember(q, prefixPresets, suffixPresets, isZh) {
         if (q.isEmpty()) emptyList()
-        else listOf(
-            Triple(0, "装备（主/副手·种类/前缀/后缀）", "装备 武器 主手 副手 法杖 盾牌 单手 双手 前缀 后缀 疾风 灼热 极寒 闪电 神圣 恶魔"),
-            Triple(1, "状态效果（怪物/自身/全怪·倒计时）", "状态 效果 buff debuff 陷危 虚弱 缓慢 引导 再生 细胞活化 守护 加速 生命火花 倒计时 回合"),
-            Triple(2, "自身资源（HP/MP/SP/斗气）", "自身 资源 血量 hp mp sp 生命 魔力 灵力 斗气 oc overcharge"),
-            Triple(5, "自身 · 灵动架势", "灵动 架势 spirit stance"),
-            Triple(3, "怪物 · 血量百分比", "怪物 血量 hp 百分比"),
-            Triple(4, "怪物 · 存活怪数", "怪物 数量 存活 怪数 enemy count"),
-            Triple(7, "怪物 · 怪物名称", "怪物 名称 名字 name boss yggdrasil"),
-            Triple(6, "战局 · 当前轮次", "轮次 回合 第几轮 round wave"),
-            Triple(8, "战局 · 战局类型", "战局 类型 遭遇战 竞技场 浴血擂台 压榨界 塔楼 道具界"),
-        ).filter { (_, label, kw) ->
-            label.contains(q, ignoreCase = true) || kw.contains(q, ignoreCase = true)
+        else {
+            val equipKw = "装备 武器 主手 副手 法杖 盾牌 单手 双手 前缀 后缀 equip weapon main offhand staff shield prefix suffix " +
+                prefixPresets.joinToString(" ") + " " + suffixPresets.joinToString(" ")
+            val effectKw = "状态 效果 buff debuff 倒计时 回合 effect status timer duration turns " +
+                DEBUFF_PRESETS.joinToString(" ") { "${it.label} ${it.enLabel}" } + " " +
+                BUFF_PRESETS.joinToString(" ") { "${it.label} ${it.enLabel}" }
+            listOf(
+                Triple(0, btr(isZh, "装备（主/副手·种类/前缀/后缀）", "Equipment (Main/Offhand · Type/Prefix/Suffix)"), equipKw),
+                Triple(1, btr(isZh, "状态效果（怪物/自身/全怪·倒计时）", "Status Effects (Target/Self/All · Timer)"), effectKw),
+                Triple(2, btr(isZh, "自身属性（HP/MP/SP/斗气/等级）", "Self Stats (HP/MP/SP/OC/Level)"), "自身 资源 血量 hp mp sp 生命 魔力 灵力 斗气 oc overcharge 等级 level lv self vital"),
+                Triple(5, btr(isZh, "自身 · 灵动 / 技能可用", "Self · Spirit Stance / Skill Ready"), "灵动 架势 spirit stance 技能 可用 冷却 cooldown ready t1 t2 t3"),
+                Triple(3, btr(isZh, "怪物 · 血量百分比", "Target · HP %"), "怪物 血量 hp 百分比 target enemy health percent"),
+                Triple(4, btr(isZh, "怪物 · 数量统计（存活/精英/已击杀）", "Enemies · Count (Alive/Elites/Defeated)"), "怪物 数量 存活 怪数 精英 boss 击杀 defeated enemy count alive elite"),
+                Triple(7, btr(isZh, "怪物 · 特征（名称/精英/站位）", "Target · Traits (Name/Elite/Slot)"), "怪物 名称 名字 name 精英 boss 站位 位置 index slot target yggdrasil"),
+                Triple(6, btr(isZh, "战局 · 轮次与塔层", "Battle · Round & Tower Floor"), "轮次 回合 第几轮 剩余 总轮次 塔楼 塔层 round wave floor tower"),
+                Triple(8, btr(isZh, "战局 · 类型与难度", "Battle · Type & Difficulty"), "战局 类型 遭遇战 竞技场 浴血擂台 压榨界 塔楼 道具界 难度 battle type difficulty encounter arena ring blood grindfest tower item world normal hard nightmare hell nintendo iwbth pfudor"),
+            ).filter { (_, label, kw) ->
+                label.contains(q, ignoreCase = true) || kw.contains(q, ignoreCase = true)
+            }
         }
     }
 
@@ -2709,7 +3213,11 @@ private fun ConditionToolboxSheet(
                 TopAppBar(
                     title = {
                         Text(
-                            text = if (existingCondition != null) "编辑条件积木" else "添加条件积木",
+                            text = if (existingCondition != null) {
+                                btr(isZh, "编辑条件积木", "Edit Condition")
+                            } else {
+                                btr(isZh, "添加条件积木", "Add Condition")
+                            },
                             fontWeight = FontWeight.Bold,
                         )
                     },
@@ -2721,7 +3229,7 @@ private fun ConditionToolboxSheet(
                     actions = {
                         TextButton(onClick = { submitCondition() }) {
                             Text(
-                                if (existingCondition != null) "保存" else "添加",
+                                if (existingCondition != null) btr(isZh, "保存", "Save") else btr(isZh, "添加", "Add"),
                                 fontWeight = FontWeight.Bold,
                             )
                         }
@@ -2744,7 +3252,11 @@ private fun ConditionToolboxSheet(
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                     ) {
                         Text(
-                            if (existingCondition != null) "保存修改" else "拼接条件积木",
+                            if (existingCondition != null) {
+                                btr(isZh, "保存修改", "Save Changes")
+                            } else {
+                                btr(isZh, "拼接条件积木", "Add Condition Block")
+                            },
                             fontWeight = FontWeight.Bold,
                         )
                     }
@@ -2763,7 +3275,16 @@ private fun ConditionToolboxSheet(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("搜索条件或预设（如：陷危、法杖、HP、轮次、遭遇战）", style = MaterialTheme.typography.bodySmall) },
+                placeholder = {
+                    Text(
+                        btr(
+                            isZh,
+                            "搜索条件或预设（如：陷危、法杖、HP、轮次、遭遇战）",
+                            "Search conditions or presets (e.g. Imperiled, Staff, HP, Round, Arena)",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                },
                 singleLine = true,
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
@@ -2799,7 +3320,13 @@ private fun ConditionToolboxSheet(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                listOf("装备", "状态效果", "自身", "怪物", "战局").forEachIndexed { gIdx, label ->
+                listOf(
+                    btr(isZh, "装备", "Equipment"),
+                    btr(isZh, "状态效果", "Effects"),
+                    btr(isZh, "自身", "Self"),
+                    btr(isZh, "怪物", "Enemy"),
+                    btr(isZh, "战局", "Battle"),
+                ).forEachIndexed { gIdx, label ->
                     FilterChip(
                         selected = condGroup == gIdx,
                         onClick = {
@@ -2821,8 +3348,11 @@ private fun ConditionToolboxSheet(
             // 自身子维度：资源百分比 / 灵动架势
             if (condGroup == 2) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("判定项", style = MaterialTheme.typography.labelSmall)
-                    listOf(2 to "资源百分比", 5 to "灵动架势").forEach { (idx, lbl) ->
+                    Text(btr(isZh, "判定项", "Check"), style = MaterialTheme.typography.labelSmall)
+                    listOf(
+                        2 to btr(isZh, "资源百分比", "Vitals %"),
+                        5 to btr(isZh, "灵动架势", "Spirit / Skill"),
+                    ).forEach { (idx, lbl) ->
                         FilterChip(
                             selected = categoryIdx == idx,
                             onClick = {
@@ -2838,8 +3368,12 @@ private fun ConditionToolboxSheet(
             // 怪物子维度：血量 / 存活怪数 / 名称
             if (condGroup == 3) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("判定项", style = MaterialTheme.typography.labelSmall)
-                    listOf(3 to "血量%", 4 to "存活怪数", 7 to "怪物名称").forEach { (idx, lbl) ->
+                    Text(btr(isZh, "判定项", "Check"), style = MaterialTheme.typography.labelSmall)
+                    listOf(
+                        3 to btr(isZh, "血量%", "HP %"),
+                        4 to btr(isZh, "存活怪数", "Count"),
+                        7 to btr(isZh, "怪物名称", "Name / Trait"),
+                    ).forEach { (idx, lbl) ->
                         FilterChip(
                             selected = categoryIdx == idx,
                             onClick = {
@@ -2855,8 +3389,11 @@ private fun ConditionToolboxSheet(
             // 战局子维度：当前轮次 / 战局类型
             if (condGroup == 4) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("判定项", style = MaterialTheme.typography.labelSmall)
-                    listOf(6 to "当前轮次", 8 to "战局类型").forEach { (idx, lbl) ->
+                    Text(btr(isZh, "判定项", "Check"), style = MaterialTheme.typography.labelSmall)
+                    listOf(
+                        6 to btr(isZh, "当前轮次", "Round / Floor"),
+                        8 to btr(isZh, "战局类型", "Type / Diff"),
+                    ).forEach { (idx, lbl) ->
                         FilterChip(
                             selected = categoryIdx == idx,
                             onClick = {
@@ -2876,8 +3413,8 @@ private fun ConditionToolboxSheet(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("部位", style = MaterialTheme.typography.labelSmall)
-                    listOf("主手", "副手").forEachIndexed { i, lbl ->
+                    Text(btr(isZh, "部位", "Slot"), style = MaterialTheme.typography.labelSmall)
+                    listOf(btr(isZh, "主手", "Main"), btr(isZh, "副手", "Offhand")).forEachIndexed { i, lbl ->
                         FilterChip(
                             selected = equipHand == i,
                             onClick = {
@@ -2888,8 +3425,12 @@ private fun ConditionToolboxSheet(
                         )
                     }
                     Spacer(Modifier.width(4.dp))
-                    Text("属性", style = MaterialTheme.typography.labelSmall)
-                    listOf("种类", "前缀", "后缀").forEachIndexed { i, lbl ->
+                    Text(btr(isZh, "属性", "Attr"), style = MaterialTheme.typography.labelSmall)
+                    listOf(
+                        btr(isZh, "种类", "Type"),
+                        btr(isZh, "前缀", "Prefix"),
+                        btr(isZh, "后缀", "Suffix"),
+                    ).forEachIndexed { i, lbl ->
                         FilterChip(
                             selected = equipAttr == i,
                             onClick = {
@@ -2908,7 +3449,11 @@ private fun ConditionToolboxSheet(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    listOf("选中怪物", "自身", "所有存活怪").forEachIndexed { i, lbl ->
+                    listOf(
+                        btr(isZh, "选中怪物", "Target"),
+                        btr(isZh, "自身", "Self"),
+                        btr(isZh, "所有存活怪", "All Alive Enemies"),
+                    ).forEachIndexed { i, lbl ->
                         FilterChip(
                             selected = effectTarget == i,
                             onClick = {
@@ -2923,7 +3468,10 @@ private fun ConditionToolboxSheet(
                         )
                     }
                     if (effectTarget != 2) {
-                        listOf("拥有状态", "剩余回合").forEachIndexed { i, lbl ->
+                        listOf(
+                            btr(isZh, "拥有状态", "Has Effect"),
+                            btr(isZh, "剩余回合", "Turns Left"),
+                        ).forEachIndexed { i, lbl ->
                             FilterChip(
                                 selected = effectMode == i,
                                 onClick = {
@@ -2941,15 +3489,15 @@ private fun ConditionToolboxSheet(
             when {
                 categoryIdx == 1 && effectTarget != 1 -> {
                     val filteredDebuffs = if (q.isEmpty()) DEBUFF_PRESETS else DEBUFF_PRESETS.filter {
-                        it.label.contains(q, true) || it.iconUrl.contains(q, true)
+                        it.label.contains(q, true) || it.enLabel.contains(q, true) || it.iconUrl.contains(q, true)
                     }.ifEmpty { DEBUFF_PRESETS }
-                    EffectPresetStrip(options = filteredDebuffs, selectedLabel = condValue, onPick = { condValue = it })
+                    LocalizedEffectPresetStrip(options = filteredDebuffs, selectedLabel = condValue, isZh = isZh, onPick = { condValue = it })
                 }
                 categoryIdx == 1 && effectTarget == 1 -> {
                     val filteredBuffs = if (q.isEmpty()) BUFF_PRESETS else BUFF_PRESETS.filter {
-                        it.label.contains(q, true) || it.iconUrl.contains(q, true)
+                        it.label.contains(q, true) || it.enLabel.contains(q, true) || it.iconUrl.contains(q, true)
                     }.ifEmpty { BUFF_PRESETS }
-                    EffectPresetStrip(options = filteredBuffs, selectedLabel = condValue, onPick = { condValue = it })
+                    LocalizedEffectPresetStrip(options = filteredBuffs, selectedLabel = condValue, isZh = isZh, onPick = { condValue = it })
                 }
                 else -> {
                     val quickOptions = when (categoryIdx) {
@@ -2967,15 +3515,36 @@ private fun ConditionToolboxSheet(
                             equipAttr == 1 -> prefixPresets
                             else -> suffixPresets
                         }
-                        2, 3 -> listOf("20", "30", "40", "50", "70")
-                        4 -> listOf("1", "2", "3", "4", "5")
-                        5 -> emptyList()
-                        6 -> listOf("1", "5", "10", "15", "20")
-                        7 -> listOf("Yggdrasil", "Konata", "Ryouko")
-                        else -> BattleType.SELECTABLE.map { it.zhLabel }
+                        2 -> if (selfSubMode == 1) listOf("100", "225", "300", "310", "500") else listOf("20", "30", "40", "50", "70")
+                        3 -> listOf("20", "30", "40", "50", "70")
+                        4 -> listOf("0", "1", "2", "3", "4", "6")
+                        5 -> if (spiritSkillSubMode == 1) listOf("T3", "T2", "T1", "FUS RO DAH", "Orbital Friendship Cannon") else emptyList()
+                        6 -> when (roundSubMode) {
+                            1 -> listOf("0", "1", "3", "5")
+                            2 -> listOf("25", "50", "95", "100", "1000")
+                            3 -> listOf("36", "40", "60", "95")
+                            else -> listOf("1", "5", "10", "15", "20")
+                        }
+                        7 -> when (targetTraitSubMode) {
+                            1 -> emptyList()
+                            2 -> listOf("1", "3", "4", "5", "6", "7")
+                            else -> listOf("Yggdrasil", "Konata", "Ryouko")
+                        }
+                        else -> if (battleMetaSubMode == 1) {
+                            listOf("Normal", "Hard", "Nightmare", "Hell", "Nintendo", "IWBTH", "PFUDOR")
+                        } else {
+                            BattleType.SELECTABLE.map { it.zhLabel }
+                        }
+                    }
+                    fun optionDisplayLabel(opt: String): String = when {
+                        categoryIdx == 0 && equipAttr == 0 -> displayWeaponCategoryLocal(opt, isZh)
+                        categoryIdx == 0 && equipAttr == 1 -> displayEquipAffixLocal(opt, true, language, isZh)
+                        categoryIdx == 0 && equipAttr == 2 -> displayEquipAffixLocal(opt, false, language, isZh)
+                        categoryIdx == 8 && battleMetaSubMode == 0 -> BattleType.fromQuery(opt)?.label(isZh) ?: opt
+                        else -> opt
                     }
                     val displayOptions = if (q.isEmpty()) quickOptions else quickOptions.filter {
-                        it.contains(q, ignoreCase = true)
+                        it.contains(q, ignoreCase = true) || optionDisplayLabel(it).contains(q, ignoreCase = true)
                     }.ifEmpty { quickOptions }
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
@@ -2986,7 +3555,7 @@ private fun ConditionToolboxSheet(
                             FilterChip(
                                 selected = condValue.equals(opt, ignoreCase = true),
                                 onClick = { condValue = opt },
-                                label = { Text(opt, style = MaterialTheme.typography.labelSmall) },
+                                label = { Text(optionDisplayLabel(opt), style = MaterialTheme.typography.labelSmall) },
                             )
                         }
                     }
@@ -2994,36 +3563,135 @@ private fun ConditionToolboxSheet(
             }
 
             if (categoryIdx == 2) {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text("资源", style = MaterialTheme.typography.labelSmall)
                     listOf(
-                        VitalKind.HP to "生命",
-                        VitalKind.MP to "魔力",
-                        VitalKind.SP to "灵力",
-                        VitalKind.OVERCHARGE to "斗气",
+                        VitalKind.HP to btr(isZh, "生命", "HP"),
+                        VitalKind.MP to btr(isZh, "魔力", "MP"),
+                        VitalKind.SP to btr(isZh, "灵力", "SP"),
+                        VitalKind.OVERCHARGE to btr(isZh, "斗气", "OC"),
                     ).forEach { (kind, label) ->
                         FilterChip(
-                            selected = vitalKind == kind,
-                            onClick = { vitalKind = kind },
+                            selected = selfSubMode == 0 && vitalKind == kind,
+                            onClick = {
+                                selfSubMode = 0
+                                vitalKind = kind
+                            },
                             label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                    FilterChip(
+                        selected = selfSubMode == 1,
+                        onClick = {
+                            selfSubMode = 1
+                            condValue = "300"
+                        },
+                        label = { Text(btr(isZh, "角色等级", "Player Level"), style = MaterialTheme.typography.labelSmall) },
+                    )
+                }
+            }
+            if (categoryIdx == 4) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(
+                        btr(isZh, "存活怪数", "Alive Enemies"),
+                        btr(isZh, "精英/Boss数", "Elites/Bosses"),
+                        btr(isZh, "已击杀数", "Defeated"),
+                    ).forEachIndexed { idx, lbl ->
+                        FilterChip(
+                            selected = countSubMode == idx,
+                            onClick = {
+                                countSubMode = idx
+                                condValue = defaultValueForCurrent()
+                            },
+                            label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
                         )
                     }
                 }
             }
-            if (categoryIdx == 2 || categoryIdx == 3 || categoryIdx == 4 || categoryIdx == 6) {
+            if (categoryIdx == 5) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        btr(isZh, "灵动架势", "Spirit Stance"),
+                        btr(isZh, "技能可用(冷却就绪)", "Skill Ready (Off CD)"),
+                    ).forEachIndexed { idx, lbl ->
+                        FilterChip(
+                            selected = spiritSkillSubMode == idx,
+                            onClick = {
+                                spiritSkillSubMode = idx
+                                condValue = defaultValueForCurrent()
+                            },
+                            label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                }
+            }
+            if (categoryIdx == 6) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(
+                        btr(isZh, "当前轮次", "Current Round"),
+                        btr(isZh, "剩余轮次", "Rounds Left"),
+                        btr(isZh, "总轮次", "Total Rounds"),
+                        btr(isZh, "塔楼层数", "Tower Floor"),
+                    ).forEachIndexed { idx, lbl ->
+                        FilterChip(
+                            selected = roundSubMode == idx,
+                            onClick = {
+                                roundSubMode = idx
+                                condValue = defaultValueForCurrent()
+                            },
+                            label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                }
+            }
+            if (categoryIdx == 7) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(
+                        btr(isZh, "怪物名称", "Target Name"),
+                        btr(isZh, "是否精英/Boss", "Is Elite/Boss"),
+                        btr(isZh, "站位序号(1~10)", "Slot Index (1~10)"),
+                    ).forEachIndexed { idx, lbl ->
+                        FilterChip(
+                            selected = targetTraitSubMode == idx,
+                            onClick = {
+                                targetTraitSubMode = idx
+                                condValue = defaultValueForCurrent()
+                            },
+                            label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                }
+            }
+            if (categoryIdx == 8) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        btr(isZh, "战局类型", "Battle Type"),
+                        btr(isZh, "挑战难度", "Difficulty"),
+                    ).forEachIndexed { idx, lbl ->
+                        FilterChip(
+                            selected = battleMetaSubMode == idx,
+                            onClick = {
+                                battleMetaSubMode = idx
+                                condValue = defaultValueForCurrent()
+                            },
+                            label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                }
+            }
+            if (categoryIdx == 2 || categoryIdx == 3 || categoryIdx == 4 || categoryIdx == 6 || (categoryIdx == 7 && targetTraitSubMode == 2)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("比较", style = MaterialTheme.typography.labelSmall)
+                    Text(btr(isZh, "比较", "Op"), style = MaterialTheme.typography.labelSmall)
                     val currentOp = when (categoryIdx) {
                         2 -> vitalOp
-                        3 -> targetHpOp
+                        3, 7 -> targetHpOp
                         4 -> enemyCountOp
                         else -> roundOp
                     }
@@ -3033,7 +3701,7 @@ private fun ConditionToolboxSheet(
                             onClick = {
                                 when (categoryIdx) {
                                     2 -> vitalOp = op
-                                    3 -> targetHpOp = op
+                                    3, 7 -> targetHpOp = op
                                     4 -> enemyCountOp = op
                                     else -> roundOp = op
                                 }
@@ -3050,7 +3718,7 @@ private fun ConditionToolboxSheet(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("剩余回合", style = MaterialTheme.typography.labelSmall)
+                    Text(btr(isZh, "剩余回合", "Turns Left"), style = MaterialTheme.typography.labelSmall)
                     listOf(CompareOp.LTE, CompareOp.EQ, CompareOp.LT, CompareOp.GTE).forEach { op ->
                         FilterChip(
                             selected = durationOp == op,
@@ -3077,19 +3745,27 @@ private fun ConditionToolboxSheet(
                     onClick = { condNegated = !condNegated },
                     label = {
                         Text(
-                            if (categoryIdx == 5) {
-                                if (condNegated) "未开启灵动架势" else "已开启灵动架势"
+                            if (categoryIdx == 5 && spiritSkillSubMode == 0) {
+                                if (condNegated) {
+                                    btr(isZh, "未开启灵动架势", "Spirit Stance Off")
+                                } else {
+                                    btr(isZh, "已开启灵动架势", "Spirit Stance On")
+                                }
                             } else {
-                                if (condNegated) "否（取反）" else "是"
+                                if (condNegated) {
+                                    btr(isZh, "否（取反）", "No (Negated)")
+                                } else {
+                                    btr(isZh, "是", "Yes")
+                                }
                             },
                         )
                     },
                 )
-                if (categoryIdx != 5) {
+                if (!(categoryIdx == 5 && spiritSkillSubMode == 0) && !(categoryIdx == 7 && targetTraitSubMode == 1)) {
                     OutlinedTextField(
                         value = condValue,
                         onValueChange = { condValue = it },
-                        placeholder = { Text("点选上方预设或输入自定义字符") },
+                        placeholder = { Text(btr(isZh, "点选上方预设或输入自定义字符", "Pick a preset above or type a custom value")) },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
@@ -3115,6 +3791,7 @@ private fun ActionToolboxSheet(
     onConfirmAction: (RuleAction) -> Unit,
 ) {
     androidx.activity.compose.BackHandler(onBack = onDismiss)
+    val isZh = language.startsWith("zh")
     var searchQuery by remember { mutableStateOf("") }
     var actionTypeIdx by remember(existingAction) {
         mutableIntStateOf(
@@ -3161,7 +3838,7 @@ private fun ActionToolboxSheet(
                 is RuleAction.GuiToast -> existingAction.message
                 is RuleAction.PauseHoldAttack -> existingAction.message
                 is RuleAction.StopAllLoops -> existingAction.message
-                is RuleAction.PlaySound -> RuleAlertSound.fromName(existingAction.sound).labelZh
+                is RuleAction.PlaySound -> RuleAlertSound.fromName(existingAction.sound).displayLabel(isZh)
                 is RuleAction.Vibrate -> "${existingAction.durationMs}ms"
                 null -> ""
             }
@@ -3200,7 +3877,7 @@ private fun ActionToolboxSheet(
         mutableStateOf((existingAction as? RuleAction.UseItem)?.slotKey)
     }
     var alertTitle by remember(existingAction) {
-        mutableStateOf((existingAction as? RuleAction.GuiAlert)?.title ?: "战斗提醒")
+        mutableStateOf((existingAction as? RuleAction.GuiAlert)?.title ?: btr(isZh, "战斗提醒", "Battle Alert"))
     }
     var alertSeverity by remember(existingAction) {
         mutableStateOf((existingAction as? RuleAction.GuiAlert)?.severity ?: GuiAlertSeverity.WARNING)
@@ -3248,8 +3925,8 @@ private fun ActionToolboxSheet(
                 )
             }
             3 -> RuleAction.GuiAlert(
-                title = alertTitle.ifBlank { "战斗提醒" },
-                message = actionParam.ifBlank { "触发提醒条件" },
+                title = alertTitle.ifBlank { btr(isZh, "战斗提醒", "Battle Alert") },
+                message = actionParam.ifBlank { btr(isZh, "触发提醒条件", "Alert condition triggered") },
                 severity = alertSeverity,
             )
             5 -> RuleAction.PlaySound(
@@ -3282,17 +3959,17 @@ private fun ActionToolboxSheet(
                 BattleLogTranslator.displayEffectName(s.nameEn, language).contains(aq, ignoreCase = true)
         }
     }
-    val actionQuickMatches = remember(aq) {
+    val actionQuickMatches = remember(aq, isZh) {
         if (aq.isEmpty()) emptyList()
         else listOf(
-            Triple(0, "技能 / 顺序使用", "技能 顺序 施法 释放 法术 魔法"),
-            Triple(7, "物品 · 同时使用多物品", "物品 道具 饮剂 药水 魔药 卷轴 同时 批量"),
-            Triple(2, "基础动作（普攻/灵动/防御/专注）", "普攻 攻击 灵动 防御 专注 attack spirit defend focus"),
-            Triple(3, "弹窗提醒", "弹窗 警告 提醒 alert"),
-            Triple(8, "停止所有循环", "停止 循环 stop loop"),
-            Triple(4, "暂停长按连击", "暂停 长按 连击 pause"),
-            Triple(5, "提示音", "声音 提示音 音效 sound"),
-            Triple(6, "振动", "振动 震动 vibrate"),
+            Triple(0, btr(isZh, "技能 / 顺序使用", "Skill / Cast Sequence"), "技能 顺序 施法 释放 法术 魔法 skill cast sequence spell"),
+            Triple(7, btr(isZh, "物品 · 同时使用多物品", "Items · Use Items Batch"), "物品 道具 饮剂 药水 魔药 卷轴 同时 批量 item potion draught infusion scroll batch"),
+            Triple(2, btr(isZh, "基础动作（普攻/灵动/防御/专注）", "Basic Action (Attack/Spirit/Defend/Focus)"), "普攻 攻击 灵动 防御 专注 attack spirit defend focus basic"),
+            Triple(3, btr(isZh, "弹窗提醒", "Popup Alert"), "弹窗 警告 提醒 alert popup warning"),
+            Triple(8, btr(isZh, "停止所有循环", "Stop All Loops"), "停止 循环 stop loop"),
+            Triple(4, btr(isZh, "暂停长按连击", "Pause Hold-Attack"), "暂停 长按 连击 pause hold"),
+            Triple(5, btr(isZh, "提示音", "Play Sound"), "声音 提示音 音效 sound audio beep"),
+            Triple(6, btr(isZh, "振动", "Vibrate"), "振动 震动 vibrate haptic"),
         ).filter { (_, label, kw) ->
             label.contains(aq, ignoreCase = true) || kw.contains(aq, ignoreCase = true)
         }
@@ -3309,7 +3986,11 @@ private fun ActionToolboxSheet(
                 TopAppBar(
                     title = {
                         Text(
-                            text = if (existingAction != null) "编辑动作积木" else "添加动作积木",
+                            text = if (existingAction != null) {
+                                btr(isZh, "编辑动作积木", "Edit Action")
+                            } else {
+                                btr(isZh, "添加动作积木", "Add Action")
+                            },
                             fontWeight = FontWeight.Bold,
                         )
                     },
@@ -3320,7 +4001,10 @@ private fun ActionToolboxSheet(
                     },
                     actions = {
                         TextButton(onClick = { submitAction() }) {
-                            Text(if (existingAction != null) "保存" else "添加", fontWeight = FontWeight.Bold)
+                            Text(
+                                if (existingAction != null) btr(isZh, "保存", "Save") else btr(isZh, "添加", "Add"),
+                                fontWeight = FontWeight.Bold,
+                            )
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -3341,7 +4025,11 @@ private fun ActionToolboxSheet(
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                     ) {
                         Text(
-                            if (existingAction != null) "保存修改" else "拼接动作积木",
+                            if (existingAction != null) {
+                                btr(isZh, "保存修改", "Save Changes")
+                            } else {
+                                btr(isZh, "拼接动作积木", "Add Action Block")
+                            },
                             fontWeight = FontWeight.Bold,
                         )
                     }
@@ -3360,7 +4048,16 @@ private fun ActionToolboxSheet(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("搜索技能、物品或控制动作（如：烈风、魔药、饮剂、停止、振动）", style = MaterialTheme.typography.bodySmall) },
+                placeholder = {
+                    Text(
+                        btr(
+                            isZh,
+                            "搜索技能、物品或控制动作（如：烈风、魔药、饮剂、停止、振动）",
+                            "Search skills, items, or controls (e.g. Downburst, Infusion, Draught, Stop)",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                },
                 singleLine = true,
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
@@ -3371,6 +4068,72 @@ private fun ActionToolboxSheet(
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
+
+            val matchedItems = remember(aq, language, isZh) {
+                if (aq.isEmpty()) emptyList()
+                else BattleMacroEngine.ALL_BATTLE_ITEMS.filter { entry ->
+                    entry.nameEn.contains(aq, ignoreCase = true) ||
+                        HvDictionary.item(entry.nameEn, language).contains(aq, ignoreCase = true) ||
+                        entry.categoryZh.contains(aq, ignoreCase = true) ||
+                        displayItemCategoryLocal(entry.categoryZh, isZh).contains(aq, ignoreCase = true)
+                }
+            }
+            if (matchedItems.isNotEmpty()) {
+                Text(
+                    text = btr(isZh, "匹配物品（点击直接添加）：", "Matching Items (tap to add):"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    matchedItems.take(12).forEach { entry ->
+                        val disp = HvDictionary.item(entry.nameEn, language)
+                        val carried = carriedItems.firstOrNull {
+                            it.itemName.equals(entry.nameEn, ignoreCase = true)
+                        }
+                        val chipLabel = if (carried != null) "[${carried.slotLabel}] $disp" else disp
+                        FilterChip(
+                            selected = actionParam.contains(entry.nameEn, ignoreCase = true),
+                            onClick = {
+                                if (actionTypeIdx != 0 && actionTypeIdx != 7) {
+                                    actionTypeIdx = 0
+                                }
+                                seqSourceTab = 1
+                                val cur = actionParam.trim()
+                                if (cur.isEmpty()) {
+                                    actionParam = entry.nameEn
+                                    selectedItemSlotKey = if (actionTypeIdx == 0) carried?.slotKey else null
+                                } else {
+                                    actionParam = "$cur, ${entry.nameEn}"
+                                    selectedItemSlotKey = null
+                                }
+                            },
+                            label = { com.hentaiverse.app.core.ui.components.HvItemLabel(entry.nameEn, chipLabel, style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                }
+            }
+
+            if (aq.isNotEmpty() && filteredSkills.isNotEmpty() && !(actionTypeIdx == 0 && seqSourceTab == 0) && actionTypeIdx != 1) {
+                Text(
+                    text = btr(isZh, "匹配技能（点击直接添加）：", "Matching Skills (tap to add):"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                SkillCatalogStrip(
+                    skills = filteredSkills.take(12),
+                    language = language,
+                    onPick = { picked ->
+                        actionTypeIdx = 0
+                        seqSourceTab = 0
+                        val cur = actionParam.trim()
+                        actionParam = if (cur.isEmpty()) picked else "$cur, $picked"
+                        selectedItemSlotKey = null
+                    },
+                )
+            }
 
             if (actionQuickMatches.isNotEmpty()) {
                 FlowRow(
@@ -3398,7 +4161,12 @@ private fun ActionToolboxSheet(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                listOf("技能 / 顺序", "同时用物品", "基础动作", "提醒与控制").forEachIndexed { gIdx, gLabel ->
+                listOf(
+                    btr(isZh, "技能 / 顺序", "Skills / Seq"),
+                    btr(isZh, "同时用物品", "Use Items Batch"),
+                    btr(isZh, "基础动作", "Basic Actions"),
+                    btr(isZh, "提醒与控制", "Alerts & Control"),
+                ).forEachIndexed { gIdx, gLabel ->
                     FilterChip(
                         selected = actionGroup == gIdx,
                         onClick = {
@@ -3412,9 +4180,9 @@ private fun ActionToolboxSheet(
                             actionParam = when (actionTypeIdx) {
                                 0, 7 -> ""
                                 2 -> "attack"
-                                3 -> "血量过低，请及时回复！"
-                                8 -> "已停止所有循环"
-                                else -> "效果即将到期，已暂停长按连击"
+                                3 -> btr(isZh, "血量过低，请及时回复！", "HP is critically low, heal now!")
+                                8 -> btr(isZh, "已停止所有循环", "Stopped all loops")
+                                else -> btr(isZh, "效果即将到期，已暂停长按连击", "Effect expiring soon, paused hold-attack")
                             }
                         },
                         label = { Text(gLabel, style = MaterialTheme.typography.labelSmall) },
@@ -3427,20 +4195,20 @@ private fun ActionToolboxSheet(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     listOf(
-                        3 to "弹窗提醒",
-                        8 to "停止所有循环",
-                        4 to "暂停长按",
-                        5 to "提示音",
-                        6 to "振动",
+                        3 to btr(isZh, "弹窗提醒", "Popup Alert"),
+                        8 to btr(isZh, "停止所有循环", "Stop All Loops"),
+                        4 to btr(isZh, "暂停长按", "Pause Hold"),
+                        5 to btr(isZh, "提示音", "Play Sound"),
+                        6 to btr(isZh, "振动", "Vibrate"),
                     ).forEach { (idx, label) ->
                         FilterChip(
                             selected = actionTypeIdx == idx,
                             onClick = {
                                 actionTypeIdx = idx
                                 actionParam = when (idx) {
-                                    3 -> "血量过低，请及时回复！"
-                                    8 -> "已停止所有循环"
-                                    else -> "效果即将到期，已暂停长按连击"
+                                    3 -> btr(isZh, "血量过低，请及时回复！", "HP is critically low, heal now!")
+                                    8 -> btr(isZh, "已停止所有循环", "Stopped all loops")
+                                    else -> btr(isZh, "效果即将到期，已暂停长按连击", "Effect expiring soon, paused hold-attack")
                                 }
                             },
                             label = { Text(label, style = MaterialTheme.typography.labelSmall) },
@@ -3454,12 +4222,12 @@ private fun ActionToolboxSheet(
                     FilterChip(
                         selected = seqSourceTab == 0,
                         onClick = { seqSourceTab = 0 },
-                        label = { Text("追加技能", style = MaterialTheme.typography.labelSmall) },
+                        label = { Text(btr(isZh, "追加技能", "Add Skill"), style = MaterialTheme.typography.labelSmall) },
                     )
                     FilterChip(
                         selected = seqSourceTab == 1,
                         onClick = { seqSourceTab = 1 },
-                        label = { Text("追加物品", style = MaterialTheme.typography.labelSmall) },
+                        label = { Text(btr(isZh, "追加物品", "Add Item"), style = MaterialTheme.typography.labelSmall) },
                     )
                 }
             }
@@ -3485,8 +4253,8 @@ private fun ActionToolboxSheet(
                     mutableStateOf(if (carriedItems.isNotEmpty()) "已携带" else "全部")
                 }
                 val categories = remember(carriedItems.isNotEmpty()) {
-                    if (carriedItems.isNotEmpty()) listOf("已携带", "全部", "回复品", "魔药", "卷轴")
-                    else listOf("全部", "回复品", "魔药", "卷轴")
+                    if (carriedItems.isNotEmpty()) listOf("已携带", "全部", "宝石", "回复品", "魔药", "卷轴")
+                    else listOf("全部", "宝石", "回复品", "魔药", "卷轴")
                 }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -3496,7 +4264,7 @@ private fun ActionToolboxSheet(
                         FilterChip(
                             selected = itemCategoryFilter == cat,
                             onClick = { itemCategoryFilter = cat },
-                            label = { Text(cat, style = MaterialTheme.typography.labelSmall) },
+                            label = { Text(displayItemCategoryLocal(cat, isZh), style = MaterialTheme.typography.labelSmall) },
                         )
                     }
                 }
@@ -3525,9 +4293,15 @@ private fun ActionToolboxSheet(
                         }
                     }
                 } else {
-                    val filtered = remember(itemCategoryFilter) {
-                        if (itemCategoryFilter == "全部") BattleMacroEngine.ALL_BATTLE_ITEMS
+                    val filtered = remember(itemCategoryFilter, aq, language, isZh) {
+                        val base = if (itemCategoryFilter == "全部") BattleMacroEngine.ALL_BATTLE_ITEMS
                         else BattleMacroEngine.ALL_BATTLE_ITEMS.filter { it.categoryZh == itemCategoryFilter }
+                        if (aq.isEmpty()) base else base.filter { entry ->
+                            entry.nameEn.contains(aq, ignoreCase = true) ||
+                                HvDictionary.item(entry.nameEn, language).contains(aq, ignoreCase = true) ||
+                                entry.categoryZh.contains(aq, ignoreCase = true) ||
+                                displayItemCategoryLocal(entry.categoryZh, isZh).contains(aq, ignoreCase = true)
+                        }
                     }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -3559,8 +4333,9 @@ private fun ActionToolboxSheet(
                 }
                 if (!selectedItemSlotKey.isNullOrBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val slotFmt = EquippedBattleItemsCache.formatSlotLabel(selectedItemSlotKey!!)
                         Text(
-                            text = "已绑定槽位：[${EquippedBattleItemsCache.formatSlotLabel(selectedItemSlotKey!!)}]",
+                            text = btr(isZh, "已绑定槽位：[$slotFmt]", "Bound Slot: [$slotFmt]"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -3568,7 +4343,7 @@ private fun ActionToolboxSheet(
                             onClick = { selectedItemSlotKey = null },
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                         ) {
-                            Text("改为仅按物品名匹配", style = MaterialTheme.typography.labelSmall)
+                            Text(btr(isZh, "改为仅按物品名匹配", "Match by Name Only"), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -3577,7 +4352,7 @@ private fun ActionToolboxSheet(
             if (actionTypeIdx == 5) {
                 // 提示音：选音色 + 音量
                 Text(
-                    "提示音：",
+                    btr(isZh, "提示音：", "Alert Sound:"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -3586,7 +4361,7 @@ private fun ActionToolboxSheet(
                         FilterChip(
                             selected = soundTypeIdx == s.ordinal,
                             onClick = { soundTypeIdx = s.ordinal },
-                            label = { Text(s.labelZh) },
+                            label = { Text(s.displayLabel(isZh)) },
                         )
                     }
                 }
@@ -3595,7 +4370,7 @@ private fun ActionToolboxSheet(
                     onValueChange = { raw ->
                         soundVolume = raw.filter { it.isDigit() }.take(3).toIntOrNull()?.coerceIn(0, 100) ?: 0
                     },
-                    label = { Text("音量（0-100）") },
+                    label = { Text(btr(isZh, "音量（0-100）", "Volume (0-100)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -3609,7 +4384,7 @@ private fun ActionToolboxSheet(
                         vibrateDuration = raw.filter { it.isDigit() }.take(4).toIntOrNull()
                             ?.coerceIn(20, 5000) ?: 100
                     },
-                    label = { Text("振动时长（毫秒，20-5000）") },
+                    label = { Text(btr(isZh, "振动时长（毫秒，20-5000）", "Duration (ms, 20-5000)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -3619,7 +4394,7 @@ private fun ActionToolboxSheet(
                         vibrateAmplitude = raw.filter { it.isDigit() }.take(3).toIntOrNull()
                             ?.coerceIn(1, 255) ?: 100
                     },
-                    label = { Text("振动强度（1-255）") },
+                    label = { Text(btr(isZh, "振动强度（1-255）", "Amplitude (1-255)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -3628,10 +4403,10 @@ private fun ActionToolboxSheet(
             if (actionTypeIdx == 2) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
-                        "attack" to "普通攻击",
-                        "spirit" to "灵动架势",
-                        "defend" to "防御",
-                        "focus" to "专注",
+                        "attack" to btr(isZh, "普通攻击", "Attack"),
+                        "spirit" to btr(isZh, "灵动架势", "Spirit Stance"),
+                        "defend" to btr(isZh, "防御", "Defend"),
+                        "focus" to btr(isZh, "专注", "Focus"),
                     ).forEach { (mode, label) ->
                         FilterChip(
                             selected = actionParam.equals(mode, ignoreCase = true),
@@ -3646,15 +4421,15 @@ private fun ActionToolboxSheet(
                 OutlinedTextField(
                     value = alertTitle,
                     onValueChange = { alertTitle = it },
-                    label = { Text("弹窗标题") },
+                    label = { Text(btr(isZh, "弹窗标题", "Alert Title")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
-                        GuiAlertSeverity.INFO to "普通",
-                        GuiAlertSeverity.WARNING to "警告",
-                        GuiAlertSeverity.CRITICAL to "严重",
+                        GuiAlertSeverity.INFO to btr(isZh, "普通", "Info"),
+                        GuiAlertSeverity.WARNING to btr(isZh, "警告", "Warning"),
+                        GuiAlertSeverity.CRITICAL to btr(isZh, "严重", "Critical"),
                     ).forEach { (sev, label) ->
                         FilterChip(
                             selected = alertSeverity == sev,
@@ -3667,7 +4442,11 @@ private fun ActionToolboxSheet(
 
             if (actionTypeIdx == 0 || actionTypeIdx == 1 || (actionTypeIdx == 2 && (actionParam.isBlank() || actionParam.equals("attack", ignoreCase = true)))) {
                 Text(
-                    text = "目标怪物（可选，不选则作用于当前点击/长按的怪物）：",
+                    text = btr(
+                        isZh,
+                        "目标怪物（可选，不选则作用于当前点击/长按的怪物）：",
+                        "Target Enemy (optional; defaults to tapped/held enemy):",
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -3676,13 +4455,13 @@ private fun ActionToolboxSheet(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     listOf(
-                        0 to "当前怪",
-                        1 to "无指定状态",
-                        2 to "有指定状态",
-                        3 to "血量最低",
-                        4 to "血量最高",
-                        5 to "精英怪",
-                        6 to "怪物位置",
+                        0 to btr(isZh, "当前怪", "Current"),
+                        1 to btr(isZh, "无指定状态", "Lacks Effect"),
+                        2 to btr(isZh, "有指定状态", "Has Effect"),
+                        3 to btr(isZh, "血量最低", "Lowest HP"),
+                        4 to btr(isZh, "血量最高", "Highest HP"),
+                        5 to btr(isZh, "精英怪", "Elite"),
+                        6 to btr(isZh, "怪物位置", "By Slot"),
                     ).forEach { (mode, label) ->
                         FilterChip(
                             selected = targetFilterMode == mode,
@@ -3692,15 +4471,24 @@ private fun ActionToolboxSheet(
                     }
                 }
                 if (targetFilterMode == 1 || targetFilterMode == 2) {
-                    EffectPresetStrip(
+                    LocalizedEffectPresetStrip(
                         options = DEBUFF_PRESETS,
                         selectedLabel = targetFilterEffect,
+                        isZh = isZh,
                         onPick = { targetFilterEffect = it },
                     )
                     OutlinedTextField(
                         value = targetFilterEffect,
                         onValueChange = { targetFilterEffect = it },
-                        label = { Text(if (targetFilterMode == 1) "选择缺少该状态的怪物" else "选择拥有该状态的怪物") },
+                        label = {
+                            Text(
+                                if (targetFilterMode == 1) {
+                                    btr(isZh, "选择缺少该状态的怪物", "Target enemy lacking this effect")
+                                } else {
+                                    btr(isZh, "选择拥有该状态的怪物", "Target enemy with this effect")
+                                },
+                            )
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -3714,18 +4502,26 @@ private fun ActionToolboxSheet(
                         FilterChip(
                             selected = !targetPosReverse,
                             onClick = { targetPosReverse = false },
-                            label = { Text("正序", style = MaterialTheme.typography.labelSmall) },
+                            label = { Text(btr(isZh, "正序", "From Top"), style = MaterialTheme.typography.labelSmall) },
                         )
                         FilterChip(
                             selected = targetPosReverse,
                             onClick = { targetPosReverse = true },
-                            label = { Text("倒序", style = MaterialTheme.typography.labelSmall) },
+                            label = { Text(btr(isZh, "倒序", "From Bottom"), style = MaterialTheme.typography.labelSmall) },
                         )
                     }
                     OutlinedTextField(
                         value = targetPosIndex,
                         onValueChange = { raw -> targetPosIndex = raw.filter { it.isDigit() }.take(2) },
-                        label = { Text(if (targetPosReverse) "倒数第几只怪（不足自动顺延到第1只）" else "正数第几只怪（不足自动顺延到最后1只）") },
+                        label = {
+                            Text(
+                                if (targetPosReverse) {
+                                    btr(isZh, "倒数第几只怪（不足自动顺延到第1只）", "N-th from bottom (falls back to 1st)")
+                                } else {
+                                    btr(isZh, "正数第几只怪（不足自动顺延到最后1只）", "N-th from top (falls back to last)")
+                                },
+                            )
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -3742,14 +4538,22 @@ private fun ActionToolboxSheet(
                         onClick = { batchSkipIfActive = !batchSkipIfActive },
                         label = {
                             Text(
-                                if (batchSkipIfActive) "✓ 已有 Buff ≥ 3T 时跳过（< 3T 可续）" else "不跳过已有 Buff（强制使用）",
+                                if (batchSkipIfActive) {
+                                    btr(isZh, "✓ 已有 Buff ≥ 3T 时跳过（< 3T 可续）", "✓ Skip if buff ≥ 3T (refresh < 3T)")
+                                } else {
+                                    btr(isZh, "不跳过已有 Buff（强制使用）", "Do not skip active buffs (force use)")
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                             )
                         },
                     )
                 }
                 Text(
-                    text = "点选物品加入「同时使用」列表（点击已选项可移除）：",
+                    text = btr(
+                        isZh,
+                        "点选物品加入「同时使用」列表（点击已选项可移除）：",
+                        "Tap items to add to batch list (tap again to remove):",
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -3764,22 +4568,22 @@ private fun ActionToolboxSheet(
                             HvDictionary.item(item.nameEn, language).contains(aq, ignoreCase = true)
                     }.ifEmpty { BattleMacroEngine.ALL_BATTLE_ITEMS }
                     filteredBatchItems.forEach { item ->
-                        val zhName = HvDictionary.item(item.nameEn, language)
+                        val dispName = HvDictionary.item(item.nameEn, language)
                         val isSelected = currentBatch.any {
-                            it.equals(item.nameEn, ignoreCase = true) || it.equals(zhName, ignoreCase = true)
+                            it.equals(item.nameEn, ignoreCase = true) || it.equals(dispName, ignoreCase = true)
                         }
                         FilterChip(
                             selected = isSelected,
                             onClick = {
                                 val next = currentBatch.toMutableList()
                                 if (isSelected) {
-                                    next.removeAll { it.equals(item.nameEn, ignoreCase = true) || it.equals(zhName, ignoreCase = true) }
+                                    next.removeAll { it.equals(item.nameEn, ignoreCase = true) || it.equals(dispName, ignoreCase = true) }
                                 } else {
-                                    next += zhName
+                                    next += dispName
                                 }
                                 actionParam = next.joinToString(", ")
                             },
-                            label = { Text(zhName, style = MaterialTheme.typography.labelSmall) },
+                            label = { Text(dispName, style = MaterialTheme.typography.labelSmall) },
                         )
                     }
                 }
@@ -3804,12 +4608,12 @@ private fun ActionToolboxSheet(
                     label = {
                         Text(
                             when (actionTypeIdx) {
-                                0 -> "使用顺序（可单选物品或混排技能与物品，逗号分隔）"
-                                1 -> "技能名（点选上方图标或输入自定义字符）"
-                                3 -> "弹窗提醒内容"
-                                7 -> "同时使用的物品（逗号分隔，自动连续触发）"
-                                8 -> "停止循环提示文案（可选）"
-                                else -> "暂停提示文案（可选）"
+                                0 -> btr(isZh, "使用顺序（可单选物品或混排技能与物品，逗号分隔）", "Order (single item or mixed skills/items, comma-separated)")
+                                1 -> btr(isZh, "技能名（点选上方图标或输入自定义字符）", "Skill Name (pick above or type custom)")
+                                3 -> btr(isZh, "弹窗提醒内容", "Alert Message")
+                                7 -> btr(isZh, "同时使用的物品（逗号分隔，自动连续触发）", "Items to Use Together (comma-separated)")
+                                8 -> btr(isZh, "停止循环提示文案（可选）", "Stop-Loop Toast Message (optional)")
+                                else -> btr(isZh, "暂停提示文案（可选）", "Pause Toast Message (optional)")
                             }
                         )
                     },
@@ -3848,4 +4652,10 @@ private fun negateCondition(c: RuleCondition): RuleCondition = when (c) {
     is RuleCondition.BattleTypeIs -> c.copy(negated = !c.negated)
     is RuleCondition.EliteCountCompare -> c.copy(negated = !c.negated)
     is RuleCondition.TowerFloorCompare -> c.copy(negated = !c.negated)
+    is RuleCondition.PlayerLevelCompare -> c.copy(negated = !c.negated)
+    is RuleCondition.DefeatedCountCompare -> c.copy(negated = !c.negated)
+    is RuleCondition.TargetSlotCompare -> c.copy(negated = !c.negated)
+    is RuleCondition.RoundLeftCompare -> c.copy(negated = !c.negated)
+    is RuleCondition.RoundTotalCompare -> c.copy(negated = !c.negated)
+    is RuleCondition.DifficultyIs -> c.copy(negated = !c.negated)
 }
