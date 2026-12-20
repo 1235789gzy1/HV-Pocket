@@ -419,6 +419,16 @@ sealed interface RuleCondition {
         val difficulty: String,
         override val negated: Boolean = false,
     ) : RuleCondition
+
+    /**
+     * 禁用标记块：只要某个节点的条件列表中包含该标记（无论且/或逻辑），
+     * 该节点及其所有子积木均视为禁用状态（引擎直接跳过不执行，UI 固定红色并置灰节点）。
+     */
+    @Serializable
+    @SerialName("disabled")
+    data class Disabled(
+        override val negated: Boolean = false,
+    ) : RuleCondition
 }
 
 /**
@@ -535,6 +545,7 @@ sealed interface RuleAction {
         val itemQueries: List<String>,
         val skipIfBuffActive: Boolean = true,
         val refreshBelowTurns: Int = 3,
+        val targetFilter: RuleTargetFilter? = null,
     ) : RuleAction
 
     /** 执行基础动作：attack / spirit / defend / focus（普通攻击可选 [targetFilter] 指定目标怪物） */

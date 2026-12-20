@@ -348,7 +348,9 @@ class BattleViewModel @Inject constructor(
         is BattleRuleDecision.RunBasicAction -> when (decision.mode.lowercase()) {
             "attack" -> decision.target?.targetIndex
                 ?.let { submitActionAndWait(mode = "attack", target = it, skillInt = 0) } ?: true
-            "spirit", "defend", "focus" ->
+            "spirit", "spirit_on", "spirit_off" ->
+                submitActionAndWait(mode = "spirit", target = 0, skillInt = 0)
+            "defend", "focus" ->
                 submitActionAndWait(mode = decision.mode.lowercase(), target = 0, skillInt = 0)
             else -> true
         }

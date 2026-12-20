@@ -174,6 +174,18 @@ class EquippedBattleItemsCache @Inject constructor(
             RuleSkillCatalogEntry(163, "Ragnarok", "/y/a/1332.png"),
             RuleSkillCatalogEntry(162, "Disintegrate", "/y/a/1330.png"),
             RuleSkillCatalogEntry(161, "Corruption", "/y/a/1230.png"),
+            // 武器战技（单手 / 双持 / 双手 / 法杖）
+            RuleSkillCatalogEntry(2101, "Shield Bash", "/y/a/sbash.png"),
+            RuleSkillCatalogEntry(2102, "Vital Strike", "/y/a/svital.png"),
+            RuleSkillCatalogEntry(2103, "Merciful Blow", "/y/a/smerciful.png"),
+            RuleSkillCatalogEntry(2201, "Iris Strike", "/y/a/siris.png"),
+            RuleSkillCatalogEntry(2202, "Backstab", "/y/a/sbackstab.png"),
+            RuleSkillCatalogEntry(2203, "Frenzied Blows", "/y/a/sfrenzied.png"),
+            RuleSkillCatalogEntry(2301, "Great Cleave", "/y/a/scleave.png"),
+            RuleSkillCatalogEntry(2302, "Rending Blow", "/y/a/srending.png"),
+            RuleSkillCatalogEntry(2303, "Shatter Strike", "/y/a/sshatter.png"),
+            RuleSkillCatalogEntry(2401, "Skyward Sword", "/y/a/sskyward.png"),
+            RuleSkillCatalogEntry(2501, "Concussive Strike", "/y/a/sconcussive.png"),
             // 特殊技能
             RuleSkillCatalogEntry(1101, "FUS RO DAH", "/y/a/sfus.png"),
             RuleSkillCatalogEntry(1111, "Orbital Friendship Cannon", "/y/a/sofc.png"),

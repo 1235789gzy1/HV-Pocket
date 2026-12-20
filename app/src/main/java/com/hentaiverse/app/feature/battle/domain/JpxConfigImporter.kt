@@ -416,12 +416,19 @@ object JpxConfigImporter {
             hadUnsupportedCondition &&
             !hadRecognizedNoOpCondition
 
+        val isRuleDisabled = disabledForSafety || explicitlyDisabled
+        val finalConditions = if (isRuleDisabled) {
+            listOf(RuleCondition.Disabled()) + convertedConditions
+        } else {
+            convertedConditions
+        }
+
         val rule = BattleRule(
             id = UUID.randomUUID().toString(),
             name = if (isSupport) "[辅助] $label" else label,
-            enabled = !disabledForSafety && !explicitlyDisabled,
+            enabled = !isRuleDisabled,
             logic = ConditionLogic.ALL,
-            conditions = convertedConditions,
+            conditions = finalConditions,
         ).withActions(actions)
 
         return EntryConversion.Rule(rule = rule, disabledForSafety = disabledForSafety)

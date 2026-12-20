@@ -1144,10 +1144,9 @@ internal fun formatCondition(c: RuleCondition, language: String = "zh"): String 
         } else {
             "Alive Enemies ${c.op.symbol} ${c.count}"
         }
-        is RuleCondition.SkillReady -> if (isZh) {
-            "技能「${BattleLogTranslator.displayEffectName(c.skillQuery, "zh")}」$yn 可用"
-        } else {
-            "Skill \"${BattleLogTranslator.displayEffectName(c.skillQuery, lang)}\" $yn ready"
+        is RuleCondition.SkillReady -> {
+            val disp = displayRuleSkillOrItemZh(c.skillQuery, lang)
+            if (isZh) "「$disp」$yn 可用" else "\"$disp\" $yn ready"
         }
         is RuleCondition.AllEnemiesHaveEffect -> {
             // 取反时真正的语义是「存在任意一只怪没有该状态」，直接写清楚避免误读成「所有怪都没有」
@@ -1199,6 +1198,7 @@ internal fun formatCondition(c: RuleCondition, language: String = "zh"): String 
         is RuleCondition.RoundLeftCompare -> if (isZh) "剩余轮次 ${c.op.symbol} ${c.rounds}" else "Rounds Left ${c.op.symbol} ${c.rounds}"
         is RuleCondition.RoundTotalCompare -> if (isZh) "总轮次 ${c.op.symbol} ${c.rounds}" else "Total Rounds ${c.op.symbol} ${c.rounds}"
         is RuleCondition.DifficultyIs -> if (isZh) "挑战难度 $yn ${c.difficulty}" else "Difficulty $yn ${c.difficulty}"
+        is RuleCondition.Disabled -> if (isZh) "🚫 禁用" else "🚫 Disabled"
     }
 }
 
@@ -1223,15 +1223,18 @@ internal fun formatAction(a: RuleAction, language: String = "zh"): String {
             if (isZh) "使用道具「${HvDictionary.item(a.itemQuery, "zh")}」$slotPart" else "Use \"${HvDictionary.item(a.itemQuery, lang)}\"$slotPart"
         }
         is RuleAction.UseItemsBatch -> {
-            val joined = a.itemQueries.joinToString(" + ") { HvDictionary.item(it, lang) }
+            val joined = a.itemQueries.joinToString(" + ") { displayRuleSkillOrItemZh(it, lang) }
             val suffix = if (a.skipIfBuffActive) tr(isZh, "（<${a.refreshBelowTurns}T 可续）", " (refresh <${a.refreshBelowTurns}T)") else ""
-            if (isZh) "同时使用 {$joined}$suffix" else "Use Batch {$joined}$suffix"
+            val tgt = formatTargetFilter(a.targetFilter, lang)
+            if (isZh) "同时使用 {$joined}$suffix$tgt" else "Use Together {$joined}$suffix$tgt"
         }
         is RuleAction.BasicAction -> {
             val modeLabel = if (isZh) {
                 when (a.mode.lowercase()) {
                     "attack" -> "普通攻击"
-                    "spirit" -> "灵动架势"
+                    "spirit_on" -> "开启灵动架势"
+                    "spirit_off" -> "关闭灵动架势"
+                    "spirit" -> "切换灵动架势"
                     "defend" -> "防御"
                     "focus" -> "专注"
                     else -> a.mode
@@ -1239,7 +1242,9 @@ internal fun formatAction(a: RuleAction, language: String = "zh"): String {
             } else {
                 when (a.mode.lowercase()) {
                     "attack" -> "Attack"
-                    "spirit" -> "Spirit"
+                    "spirit_on" -> "Enable Spirit"
+                    "spirit_off" -> "Disable Spirit"
+                    "spirit" -> "Toggle Spirit"
                     "defend" -> "Defend"
                     "focus" -> "Focus"
                     else -> a.mode

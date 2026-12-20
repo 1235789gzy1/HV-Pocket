@@ -114,7 +114,19 @@ object BattleRuleEngine {
         "stunned" to setOf("stunned", "stun", "眩晕", "昏迷"),
         "penetrated armor" to setOf("penetrated armor", "破甲"),
         "drained" to setOf("drained", "drain", "枯竭"),
-        "coalesced mana" to setOf("coalesced mana", "魔力合流"),
+        "coalesced mana" to setOf("coalesced mana", "魔力合流", "凝聚魔力"),
+        "spreading poison" to setOf("spreading poison", "poison", "蔓延毒液", "中毒", "毒液"),
+        "vital theft" to setOf("vital theft", "生命吸取", "生命窃取"),
+        "ether theft" to setOf("ether theft", "魔力吸取", "以太窃取"),
+        "spirit theft" to setOf("spirit theft", "灵力吸取", "灵力窃取"),
+        "searing skin" to setOf("searing skin", "灼烧皮肤"),
+        "freezing limbs" to setOf("freezing limbs", "冰封肢体"),
+        "turbulent air" to setOf("turbulent air", "湍流空气"),
+        "deep burns" to setOf("deep burns", "深度灼伤"),
+        "breached defense" to setOf("breached defense", "防御突破"),
+        "blunted attack" to setOf("blunted attack", "钝化攻击"),
+        "burning soul" to setOf("burning soul", "燃烧灵魂"),
+        "ripened soul" to setOf("ripened soul", "成熟灵魂"),
     )
 
     /**
@@ -261,6 +273,7 @@ object BattleRuleEngine {
         logic: ConditionLogic,
         context: BattleRuleContext,
     ): Boolean {
+        if (conditions.any { it is RuleCondition.Disabled }) return false
         if (conditions.isEmpty()) return true
         return when (logic) {
             ConditionLogic.ALL -> conditions.all { evaluateCondition(it, context) }
@@ -336,7 +349,8 @@ object BattleRuleEngine {
             )
             is RuleCondition.SkillReady ->
                 resolveSkillReady(condition.skillQuery, context) != null ||
-                    resolveSpellBook(condition.skillQuery, context) != null
+                    resolveSpellBook(condition.skillQuery, context) != null ||
+                    resolveSingleItem("", condition.skillQuery, slotKey = null, context = context) != null
             is RuleCondition.AllEnemiesHaveEffect -> {
                 val alive = context.allEnemies.filter { it.hpPercent > 0 }
                 alive.isNotEmpty() && alive.all { hasMatchingEffect(it.effects, condition.effectName) }
@@ -404,6 +418,7 @@ object BattleRuleEngine {
                 val cur = context.difficulty?.trim().orEmpty()
                 cur.isNotEmpty() && cur.equals(condition.difficulty.trim(), ignoreCase = true)
             }
+            is RuleCondition.Disabled -> return false
         }
         return if (condition.negated) !raw else raw
     }
@@ -418,7 +433,7 @@ object BattleRuleEngine {
                 val threshold = action.refreshBelowTurns.coerceAtLeast(0)
                 action.itemQueries.mapNotNull { q ->
                     if (action.skipIfBuffActive) {
-                        val buffName = BattleMacroEngine.defaultBuffForItem(q)
+                        val buffName = BattleMacroEngine.defaultBuffForItem(q) ?: defaultBuffForSkill(q)
                         if (buffName != null) {
                             val activeEff = findMatchingEffect(context.playerEffects, buffName)
                             if (activeEff != null) {
@@ -430,9 +445,26 @@ object BattleRuleEngine {
                         }
                     }
                     resolveSingleItem(ruleName, q, slotKey = null, context = context)
+                        ?: resolveSingleCast(ruleName, q, context, action.targetFilter)
                 }
             }
             else -> listOfNotNull(resolveAction(ruleName, action, context))
+        }
+    }
+
+    private fun defaultBuffForSkill(query: String): String? {
+        val q = query.trim().lowercase()
+        return when {
+            q == "protection" || q == "守护" -> "Protection"
+            q == "haste" || q == "hastened" || q == "加速" -> "Hastened"
+            q == "shadow veil" || q == "影纱" -> "Shadow Veil"
+            q == "absorb" || q == "absorbing ward" || q == "吸收" || q == "吸收结界" -> "Absorbing Ward"
+            q == "spark of life" || q == "生命火花" -> "Spark of Life"
+            q == "spirit shield" || q == "灵力盾" -> "Spirit Shield"
+            q == "heartseeker" || q == "觅心者" -> "Heartseeker"
+            q == "arcane focus" || q == "奥术集中" -> "Arcane Focus"
+            q == "regen" || q == "细胞活化" || q == "再生" -> "Regen"
+            else -> null
         }
     }
 
@@ -452,12 +484,29 @@ object BattleRuleEngine {
         is RuleAction.UseItem -> resolveSingleItem(ruleName, action.itemQuery, action.slotKey, context)
         is RuleAction.UseItemsBatch -> resolveActionList(ruleName, action, context).firstOrNull()
         is RuleAction.BasicAction -> {
-            val target = if (action.mode.equals("attack", ignoreCase = true)) {
+            val lowerMode = action.mode.lowercase()
+            if (lowerMode == "spirit_on") {
+                if (context.playerVitals.spiritStanceActive) return null
+                return BattleRuleDecision.RunBasicAction(
+                    ruleName = ruleName,
+                    mode = "spirit",
+                    target = context.selectedEnemy ?: context.allEnemies.firstOrNull(),
+                )
+            }
+            if (lowerMode == "spirit_off") {
+                if (!context.playerVitals.spiritStanceActive) return null
+                return BattleRuleDecision.RunBasicAction(
+                    ruleName = ruleName,
+                    mode = "spirit",
+                    target = context.selectedEnemy ?: context.allEnemies.firstOrNull(),
+                )
+            }
+            val target = if (lowerMode == "attack") {
                 resolveTarget(action.targetFilter, context)
             } else {
                 context.selectedEnemy ?: context.allEnemies.firstOrNull()
             }
-            if (action.mode.equals("attack", ignoreCase = true) && target == null) return null
+            if (lowerMode == "attack" && target == null) return null
             BattleRuleDecision.RunBasicAction(
                 ruleName = ruleName,
                 mode = action.mode,
@@ -680,6 +729,19 @@ object BattleRuleEngine {
     private fun findMatchingEffect(effects: List<BattleEffect>, query: String): BattleEffect? {
         val q = query.trim().lowercase()
         if (q.isEmpty()) return null
+        // 「枯竭 / Drain / Drained」默认匹配三种实际枯竭状态（生命吸取 / 魔力吸取 / 灵力吸取），
+        // 同时保持单独查询某一种吸取状态时互不串扰
+        if (q == "drained" || q == "drain" || q == "枯竭") {
+            val drainGroup = setOf(
+                "drained", "vital theft", "ether theft", "spirit theft",
+                "枯竭", "生命吸取", "魔力吸取", "灵力吸取", "生命窃取", "以太窃取", "灵力窃取",
+            )
+            return effects.firstOrNull { eff ->
+                val en = eff.name.trim().lowercase()
+                val zh = BattleLogTranslator.displayEffectName(eff.name, "zh").trim().lowercase()
+                en in drainGroup || zh in drainGroup
+            }
+        }
         val aliasGroup = EFFECT_ALIASES.values.firstOrNull { q in it }
         // 1. 优先精确匹配 / 同义词组匹配（避免 "Regen" 误命中 "Regeneration"）
         effects.firstOrNull { eff ->

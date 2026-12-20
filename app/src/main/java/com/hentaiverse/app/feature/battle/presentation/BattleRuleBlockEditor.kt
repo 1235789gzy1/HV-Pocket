@@ -143,17 +143,32 @@ internal data class EffectPresetOption(
 
 internal val DEBUFF_PRESETS: List<EffectPresetOption> = listOf(
     EffectPresetOption("陷危", "/y/e/imperil.png", "Imperiled"),
-    EffectPresetOption("虚弱", "/y/a/0333.png", "Weakened"),
-    EffectPresetOption("缓慢", "/y/a/0233.png", "Slowed"),
-    EffectPresetOption("沉眠", "/y/a/0433.png", "Asleep"),
-    EffectPresetOption("沉默", "/y/a/0833.png", "Silenced"),
-    EffectPresetOption("盲目", "/y/a/0933.png", "Blinded"),
-    EffectPresetOption("混乱", "/y/a/0733.png", "Confused"),
-    EffectPresetOption("枯竭", "/y/a/0133.png", "Drained"),
-    EffectPresetOption("固定", "/y/a/m2082.png", "Immobilized"),
+    EffectPresetOption("虚弱", "/y/e/weaken.png", "Weakened"),
+    EffectPresetOption("缓慢", "/y/e/slow.png", "Slowed"),
+    EffectPresetOption("沉眠", "/y/e/sleep.png", "Asleep"),
+    EffectPresetOption("沉默", "/y/e/silence.png", "Silenced"),
+    EffectPresetOption("盲目", "/y/e/blind.png", "Blinded"),
+    EffectPresetOption("混乱", "/y/e/confuse.png", "Confused"),
+    EffectPresetOption("枯竭", "/y/e/drainhp.png", "Drained"),
+    EffectPresetOption("固定", "/y/e/magnet.png", "Immobilized"),
+    // 武器战技与装备特效
+    EffectPresetOption("眩晕", "/y/e/wpn_stun.png", "Stunned"),
+    EffectPresetOption("流血", "/y/e/wpn_bleed.png", "Bleeding Wound"),
+    EffectPresetOption("破甲", "/y/e/wpn_ap.png", "Penetrated Armor"),
+    EffectPresetOption("蔓延毒液", "/y/e/poison.png", "Spreading Poison"),
+    EffectPresetOption("魔力合流", "/y/e/coalescemana.png", "Coalesced Mana"),
+    EffectPresetOption("生命吸取", "/y/e/drainhp.png", "Vital Theft"),
+    EffectPresetOption("魔力吸取", "/y/e/drainmp.png", "Ether Theft"),
+    EffectPresetOption("灵力吸取", "/y/e/drainsp.png", "Spirit Theft"),
+    // 元素与法术触发特效
     EffectPresetOption("冰封肢体", "/y/e/coldslow.png", "Freezing Limbs"),
     EffectPresetOption("灼烧皮肤", "/y/e/firedot.png", "Searing Skin"),
-    EffectPresetOption("破甲", "/y/e/wpn_ap.png", "Penetrated Armor"),
+    EffectPresetOption("湍流空气", "/y/e/windmiss.png", "Turbulent Air"),
+    EffectPresetOption("深度灼伤", "/y/e/elecweak.png", "Deep Burns"),
+    EffectPresetOption("防御突破", "/y/e/holybreach.png", "Breached Defense"),
+    EffectPresetOption("钝化攻击", "/y/e/darknerf.png", "Blunted Attack"),
+    EffectPresetOption("燃烧灵魂", "/y/e/soulfire.png", "Burning Soul"),
+    EffectPresetOption("成熟灵魂", "/y/e/ripesoul.png", "Ripened Soul"),
 )
 
 internal val BUFF_PRESETS: List<EffectPresetOption> = listOf(
@@ -254,6 +269,29 @@ private fun displayItemCategoryLocal(catKey: String, isZh: Boolean): String = wh
     else -> catKey
 }
 
+private fun skillCategoryKey(skill: RuleSkillCatalogEntry): String = when {
+    skill.nameEn.equals("T3", ignoreCase = true) ||
+        skill.nameEn.equals("T2", ignoreCase = true) ||
+        skill.nameEn.equals("T1", ignoreCase = true) -> "元素法术"
+    skill.skillId in 111..163 -> "元素法术"
+    skill.skillId in 2101..2599 -> "武器战技"
+    skill.skillId in 211..233 -> "减益"
+    skill.skillId in 311..432 -> "治疗/增益"
+    skill.skillId in 1001..1199 -> "特殊"
+    else -> "其他"
+}
+
+private fun displaySkillCategoryLocal(catKey: String, isZh: Boolean): String = when (catKey) {
+    "全部" -> btr(isZh, "全部", "All")
+    "元素法术" -> btr(isZh, "元素法术", "Elemental")
+    "武器战技" -> btr(isZh, "武器战技", "Weapon")
+    "减益" -> btr(isZh, "减益", "Debuffs")
+    "治疗/增益" -> btr(isZh, "治疗/增益", "Heal/Buff")
+    "特殊" -> btr(isZh, "特殊", "Special")
+    "其他" -> btr(isZh, "其他", "Other")
+    else -> catKey
+}
+
 private fun formatTargetFilterLocal(filter: RuleTargetFilter?, language: String, isZh: Boolean): String = when (filter) {
     null -> ""
     is RuleTargetFilter.ByEffect -> {
@@ -297,7 +335,18 @@ private fun formatConditionLocal(c: RuleCondition, language: String, isZh: Boole
         is RuleCondition.PlayerVitalCompare -> "${btr(isZh, "自身", "Self ")}${displayVitalKindLocal(c.vital, isZh)} ${c.op.symbol} ${c.percent}%"
         is RuleCondition.PlayerSparkTriggered -> "${btr(isZh, "生命火花", "Spark of Life")} $yn ${btr(isZh, "已触发", "Triggered")}"
         is RuleCondition.EnemyCountCompare -> "${btr(isZh, "存活怪数", "Alive Enemies")} ${c.op.symbol} ${c.count}"
-        is RuleCondition.SkillReady -> "${btr(isZh, "技能可用", "Skill Ready")} $yn ${displayEffectLocalized(c.skillQuery, language, isZh)}"
+        is RuleCondition.SkillReady -> {
+            val isItem = BattleMacroEngine.ALL_BATTLE_ITEMS.any {
+                it.nameEn.equals(c.skillQuery, ignoreCase = true) ||
+                    HvDictionary.item(it.nameEn, "zh").equals(c.skillQuery, ignoreCase = true)
+            }
+            val disp = if (isItem) {
+                HvDictionary.item(BattleMacroEngine.canonicalizeItemQuery(c.skillQuery), language)
+            } else {
+                displayEffectLocalized(c.skillQuery, language, isZh)
+            }
+            "${btr(isZh, "可用", "Ready")} $yn $disp"
+        }
         is RuleCondition.AllEnemiesHaveEffect -> {
             val eff = displayEffectLocalized(c.effectName, language, isZh)
             if (c.negated) {
@@ -325,6 +374,7 @@ private fun formatConditionLocal(c: RuleCondition, language: String, isZh: Boole
         is RuleCondition.RoundLeftCompare -> "${btr(isZh, "剩余轮次", "Rounds Left")} ${c.op.symbol} ${c.rounds}"
         is RuleCondition.RoundTotalCompare -> "${btr(isZh, "总轮次", "Total Rounds")} ${c.op.symbol} ${c.rounds}"
         is RuleCondition.DifficultyIs -> "${btr(isZh, "难度", "Difficulty")} $yn ${c.difficulty}"
+        is RuleCondition.Disabled -> btr(isZh, "🚫 禁用", "🚫 Disabled")
     }
 }
 
@@ -349,15 +399,23 @@ private fun formatActionLocal(a: RuleAction, language: String, isZh: Boolean): S
         "${btr(isZh, "使用", "Use")} $slot${HvDictionary.item(canonical, language)}"
     }
     is RuleAction.UseItemsBatch -> {
-        val items = a.itemQueries.joinToString(" + ") { q ->
-            HvDictionary.item(BattleMacroEngine.canonicalizeItemQuery(q), language)
+        val entries = a.itemQueries.joinToString(" + ") { q ->
+            val isItem = BattleMacroEngine.ALL_BATTLE_ITEMS.any {
+                it.nameEn.equals(q, ignoreCase = true) ||
+                    HvDictionary.item(it.nameEn, "zh").equals(q, ignoreCase = true)
+            }
+            if (isItem) HvDictionary.item(BattleMacroEngine.canonicalizeItemQuery(q), language)
+            else BattleLogTranslator.displayEffectName(q, language)
         }
-        "${btr(isZh, "同时使用", "Batch Use")}: $items"
+        val targetSuffix = formatTargetFilterLocal(a.targetFilter, language, isZh)
+        "${btr(isZh, "同时使用", "Use Together")}: $entries$targetSuffix"
     }
     is RuleAction.BasicAction -> {
         val m = when (a.mode.lowercase()) {
             "attack" -> btr(isZh, "普通攻击", "Attack")
-            "spirit" -> btr(isZh, "灵动架势", "Spirit Stance")
+            "spirit_on" -> btr(isZh, "开启灵动架势", "Enable Spirit Stance")
+            "spirit_off" -> btr(isZh, "关闭灵动架势", "Disable Spirit Stance")
+            "spirit" -> btr(isZh, "切换灵动架势", "Toggle Spirit Stance")
             "defend" -> btr(isZh, "防御", "Defend")
             "focus" -> btr(isZh, "专注", "Focus")
             else -> a.mode
@@ -1357,6 +1415,8 @@ fun BattleRuleEditPage(
         val editingCondIdx = conditionToolboxEditIndex
         ConditionToolboxSheet(
             existingCondition = editingCondIdx?.let { targetNode?.conditions?.getOrNull(it) },
+            carriedItems = carriedItems,
+            skillCatalog = skillCatalog,
             onDismiss = {
                 conditionToolboxTargetId = null
                 conditionToolboxEditIndex = null
@@ -1442,7 +1502,14 @@ fun BattleRuleEditPage(
                             is PendingRuleDelete.Condition ->
                                 commitRuleChange(
                                     updateNodeById(rootRule, request.nodeId) { n ->
-                                        n.copy(conditions = n.conditions.filterIndexed { i, _ -> i != request.index })
+                                        val removed = n.conditions.getOrNull(request.index)
+                                        val nextConds = n.conditions.filterIndexed { i, _ -> i != request.index }
+                                        val restoredEnabled = if (removed is RuleCondition.Disabled && nextConds.none { it is RuleCondition.Disabled }) {
+                                            true
+                                        } else {
+                                            n.enabled
+                                        }
+                                        n.copy(conditions = nextConds, enabled = restoredEnabled)
                                     },
                                 )
                             is PendingRuleDelete.Action ->
@@ -1664,6 +1731,7 @@ private fun RuleCBlockNode(
     recentlyLandedNodeId: String?,
     skillCatalog: List<RuleSkillCatalogEntry>,
     language: String,
+    isParentDisabled: Boolean = false,
     onToggleLogic: (String) -> Unit,
     onToggleRepeatInRound: (String) -> Unit,
     onToggleConditionNegation: (String, Int) -> Unit,
@@ -1685,10 +1753,11 @@ private fun RuleCBlockNode(
     onTapActionForSwap: (String) -> Unit,
 ) {
     val isZh = language.startsWith("zh")
-    val (blockColor, borderColor) = if (node.repeatInRound) {
-        Color(0xFF00838F) to Color(0xFF005662)
-    } else {
-        ControlColors[depth.coerceAtMost(ControlColors.lastIndex)]
+    val isEffectiveDisabled = isParentDisabled || (!isRoot && !node.enabled) || node.conditions.any { it is RuleCondition.Disabled }
+    val (blockColor, borderColor) = when {
+        isEffectiveDisabled -> Color(0xFF616161) to Color(0xFF424242)
+        node.repeatInRound -> Color(0xFF00838F) to Color(0xFF005662)
+        else -> ControlColors[depth.coerceAtMost(ControlColors.lastIndex)]
     }
     val isNodePicked = swapSelection == RuleSwapSelection.Node(node.id)
     val isNodeSwapTarget = swapSelection != null && !isNodePicked
@@ -2038,7 +2107,8 @@ private fun RuleCBlockNode(
                         size = Size((size.width - spinePx).coerceAtLeast(0f), size.height),
                     )
                 }
-                .padding(start = 20.dp, top = 8.dp, end = 4.dp, bottom = 8.dp),
+                .padding(start = 20.dp, top = 8.dp, end = 4.dp, bottom = 8.dp)
+                .graphicsLayer { alpha = if (isEffectiveDisabled) 0.52f else 1f },
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
                 // 嵌套的子「如果」积木（按从上到下优先级依次执行）
@@ -2053,6 +2123,7 @@ private fun RuleCBlockNode(
                         recentlyLandedNodeId = recentlyLandedNodeId,
                         skillCatalog = skillCatalog,
                         language = language,
+                        isParentDisabled = isEffectiveDisabled,
                         onToggleLogic = onToggleLogic,
                         onToggleRepeatInRound = onToggleRepeatInRound,
                         onToggleConditionNegation = onToggleConditionNegation,
@@ -2279,6 +2350,7 @@ private fun ConditionReporterBlock(
         is RuleCondition.BattleTypeIs,
         is RuleCondition.DifficultyIs -> CondFieldColor
         is RuleCondition.TargetSlotCompare -> CondTargetColor
+        is RuleCondition.Disabled -> Color(0xFFD32F2F)
     }
     val iconUrl = when (condition) {
         is RuleCondition.TargetHasEffect -> resolveEffectIconUrl(condition.effectName)
@@ -2302,7 +2374,18 @@ private fun ConditionReporterBlock(
         is RuleCondition.PlayerVitalCompare -> "${btr(isZh, "自身", "Self ")}${displayVitalKindLocal(condition.vital, isZh)} ${condition.op.symbol}" to "${condition.percent}%"
         is RuleCondition.PlayerSparkTriggered -> btr(isZh, "生命火花", "Spark of Life") to btr(isZh, "已触发", "Triggered")
         is RuleCondition.EnemyCountCompare -> "${btr(isZh, "存活怪数", "Alive Enemies")} ${condition.op.symbol}" to "${condition.count}"
-        is RuleCondition.SkillReady -> btr(isZh, "技能可用", "Skill Ready") to displayEffectLocalized(condition.skillQuery, language, isZh)
+        is RuleCondition.SkillReady -> {
+            val isItem = BattleMacroEngine.ALL_BATTLE_ITEMS.any {
+                it.nameEn.equals(condition.skillQuery, ignoreCase = true) ||
+                    HvDictionary.item(it.nameEn, "zh").equals(condition.skillQuery, ignoreCase = true)
+            }
+            val disp = if (isItem) {
+                HvDictionary.item(BattleMacroEngine.canonicalizeItemQuery(condition.skillQuery), language)
+            } else {
+                displayEffectLocalized(condition.skillQuery, language, isZh)
+            }
+            btr(isZh, "可用", "Ready") to disp
+        }
         is RuleCondition.AllEnemiesHaveEffect -> {
             val eff = displayEffectLocalized(condition.effectName, language, isZh)
             // 取反 = 存在任意一怪没有该状态（不是「所有怪都没有」）
@@ -2329,6 +2412,7 @@ private fun ConditionReporterBlock(
         is RuleCondition.RoundLeftCompare -> "${btr(isZh, "剩余轮次", "Rounds Left")} ${condition.op.symbol}" to "${condition.rounds}"
         is RuleCondition.RoundTotalCompare -> "${btr(isZh, "总轮次", "Total Rounds")} ${condition.op.symbol}" to "${condition.rounds}"
         is RuleCondition.DifficultyIs -> btr(isZh, "挑战难度", "Difficulty") to condition.difficulty
+        is RuleCondition.Disabled -> "🚫" to btr(isZh, "禁用", "Disabled")
     }
 
     Surface(
@@ -2353,18 +2437,20 @@ private fun ConditionReporterBlock(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(prefixLabel, color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
-            Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = if (condition.negated) Color(0xFFD32F2F) else Color.Black.copy(alpha = 0.25f),
-                modifier = Modifier.clickable(onClick = onToggleNegation),
-            ) {
-                Text(
-                    text = if (condition.negated) btr(isZh, "否", "No") else btr(isZh, "是", "Yes"),
-                    color = Color.White,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                )
+            if (condition !is RuleCondition.Disabled) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (condition.negated) Color(0xFFD32F2F) else Color.Black.copy(alpha = 0.25f),
+                    modifier = Modifier.clickable(onClick = onToggleNegation),
+                ) {
+                    Text(
+                        text = if (condition.negated) btr(isZh, "否", "No") else btr(isZh, "是", "Yes"),
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
             }
             if (!iconUrl.isNullOrBlank()) {
                 AsyncImage(
@@ -2422,11 +2508,11 @@ private fun ActionStackBlock(
             if (action.skipIfBuffActive) {
                 btr(
                     isZh,
-                    "同时使用物品（剩余 <${action.refreshBelowTurns}T 可续）",
-                    "Use Items Batch (refresh <${action.refreshBelowTurns}T)",
+                    "同时使用（剩余 <${action.refreshBelowTurns}T 可续）",
+                    "Use Together (refresh <${action.refreshBelowTurns}T)",
                 )
             } else {
-                btr(isZh, "同时使用物品", "Use Items Batch")
+                btr(isZh, "同时使用", "Use Together")
             },
         )
         is RuleAction.BasicAction -> Triple(ActionBasicColor, ActionBasicBorder, btr(isZh, "基础动作", "Basic Action"))
@@ -2537,10 +2623,18 @@ private fun ActionStackBlock(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    val canonicalItem = BattleMacroEngine.canonicalizeItemQuery(q)
+                                    val isKnownItem = BattleMacroEngine.ALL_BATTLE_ITEMS.any {
+                                        it.nameEn.equals(q, ignoreCase = true) ||
+                                            HvDictionary.item(it.nameEn, "zh").equals(q, ignoreCase = true)
+                                    }
+                                    val canonicalItem = if (isKnownItem) BattleMacroEngine.canonicalizeItemQuery(q) else null
                                     SkillPillOnBlock(
-                                        label = HvDictionary.item(canonicalItem, language),
-                                        iconUrl = null,
+                                        label = if (canonicalItem != null) {
+                                            HvDictionary.item(canonicalItem, language)
+                                        } else {
+                                            BattleLogTranslator.displayEffectName(q, language)
+                                        },
+                                        iconUrl = if (isKnownItem) null else resolveSkillIconUrl(q, skillCatalog, language),
                                         itemName = canonicalItem,
                                     )
                                     if (idx < action.itemQueries.lastIndex) {
@@ -2553,7 +2647,9 @@ private fun ActionStackBlock(
                     is RuleAction.BasicAction -> {
                         val modeLabel = when (action.mode.lowercase()) {
                             "attack" -> btr(isZh, "普通攻击 / 法杖敲击", "Attack / Staff Strike")
-                            "spirit" -> btr(isZh, "灵动架势", "Spirit Stance")
+                            "spirit_on" -> btr(isZh, "开启灵动架势", "Enable Spirit Stance")
+                            "spirit_off" -> btr(isZh, "关闭灵动架势", "Disable Spirit Stance")
+                            "spirit" -> btr(isZh, "切换灵动架势", "Toggle Spirit Stance")
                             "defend" -> btr(isZh, "防御", "Defend")
                             "focus" -> btr(isZh, "专注", "Focus")
                             else -> action.mode
@@ -2654,8 +2750,10 @@ internal fun RuleBlockMiniPreview(
     language: String,
     depth: Int = 0,
     collapsedParent: Boolean = false,
+    isParentDisabled: Boolean = false,
 ) {
     val isZh = language.startsWith("zh")
+    val isEffectiveDisabled = isParentDisabled || (depth > 0 && !rule.enabled) || rule.conditions.any { it is RuleCondition.Disabled }
     val totalNodes = remember(rule) { if (depth == 0) countRuleTreeNodes(rule) else 0 }
     val isLargeTree = depth == 0 && (rule.childRules.size > 3 || totalNodes > 5)
     var expanded by remember(rule.id) { mutableStateOf(false) }
@@ -2664,10 +2762,10 @@ internal fun RuleBlockMiniPreview(
     val visibleChildren = if (shouldTruncate) rule.childRules.take(maxChildrenToShow) else rule.childRules
     val hiddenChildCount = (rule.childRules.size - visibleChildren.size).coerceAtLeast(0)
 
-    val (blockColor, _) = if (rule.repeatInRound) {
-        Color(0xFF00838F) to Color(0xFF005662)
-    } else {
-        ControlColors[depth.coerceAtMost(ControlColors.lastIndex)]
+    val (blockColor, _) = when {
+        isEffectiveDisabled -> Color(0xFF616161) to Color(0xFF424242)
+        rule.repeatInRound -> Color(0xFF00838F) to Color(0xFF005662)
+        else -> ControlColors[depth.coerceAtMost(ControlColors.lastIndex)]
     }
     Column(modifier = Modifier.fillMaxWidth()) {
         Surface(
@@ -2704,7 +2802,7 @@ internal fun RuleBlockMiniPreview(
                         }
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = Color.Black.copy(alpha = 0.22f),
+                            color = if (c is RuleCondition.Disabled) Color(0xFFD32F2F) else Color.Black.copy(alpha = 0.22f),
                         ) {
                             val icon = when (c) {
                                 is RuleCondition.TargetHasEffect -> resolveEffectIconUrl(c.effectName)
@@ -2751,7 +2849,8 @@ internal fun RuleBlockMiniPreview(
                         size = Size((size.width - spinePx).coerceAtLeast(0f), size.height),
                     )
                 }
-                .padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 2.dp),
+                .padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 2.dp)
+                .graphicsLayer { alpha = if (isEffectiveDisabled) 0.52f else 1f },
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
                 visibleChildren.forEach { child ->
@@ -2761,6 +2860,7 @@ internal fun RuleBlockMiniPreview(
                         language = language,
                         depth = depth + 1,
                         collapsedParent = shouldTruncate,
+                        isParentDisabled = isEffectiveDisabled,
                     )
                 }
                 if (depth > 0 && hiddenChildCount > 0) {
@@ -2848,6 +2948,8 @@ internal fun RuleBlockMiniPreview(
 @Composable
 private fun ConditionToolboxSheet(
     existingCondition: RuleCondition? = null,
+    carriedItems: List<CarriedBattleItem> = emptyList(),
+    skillCatalog: List<RuleSkillCatalogEntry> = EquippedBattleItemsCache.DEFAULT_SKILL_CATALOG,
     onDismiss: () -> Unit,
     onAddCondition: (RuleCondition) -> Unit,
 ) {
@@ -2890,6 +2992,7 @@ private fun ConditionToolboxSheet(
                 is RuleCondition.TargetSlotCompare -> 7
                 is RuleCondition.BattleTypeIs,
                 is RuleCondition.DifficultyIs -> 8
+                is RuleCondition.Disabled -> 9
             }
         )
     }
@@ -2968,6 +3071,7 @@ private fun ConditionToolboxSheet(
                 is RuleCondition.SkillReady -> existingCondition.skillQuery
                 is RuleCondition.BattleTypeIs -> existingCondition.battleType
                 is RuleCondition.DifficultyIs -> existingCondition.difficulty
+                is RuleCondition.Disabled -> ""
                 null -> "法杖"
             }
         )
@@ -3007,6 +3111,28 @@ private fun ConditionToolboxSheet(
     }
     var spiritSkillSubMode by remember(existingCondition) {
         mutableIntStateOf(if (existingCondition is RuleCondition.SkillReady) 1 else 0)
+    }
+    var readySourceTab by remember(existingCondition) {
+        val initIsItem = (existingCondition as? RuleCondition.SkillReady)?.skillQuery?.let { q ->
+            BattleMacroEngine.ALL_BATTLE_ITEMS.any {
+                it.nameEn.equals(q, ignoreCase = true) ||
+                    HvDictionary.item(it.nameEn, "zh").equals(q, ignoreCase = true)
+            }
+        } ?: false
+        mutableIntStateOf(if (initIsItem) 1 else 0) // 0 = 技能, 1 = 物品
+    }
+    var readySkillCategory by remember { mutableStateOf("全部") }
+    var readyItemCategory by remember(carriedItems.isNotEmpty()) {
+        mutableStateOf(if (carriedItems.isNotEmpty()) "已携带" else "全部")
+    }
+    val allReadySkills = remember(skillCatalog) {
+        val tierMacros = listOf(
+            RuleSkillCatalogEntry(-3, "T3", ""),
+            RuleSkillCatalogEntry(-2, "T2", ""),
+            RuleSkillCatalogEntry(-1, "T1", ""),
+        )
+        val existingNames = skillCatalog.map { it.nameEn.lowercase() }.toSet()
+        tierMacros.filterNot { it.nameEn.lowercase() in existingNames } + skillCatalog
     }
     var roundSubMode by remember(existingCondition) {
         mutableIntStateOf(
@@ -3114,6 +3240,10 @@ private fun ConditionToolboxSheet(
     }
 
     fun submitCondition() {
+        if (categoryIdx == 9) {
+            onAddCondition(RuleCondition.Disabled())
+            return
+        }
         val v = condValue.trim()
         val needsValue = !(categoryIdx == 5 && spiritSkillSubMode == 0) &&
             !(categoryIdx == 7 && targetTraitSubMode == 1)
@@ -3175,6 +3305,7 @@ private fun ConditionToolboxSheet(
         1 -> 1
         2, 5 -> 2
         3, 4, 7 -> 3
+        9 -> 5
         else -> 4
     }
     val q = searchQuery.trim()
@@ -3190,12 +3321,13 @@ private fun ConditionToolboxSheet(
                 Triple(0, btr(isZh, "装备（主/副手·种类/前缀/后缀）", "Equipment (Main/Offhand · Type/Prefix/Suffix)"), equipKw),
                 Triple(1, btr(isZh, "状态效果（怪物/自身/全怪·倒计时）", "Status Effects (Target/Self/All · Timer)"), effectKw),
                 Triple(2, btr(isZh, "自身属性（HP/MP/SP/斗气/等级）", "Self Stats (HP/MP/SP/OC/Level)"), "自身 资源 血量 hp mp sp 生命 魔力 灵力 斗气 oc overcharge 等级 level lv self vital"),
-                Triple(5, btr(isZh, "自身 · 灵动 / 技能可用", "Self · Spirit Stance / Skill Ready"), "灵动 架势 spirit stance 技能 可用 冷却 cooldown ready t1 t2 t3"),
+                Triple(5, btr(isZh, "自身 · 灵动 / 技能与物品可用", "Self · Spirit Stance / Skill & Item Ready"), "灵动 架势 spirit stance 技能 物品 道具 可用 冷却 cooldown ready item potion draught gem t1 t2 t3"),
                 Triple(3, btr(isZh, "怪物 · 血量百分比", "Target · HP %"), "怪物 血量 hp 百分比 target enemy health percent"),
                 Triple(4, btr(isZh, "怪物 · 数量统计（存活/精英/已击杀）", "Enemies · Count (Alive/Elites/Defeated)"), "怪物 数量 存活 怪数 精英 boss 击杀 defeated enemy count alive elite"),
                 Triple(7, btr(isZh, "怪物 · 特征（名称/精英/站位）", "Target · Traits (Name/Elite/Slot)"), "怪物 名称 名字 name 精英 boss 站位 位置 index slot target yggdrasil"),
                 Triple(6, btr(isZh, "战局 · 轮次与塔层", "Battle · Round & Tower Floor"), "轮次 回合 第几轮 剩余 总轮次 塔楼 塔层 round wave floor tower"),
                 Triple(8, btr(isZh, "战局 · 类型与难度", "Battle · Type & Difficulty"), "战局 类型 遭遇战 竞技场 浴血擂台 压榨界 塔楼 道具界 难度 battle type difficulty encounter arena ring blood grindfest tower item world normal hard nightmare hell nintendo iwbth pfudor"),
+                Triple(9, btr(isZh, "🚫 禁用（跳过本节点及子积木）", "🚫 Disabled (Skip Node & Children)"), "禁用 屏蔽 停用 关闭 注释 disable skip mute off"),
             ).filter { (_, label, kw) ->
                 label.contains(q, ignoreCase = true) || kw.contains(q, ignoreCase = true)
             }
@@ -3315,9 +3447,9 @@ private fun ConditionToolboxSheet(
                 }
             }
 
-            // 压缩后的 5 大顶层分类
+            // 压缩后的 5 大顶层分类 + 独立红色「🚫 禁用」标记块
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 listOf(
@@ -3343,36 +3475,163 @@ private fun ConditionToolboxSheet(
                         label = { Text(label, style = MaterialTheme.typography.labelSmall) },
                     )
                 }
+                FilterChip(
+                    selected = categoryIdx == 9,
+                    onClick = {
+                        categoryIdx = 9
+                        condNegated = false
+                    },
+                    label = {
+                        Text(
+                            btr(isZh, "🚫 禁用", "🚫 Disabled"),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (categoryIdx == 9) Color.White else Color(0xFFD32F2F),
+                        )
+                    },
+                    colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFFD32F2F),
+                        selectedLabelColor = Color.White,
+                    ),
+                    border = androidx.compose.material3.FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = categoryIdx == 9,
+                        borderColor = Color(0xFFD32F2F).copy(alpha = 0.7f),
+                        selectedBorderColor = Color(0xFFB71C1C),
+                    ),
+                )
             }
 
-            // 自身子维度：资源百分比 / 灵动架势
-            if (condGroup == 2) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(btr(isZh, "判定项", "Check"), style = MaterialTheme.typography.labelSmall)
-                    listOf(
-                        2 to btr(isZh, "资源百分比", "Vitals %"),
-                        5 to btr(isZh, "灵动架势", "Spirit / Skill"),
-                    ).forEach { (idx, lbl) ->
-                        FilterChip(
-                            selected = categoryIdx == idx,
-                            onClick = {
-                                categoryIdx = idx
-                                condValue = defaultValueForCurrent()
-                            },
-                            label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+            if (categoryIdx == 9) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFFD32F2F).copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, Color(0xFFD32F2F).copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = btr(isZh, "🚫 禁用标记块（固定红色）", "🚫 Disabled Marker (Fixed Red)"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFD32F2F),
+                        )
+                        Text(
+                            text = btr(
+                                isZh,
+                                "放入此标记后，当前积木节点及其下方全部子积木均会置灰，并且在「且 / 或」任意逻辑下都直接跳过不执行。点击红块上的 × 删除即可恢复启用。",
+                                "When placed on a node, this node and all nested sub-blocks are greyed out and skipped under both AND & OR logic. Tap × on the red block to re-enable.",
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
             }
 
-            // 怪物子维度：血量 / 存活怪数 / 名称
+            // 自身子维度：属性与等级 / 灵动架势 / 技能可用（直接平铺展示）
+            if (condGroup == 2) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    FilterChip(
+                        selected = categoryIdx == 2,
+                        onClick = {
+                            categoryIdx = 2
+                            condValue = defaultValueForCurrent()
+                        },
+                        label = { Text(btr(isZh, "属性 / 等级", "Vitals / Level"), style = MaterialTheme.typography.labelSmall) },
+                    )
+                    FilterChip(
+                        selected = categoryIdx == 5 && spiritSkillSubMode == 0,
+                        onClick = {
+                            categoryIdx = 5
+                            spiritSkillSubMode = 0
+                            condValue = ""
+                        },
+                        label = { Text(btr(isZh, "灵动架势", "Spirit Stance"), style = MaterialTheme.typography.labelSmall) },
+                    )
+                    FilterChip(
+                        selected = categoryIdx == 5 && spiritSkillSubMode == 1,
+                        onClick = {
+                            categoryIdx = 5
+                            spiritSkillSubMode = 1
+                            if (condValue.isBlank()) condValue = "T3"
+                        },
+                        label = { Text(btr(isZh, "技能 / 物品可用", "Skill / Item Ready"), style = MaterialTheme.typography.labelSmall) },
+                    )
+                }
+            }
+
+            // 技能 / 物品可用：来源切换（技能 / 物品）与分类筛选（固定在预设上方，切换不跳动）
+            if (categoryIdx == 5 && spiritSkillSubMode == 1) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = readySourceTab == 0,
+                        onClick = { readySourceTab = 0 },
+                        label = { Text(btr(isZh, "技能", "Skills"), style = MaterialTheme.typography.labelSmall) },
+                    )
+                    FilterChip(
+                        selected = readySourceTab == 1,
+                        onClick = { readySourceTab = 1 },
+                        label = { Text(btr(isZh, "物品", "Items"), style = MaterialTheme.typography.labelSmall) },
+                    )
+                }
+                if (readySourceTab == 0) {
+                    val hasOther = remember(allReadySkills) { allReadySkills.any { skillCategoryKey(it) == "其他" } }
+                    val skillCats = remember(hasOther) {
+                        buildList {
+                            add("全部"); add("元素法术"); add("武器战技"); add("减益"); add("治疗/增益"); add("特殊")
+                            if (hasOther) add("其他")
+                        }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        skillCats.forEach { cat ->
+                            FilterChip(
+                                selected = readySkillCategory == cat,
+                                onClick = { readySkillCategory = cat },
+                                label = { Text(displaySkillCategoryLocal(cat, isZh), style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+                } else {
+                    val itemCats = remember(carriedItems.isNotEmpty()) {
+                        if (carriedItems.isNotEmpty()) listOf("已携带", "全部", "宝石", "回复品", "魔药", "卷轴")
+                        else listOf("全部", "宝石", "回复品", "魔药", "卷轴")
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        itemCats.forEach { cat ->
+                            FilterChip(
+                                selected = readyItemCategory == cat,
+                                onClick = { readyItemCategory = cat },
+                                label = { Text(displayItemCategoryLocal(cat, isZh), style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 怪物子维度：血量% / 数量统计 / 名称与特征
             if (condGroup == 3) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(btr(isZh, "判定项", "Check"), style = MaterialTheme.typography.labelSmall)
                     listOf(
                         3 to btr(isZh, "血量%", "HP %"),
-                        4 to btr(isZh, "存活怪数", "Count"),
-                        7 to btr(isZh, "怪物名称", "Name / Trait"),
+                        4 to btr(isZh, "数量统计", "Count"),
+                        7 to btr(isZh, "名称 / 特征", "Name / Trait"),
                     ).forEach { (idx, lbl) ->
                         FilterChip(
                             selected = categoryIdx == idx,
@@ -3386,13 +3645,13 @@ private fun ConditionToolboxSheet(
                 }
             }
 
-            // 战局子维度：当前轮次 / 战局类型
+            // 战局子维度：轮次与塔层 / 类型与难度
             if (condGroup == 4) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(btr(isZh, "判定项", "Check"), style = MaterialTheme.typography.labelSmall)
                     listOf(
-                        6 to btr(isZh, "当前轮次", "Round / Floor"),
-                        8 to btr(isZh, "战局类型", "Type / Diff"),
+                        6 to btr(isZh, "轮次 / 塔层", "Round / Floor"),
+                        8 to btr(isZh, "类型 / 难度", "Type / Diff"),
                     ).forEach { (idx, lbl) ->
                         FilterChip(
                             selected = categoryIdx == idx,
@@ -3443,7 +3702,7 @@ private fun ConditionToolboxSheet(
                 }
             }
 
-            // 子维度切换：状态效果（怪物/自身/所有怪 + 拥有/剩余回合）
+            // 子维度切换：状态效果（第一行：目标；第二行：拥有状态 / 剩余回合）
             if (categoryIdx == 1) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -3467,7 +3726,12 @@ private fun ConditionToolboxSheet(
                             label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
                         )
                     }
-                    if (effectTarget != 2) {
+                }
+                if (effectTarget != 2) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         listOf(
                             btr(isZh, "拥有状态", "Has Effect"),
                             btr(isZh, "剩余回合", "Turns Left"),
@@ -3485,82 +3749,7 @@ private fun ConditionToolboxSheet(
                 }
             }
 
-            // 带官方图标的状态选单或品类快捷选单（支持顶部搜索词实时过滤）
-            when {
-                categoryIdx == 1 && effectTarget != 1 -> {
-                    val filteredDebuffs = if (q.isEmpty()) DEBUFF_PRESETS else DEBUFF_PRESETS.filter {
-                        it.label.contains(q, true) || it.enLabel.contains(q, true) || it.iconUrl.contains(q, true)
-                    }.ifEmpty { DEBUFF_PRESETS }
-                    LocalizedEffectPresetStrip(options = filteredDebuffs, selectedLabel = condValue, isZh = isZh, onPick = { condValue = it })
-                }
-                categoryIdx == 1 && effectTarget == 1 -> {
-                    val filteredBuffs = if (q.isEmpty()) BUFF_PRESETS else BUFF_PRESETS.filter {
-                        it.label.contains(q, true) || it.enLabel.contains(q, true) || it.iconUrl.contains(q, true)
-                    }.ifEmpty { BUFF_PRESETS }
-                    LocalizedEffectPresetStrip(options = filteredBuffs, selectedLabel = condValue, isZh = isZh, onPick = { condValue = it })
-                }
-                else -> {
-                    val quickOptions = when (categoryIdx) {
-                        0 -> when {
-                            equipHand == 0 && equipAttr == 0 -> listOf(
-                                "法杖", "单手武器", "双手武器",
-                                "斧", "棍", "西洋剑", "短剑", "胁差", "匕首",
-                                "长剑", "太刀", "刺剑", "战锤", "镰刀", "战斧", "长戟",
-                            )
-                            equipHand == 1 && equipAttr == 0 -> listOf(
-                                "盾牌", "单手武器", "空手/无",
-                                "小圆盾", "鸢盾", "力场盾",
-                                "斧", "棍", "西洋剑", "短剑", "胁差", "匕首",
-                            )
-                            equipAttr == 1 -> prefixPresets
-                            else -> suffixPresets
-                        }
-                        2 -> if (selfSubMode == 1) listOf("100", "225", "300", "310", "500") else listOf("20", "30", "40", "50", "70")
-                        3 -> listOf("20", "30", "40", "50", "70")
-                        4 -> listOf("0", "1", "2", "3", "4", "6")
-                        5 -> if (spiritSkillSubMode == 1) listOf("T3", "T2", "T1", "FUS RO DAH", "Orbital Friendship Cannon") else emptyList()
-                        6 -> when (roundSubMode) {
-                            1 -> listOf("0", "1", "3", "5")
-                            2 -> listOf("25", "50", "95", "100", "1000")
-                            3 -> listOf("36", "40", "60", "95")
-                            else -> listOf("1", "5", "10", "15", "20")
-                        }
-                        7 -> when (targetTraitSubMode) {
-                            1 -> emptyList()
-                            2 -> listOf("1", "3", "4", "5", "6", "7")
-                            else -> listOf("Yggdrasil", "Konata", "Ryouko")
-                        }
-                        else -> if (battleMetaSubMode == 1) {
-                            listOf("Normal", "Hard", "Nightmare", "Hell", "Nintendo", "IWBTH", "PFUDOR")
-                        } else {
-                            BattleType.SELECTABLE.map { it.zhLabel }
-                        }
-                    }
-                    fun optionDisplayLabel(opt: String): String = when {
-                        categoryIdx == 0 && equipAttr == 0 -> displayWeaponCategoryLocal(opt, isZh)
-                        categoryIdx == 0 && equipAttr == 1 -> displayEquipAffixLocal(opt, true, language, isZh)
-                        categoryIdx == 0 && equipAttr == 2 -> displayEquipAffixLocal(opt, false, language, isZh)
-                        categoryIdx == 8 && battleMetaSubMode == 0 -> BattleType.fromQuery(opt)?.label(isZh) ?: opt
-                        else -> opt
-                    }
-                    val displayOptions = if (q.isEmpty()) quickOptions else quickOptions.filter {
-                        it.contains(q, ignoreCase = true) || optionDisplayLabel(it).contains(q, ignoreCase = true)
-                    }.ifEmpty { quickOptions }
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        displayOptions.forEach { opt ->
-                            FilterChip(
-                                selected = condValue.equals(opt, ignoreCase = true),
-                                onClick = { condValue = opt },
-                                label = { Text(optionDisplayLabel(opt), style = MaterialTheme.typography.labelSmall) },
-                            )
-                        }
-                    }
-                }
-            }
+            // （快捷预设/示例选单已统一移至所有子维度与运算符下方、紧贴输入框上方，避免切换子分类时下方选项跳动）
 
             if (categoryIdx == 2) {
                 FlowRow(
@@ -3611,23 +3800,7 @@ private fun ConditionToolboxSheet(
                     }
                 }
             }
-            if (categoryIdx == 5) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        btr(isZh, "灵动架势", "Spirit Stance"),
-                        btr(isZh, "技能可用(冷却就绪)", "Skill Ready (Off CD)"),
-                    ).forEachIndexed { idx, lbl ->
-                        FilterChip(
-                            selected = spiritSkillSubMode == idx,
-                            onClick = {
-                                spiritSkillSubMode = idx
-                                condValue = defaultValueForCurrent()
-                            },
-                            label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
-                        )
-                    }
-                }
-            }
+            // （自身 -> 灵动架势 / 技能可用 已上移至上方自身子维度行直接平铺展示）
             if (categoryIdx == 6) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf(
@@ -3735,7 +3908,182 @@ private fun ConditionToolboxSheet(
                 }
             }
 
-            Row(
+            // 带官方图标的状态选单或品类快捷选单（统一紧跟在所有层级/运算符下方、输入框上方）
+            when {
+                categoryIdx == 9 -> Unit
+                categoryIdx == 5 && spiritSkillSubMode == 1 -> {
+                    if (readySourceTab == 0) {
+                        val list = remember(allReadySkills, readySkillCategory, q, language, isZh) {
+                            val byCat = if (readySkillCategory == "全部") allReadySkills
+                            else allReadySkills.filter { skillCategoryKey(it) == readySkillCategory }
+                            if (q.isEmpty()) byCat else byCat.filter { s ->
+                                s.nameEn.contains(q, ignoreCase = true) ||
+                                    BattleLogTranslator.displayEffectName(s.nameEn, language).contains(q, ignoreCase = true)
+                            }.ifEmpty { byCat }
+                        }
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            list.forEach { entry ->
+                                val disp = BattleLogTranslator.displayEffectName(entry.nameEn, language)
+                                FilterChip(
+                                    selected = condValue.equals(entry.nameEn, ignoreCase = true) ||
+                                        condValue.equals(disp, ignoreCase = true),
+                                    onClick = { condValue = entry.nameEn },
+                                    label = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            if (entry.iconUrl.isNotBlank()) {
+                                                AsyncImage(
+                                                    model = fullHvUrl(entry.iconUrl),
+                                                    contentDescription = disp,
+                                                    modifier = Modifier
+                                                        .size(16.dp)
+                                                        .clip(RoundedCornerShape(3.dp)),
+                                                )
+                                            }
+                                            Text(disp, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    } else if (readyItemCategory == "已携带") {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            carriedItems.forEach { ci ->
+                                val disp = HvDictionary.item(ci.itemName, language)
+                                FilterChip(
+                                    selected = condValue.equals(ci.itemName, ignoreCase = true) ||
+                                        condValue.equals(disp, ignoreCase = true),
+                                    onClick = { condValue = ci.itemName },
+                                    label = { com.hentaiverse.app.core.ui.components.HvItemLabel(ci.itemName, "[${ci.slotLabel}] $disp", style = MaterialTheme.typography.labelSmall) },
+                                )
+                            }
+                        }
+                    } else {
+                        val list = remember(readyItemCategory, q, language, isZh) {
+                            val byCat = if (readyItemCategory == "全部") BattleMacroEngine.ALL_BATTLE_ITEMS
+                            else BattleMacroEngine.ALL_BATTLE_ITEMS.filter { it.categoryZh == readyItemCategory }
+                            if (q.isEmpty()) byCat else byCat.filter { entry ->
+                                entry.nameEn.contains(q, ignoreCase = true) ||
+                                    HvDictionary.item(entry.nameEn, language).contains(q, ignoreCase = true)
+                            }.ifEmpty { byCat }
+                        }
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            list.forEach { entry ->
+                                val disp = HvDictionary.item(entry.nameEn, language)
+                                val carried = carriedItems.firstOrNull {
+                                    it.itemName.equals(entry.nameEn, ignoreCase = true)
+                                }
+                                val chipLabel = if (carried != null) "[${carried.slotLabel}] $disp" else disp
+                                FilterChip(
+                                    selected = condValue.equals(entry.nameEn, ignoreCase = true) ||
+                                        condValue.equals(disp, ignoreCase = true),
+                                    onClick = { condValue = entry.nameEn },
+                                    label = { com.hentaiverse.app.core.ui.components.HvItemLabel(entry.nameEn, chipLabel, style = MaterialTheme.typography.labelSmall) },
+                                )
+                            }
+                        }
+                    }
+                }
+                categoryIdx == 1 && effectTarget != 1 -> {
+                    val filteredDebuffs = if (q.isEmpty()) DEBUFF_PRESETS else DEBUFF_PRESETS.filter {
+                        it.label.contains(q, true) || it.enLabel.contains(q, true) || it.iconUrl.contains(q, true)
+                    }.ifEmpty { DEBUFF_PRESETS }
+                    LocalizedEffectPresetStrip(options = filteredDebuffs, selectedLabel = condValue, isZh = isZh, onPick = { condValue = it })
+                }
+                categoryIdx == 1 && effectTarget == 1 -> {
+                    val filteredBuffs = if (q.isEmpty()) BUFF_PRESETS else BUFF_PRESETS.filter {
+                        it.label.contains(q, true) || it.enLabel.contains(q, true) || it.iconUrl.contains(q, true)
+                    }.ifEmpty { BUFF_PRESETS }
+                    LocalizedEffectPresetStrip(options = filteredBuffs, selectedLabel = condValue, isZh = isZh, onPick = { condValue = it })
+                }
+                else -> {
+                    val quickOptions = when (categoryIdx) {
+                        0 -> when {
+                            equipHand == 0 && equipAttr == 0 -> listOf(
+                                "法杖", "单手武器", "双手武器",
+                                "斧", "棍", "西洋剑", "短剑", "胁差", "匕首",
+                                "长剑", "太刀", "刺剑", "战锤", "镰刀", "战斧", "长戟",
+                            )
+                            equipHand == 1 && equipAttr == 0 -> listOf(
+                                "盾牌", "单手武器", "空手/无",
+                                "小圆盾", "鸢盾", "力场盾",
+                                "斧", "棍", "西洋剑", "短剑", "胁差", "匕首",
+                            )
+                            equipAttr == 1 -> prefixPresets
+                            else -> suffixPresets
+                        }
+                        2 -> if (selfSubMode == 1) listOf("100", "225", "300", "310", "500") else listOf("20", "30", "40", "50", "70")
+                        3 -> listOf("20", "30", "40", "50", "70")
+                        4 -> listOf("0", "1", "2", "3", "4", "6")
+                        5 -> if (spiritSkillSubMode == 1) listOf(
+                            "T3", "T2", "T1",
+                            "Shield Bash", "Vital Strike", "Merciful Blow",
+                            "Great Cleave", "Rending Blow", "Shatter Strike",
+                            "Iris Strike", "Backstab", "Frenzied Blows",
+                            "Skyward Sword", "Concussive Strike",
+                            "FUS RO DAH", "Orbital Friendship Cannon",
+                        ) else emptyList()
+                        6 -> when (roundSubMode) {
+                            1 -> listOf("0", "1", "3", "5")
+                            2 -> listOf("25", "50", "95", "100", "1000")
+                            3 -> listOf("36", "40", "60", "95")
+                            else -> listOf("1", "5", "10", "15", "20")
+                        }
+                        7 -> when (targetTraitSubMode) {
+                            1 -> emptyList()
+                            2 -> listOf("1", "3", "4", "5", "6", "7")
+                            else -> listOf("Yggdrasil", "Konata", "Ryouko")
+                        }
+                        else -> if (battleMetaSubMode == 1) {
+                            listOf("Normal", "Hard", "Nightmare", "Hell", "Nintendo", "IWBTH", "PFUDOR")
+                        } else {
+                            BattleType.SELECTABLE.map { it.zhLabel }
+                        }
+                    }
+                    fun optionDisplayLabel(opt: String): String = when {
+                        categoryIdx == 0 && equipAttr == 0 -> displayWeaponCategoryLocal(opt, isZh)
+                        categoryIdx == 0 && equipAttr == 1 -> displayEquipAffixLocal(opt, true, language, isZh)
+                        categoryIdx == 0 && equipAttr == 2 -> displayEquipAffixLocal(opt, false, language, isZh)
+                        categoryIdx == 5 && spiritSkillSubMode == 1 -> BattleLogTranslator.displayEffectName(opt, language)
+                        categoryIdx == 8 && battleMetaSubMode == 0 -> BattleType.fromQuery(opt)?.label(isZh) ?: opt
+                        else -> opt
+                    }
+                    val displayOptions = if (q.isEmpty()) quickOptions else quickOptions.filter {
+                        it.contains(q, ignoreCase = true) || optionDisplayLabel(it).contains(q, ignoreCase = true)
+                    }.ifEmpty { quickOptions }
+                    if (displayOptions.isNotEmpty()) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            displayOptions.forEach { opt ->
+                                FilterChip(
+                                    selected = condValue.equals(opt, ignoreCase = true),
+                                    onClick = { condValue = opt },
+                                    label = { Text(optionDisplayLabel(opt), style = MaterialTheme.typography.labelSmall) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (categoryIdx != 9) Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -3847,6 +4195,7 @@ private fun ActionToolboxSheet(
     val initialFilter = when (existingAction) {
         is RuleAction.CastSkill -> existingAction.targetFilter
         is RuleAction.CastSequence -> existingAction.targetFilter
+        is RuleAction.UseItemsBatch -> existingAction.targetFilter
         is RuleAction.BasicAction -> existingAction.targetFilter
         else -> null
     }
@@ -3883,8 +4232,9 @@ private fun ActionToolboxSheet(
         mutableStateOf((existingAction as? RuleAction.GuiAlert)?.severity ?: GuiAlertSeverity.WARNING)
     }
     var seqSourceTab by remember(existingAction) {
-        mutableIntStateOf(if (existingAction is RuleAction.UseItem) 1 else 0) // 0 = 技能, 1 = 物品
+        mutableIntStateOf(if (existingAction is RuleAction.UseItem || existingAction is RuleAction.UseItemsBatch) 1 else 0) // 0 = 技能, 1 = 物品
     }
+    var skillCategoryFilter by remember { mutableStateOf("全部") }
 
     fun submitAction() {
         val resolvedFilter: RuleTargetFilter? = when (targetFilterMode) {
@@ -3943,6 +4293,7 @@ private fun ActionToolboxSheet(
                 RuleAction.UseItemsBatch(
                     itemQueries = list,
                     skipIfBuffActive = batchSkipIfActive,
+                    targetFilter = resolvedFilter,
                 )
             }
             8 -> RuleAction.StopAllLoops(actionParam.trim())
@@ -3952,18 +4303,29 @@ private fun ActionToolboxSheet(
     }
 
     val aq = searchQuery.trim()
-    val filteredSkills = remember(skillCatalog, aq, language) {
-        if (aq.isEmpty()) skillCatalog
-        else skillCatalog.filter { s ->
+    val allSelectableSkills = remember(skillCatalog) {
+        val tierMacros = listOf(
+            RuleSkillCatalogEntry(-3, "T3", ""),
+            RuleSkillCatalogEntry(-2, "T2", ""),
+            RuleSkillCatalogEntry(-1, "T1", ""),
+        )
+        val existingNames = skillCatalog.map { it.nameEn.lowercase() }.toSet()
+        tierMacros.filterNot { it.nameEn.lowercase() in existingNames } + skillCatalog
+    }
+    val filteredSkills = remember(allSelectableSkills, aq, language, isZh) {
+        if (aq.isEmpty()) allSelectableSkills
+        else allSelectableSkills.filter { s ->
             s.nameEn.contains(aq, ignoreCase = true) ||
-                BattleLogTranslator.displayEffectName(s.nameEn, language).contains(aq, ignoreCase = true)
+                BattleLogTranslator.displayEffectName(s.nameEn, language).contains(aq, ignoreCase = true) ||
+                skillCategoryKey(s).contains(aq, ignoreCase = true) ||
+                displaySkillCategoryLocal(skillCategoryKey(s), isZh).contains(aq, ignoreCase = true)
         }
     }
     val actionQuickMatches = remember(aq, isZh) {
         if (aq.isEmpty()) emptyList()
         else listOf(
-            Triple(0, btr(isZh, "技能 / 顺序使用", "Skill / Cast Sequence"), "技能 顺序 施法 释放 法术 魔法 skill cast sequence spell"),
-            Triple(7, btr(isZh, "物品 · 同时使用多物品", "Items · Use Items Batch"), "物品 道具 饮剂 药水 魔药 卷轴 同时 批量 item potion draught infusion scroll batch"),
+            Triple(0, btr(isZh, "技能与物品（顺序执行）", "Skills & Items (Sequential)"), "技能 物品 顺序 施法 释放 法术 魔法 skill item cast sequence spell"),
+            Triple(7, btr(isZh, "技能与物品（同时使用）", "Skills & Items (Simultaneous)"), "技能 物品 道具 饮剂 药水 魔药 卷轴 同时 批量 skill item potion draught infusion scroll batch simultaneous"),
             Triple(2, btr(isZh, "基础动作（普攻/灵动/防御/专注）", "Basic Action (Attack/Spirit/Defend/Focus)"), "普攻 攻击 灵动 防御 专注 attack spirit defend focus basic"),
             Triple(3, btr(isZh, "弹窗提醒", "Popup Alert"), "弹窗 警告 提醒 alert popup warning"),
             Triple(8, btr(isZh, "停止所有循环", "Stop All Loops"), "停止 循环 stop loop"),
@@ -4122,17 +4484,41 @@ private fun ActionToolboxSheet(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
-                SkillCatalogStrip(
-                    skills = filteredSkills.take(12),
-                    language = language,
-                    onPick = { picked ->
-                        actionTypeIdx = 0
-                        seqSourceTab = 0
-                        val cur = actionParam.trim()
-                        actionParam = if (cur.isEmpty()) picked else "$cur, $picked"
-                        selectedItemSlotKey = null
-                    },
-                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    filteredSkills.take(12).forEach { entry ->
+                        val disp = BattleLogTranslator.displayEffectName(entry.nameEn, language)
+                        FilterChip(
+                            selected = actionParam.contains(entry.nameEn, ignoreCase = true),
+                            onClick = {
+                                actionTypeIdx = 0
+                                seqSourceTab = 0
+                                val cur = actionParam.trim()
+                                actionParam = if (cur.isEmpty()) entry.nameEn else "$cur, ${entry.nameEn}"
+                                selectedItemSlotKey = null
+                            },
+                            label = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    if (entry.iconUrl.isNotBlank()) {
+                                        AsyncImage(
+                                            model = fullHvUrl(entry.iconUrl),
+                                            contentDescription = disp,
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .clip(RoundedCornerShape(3.dp)),
+                                        )
+                                    }
+                                    Text(disp, style = MaterialTheme.typography.labelSmall)
+                                }
+                            },
+                        )
+                    }
+                }
             }
 
             if (actionQuickMatches.isNotEmpty()) {
@@ -4150,30 +4536,28 @@ private fun ActionToolboxSheet(
                 }
             }
 
-            // 压缩后的 4 大顶层分类：技能/顺序、同时用物品、基础动作、提醒与控制
+            // 合并后的 3 大顶层分类：技能与物品（顺序/同时）、基础动作、提醒与控制
             val actionGroup = when (actionTypeIdx) {
-                0, 1 -> 0
-                7 -> 1
-                2 -> 2
-                else -> 3
+                0, 1, 7 -> 0
+                2 -> 1
+                else -> 2
             }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 listOf(
-                    btr(isZh, "技能 / 顺序", "Skills / Seq"),
-                    btr(isZh, "同时用物品", "Use Items Batch"),
+                    btr(isZh, "技能与物品", "Skills & Items"),
                     btr(isZh, "基础动作", "Basic Actions"),
                     btr(isZh, "提醒与控制", "Alerts & Control"),
                 ).forEachIndexed { gIdx, gLabel ->
                     FilterChip(
                         selected = actionGroup == gIdx,
                         onClick = {
+                            if (gIdx == 0 && actionGroup == 0) return@FilterChip
                             actionTypeIdx = when (gIdx) {
                                 0 -> 0
-                                1 -> 7
-                                2 -> 2
+                                1 -> 2
                                 else -> if (actionTypeIdx in listOf(3, 4, 5, 6, 8)) actionTypeIdx else 3
                             }
                             selectedItemSlotKey = null
@@ -4189,7 +4573,7 @@ private fun ActionToolboxSheet(
                     )
                 }
             }
-            if (actionGroup == 3) {
+            if (actionGroup == 2) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -4217,8 +4601,31 @@ private fun ActionToolboxSheet(
                 }
             }
 
-            if (actionTypeIdx == 0) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // 技能与物品：统一执行方式（顺序 / 同时）+ 技能/物品来源切换（两者内容完全一致）
+            if (actionGroup == 0) {
+                val isSimultaneous = actionTypeIdx == 7
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = !isSimultaneous,
+                        onClick = { actionTypeIdx = 0 },
+                        label = { Text(btr(isZh, "顺序执行", "Sequential"), style = MaterialTheme.typography.labelSmall) },
+                    )
+                    FilterChip(
+                        selected = isSimultaneous,
+                        onClick = {
+                            actionTypeIdx = 7
+                            selectedItemSlotKey = null
+                        },
+                        label = { Text(btr(isZh, "同时使用", "Simultaneous"), style = MaterialTheme.typography.labelSmall) },
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     FilterChip(
                         selected = seqSourceTab == 0,
                         onClick = { seqSourceTab = 0 },
@@ -4230,25 +4637,135 @@ private fun ActionToolboxSheet(
                         label = { Text(btr(isZh, "追加物品", "Add Item"), style = MaterialTheme.typography.labelSmall) },
                     )
                 }
+                if (isSimultaneous) {
+                    FilterChip(
+                        selected = batchSkipIfActive,
+                        onClick = { batchSkipIfActive = !batchSkipIfActive },
+                        label = {
+                            Text(
+                                if (batchSkipIfActive) {
+                                    btr(isZh, "✓ 已有 Buff ≥ 3T 时跳过（< 3T 可续）", "✓ Skip if buff ≥ 3T (refresh < 3T)")
+                                } else {
+                                    btr(isZh, "不跳过已有 Buff（强制使用）", "Do not skip active buffs (force use)")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        },
+                    )
+                }
             }
 
-            if ((actionTypeIdx == 0 && seqSourceTab == 0) || actionTypeIdx == 1) {
-                SkillCatalogStrip(
-                    skills = filteredSkills,
-                    language = language,
-                    onPick = { picked ->
-                        if (actionTypeIdx == 0) {
-                            val cur = actionParam.trim()
-                            actionParam = if (cur.isEmpty()) picked else "$cur, $picked"
-                            selectedItemSlotKey = null
-                        } else {
-                            actionParam = picked
+            // 统一样式：追加技能（顺序执行 & 同时使用共用分类与图标芯片网格）
+            if (((actionTypeIdx == 0 || actionTypeIdx == 7) && seqSourceTab == 0) || actionTypeIdx == 1) {
+                val isSimultaneous = actionTypeIdx == 7
+                val hasOtherSkill = remember(allSelectableSkills) {
+                    allSelectableSkills.any { skillCategoryKey(it) == "其他" }
+                }
+                val skillCategories = remember(hasOtherSkill) {
+                    buildList {
+                        add("全部")
+                        add("元素法术")
+                        add("武器战技")
+                        add("减益")
+                        add("治疗/增益")
+                        add("特殊")
+                        if (hasOtherSkill) add("其他")
+                    }
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    skillCategories.forEach { cat ->
+                        FilterChip(
+                            selected = skillCategoryFilter == cat,
+                            onClick = { skillCategoryFilter = cat },
+                            label = { Text(displaySkillCategoryLocal(cat, isZh), style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                }
+                val displayedSkills = remember(filteredSkills, skillCategoryFilter) {
+                    if (skillCategoryFilter == "全部") filteredSkills
+                    else filteredSkills.filter { skillCategoryKey(it) == skillCategoryFilter }
+                }
+                val currentTokens = actionParam.split(",", "，").map { it.trim() }.filter { it.isNotEmpty() }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    displayedSkills.forEach { entry ->
+                        val disp = BattleLogTranslator.displayEffectName(entry.nameEn, language)
+                        val isPicked = currentTokens.any {
+                            it.equals(entry.nameEn, ignoreCase = true) || it.equals(disp, ignoreCase = true)
                         }
-                    },
-                )
+                        FilterChip(
+                            selected = isPicked,
+                            onClick = {
+                                if (isSimultaneous) {
+                                    val next = currentTokens.toMutableList()
+                                    if (isPicked) {
+                                        next.removeAll { it.equals(entry.nameEn, ignoreCase = true) || it.equals(disp, ignoreCase = true) }
+                                    } else {
+                                        next += entry.nameEn
+                                    }
+                                    actionParam = next.joinToString(", ")
+                                    selectedItemSlotKey = null
+                                } else if (actionTypeIdx == 0) {
+                                    val cur = actionParam.trim()
+                                    actionParam = if (cur.isEmpty()) entry.nameEn else "$cur, ${entry.nameEn}"
+                                    selectedItemSlotKey = null
+                                } else {
+                                    actionParam = entry.nameEn
+                                }
+                            },
+                            label = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    if (entry.iconUrl.isNotBlank()) {
+                                        AsyncImage(
+                                            model = fullHvUrl(entry.iconUrl),
+                                            contentDescription = disp,
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .clip(RoundedCornerShape(3.dp)),
+                                        )
+                                    }
+                                    Text(disp, style = MaterialTheme.typography.labelSmall)
+                                }
+                            },
+                        )
+                    }
+                }
             }
 
-            if (actionTypeIdx == 0 && seqSourceTab == 1) {
+            // 统一样式：追加物品（顺序执行 & 同时使用共用分类与已携带槽位选单）
+            if ((actionTypeIdx == 0 || actionTypeIdx == 7) && seqSourceTab == 1) {
+                val isSimultaneous = actionTypeIdx == 7
+                val currentTokens = actionParam.split(",", "，").map { it.trim() }.filter { it.isNotEmpty() }
+                fun onPickItem(itemNameEn: String, dispName: String, slotKey: String?) {
+                    if (isSimultaneous) {
+                        val next = currentTokens.toMutableList()
+                        val exists = next.any { it.equals(itemNameEn, ignoreCase = true) || it.equals(dispName, ignoreCase = true) }
+                        if (exists) {
+                            next.removeAll { it.equals(itemNameEn, ignoreCase = true) || it.equals(dispName, ignoreCase = true) }
+                        } else {
+                            next += itemNameEn
+                        }
+                        actionParam = next.joinToString(", ")
+                        selectedItemSlotKey = null
+                    } else {
+                        val cur = actionParam.trim()
+                        if (cur.isEmpty()) {
+                            actionParam = itemNameEn
+                            selectedItemSlotKey = slotKey
+                        } else {
+                            actionParam = "$cur, $itemNameEn"
+                            selectedItemSlotKey = null
+                        }
+                    }
+                }
                 var itemCategoryFilter by remember(carriedItems.isNotEmpty()) {
                     mutableStateOf(if (carriedItems.isNotEmpty()) "已携带" else "全部")
                 }
@@ -4275,19 +4792,15 @@ private fun ActionToolboxSheet(
                     ) {
                         carriedItems.forEach { ci ->
                             val disp = HvDictionary.item(ci.itemName, language)
+                            val isSelected = if (isSimultaneous) {
+                                currentTokens.any { it.equals(ci.itemName, ignoreCase = true) || it.equals(disp, ignoreCase = true) }
+                            } else {
+                                selectedItemSlotKey.equals(ci.slotKey, ignoreCase = true) ||
+                                    currentTokens.any { it.equals(ci.itemName, ignoreCase = true) || it.equals(disp, ignoreCase = true) }
+                            }
                             FilterChip(
-                                selected = selectedItemSlotKey.equals(ci.slotKey, ignoreCase = true) ||
-                                    actionParam.equals(ci.itemName, ignoreCase = true),
-                                onClick = {
-                                    val cur = actionParam.trim()
-                                    if (cur.isEmpty()) {
-                                        actionParam = ci.itemName
-                                        selectedItemSlotKey = ci.slotKey
-                                    } else {
-                                        actionParam = "$cur, ${ci.itemName}"
-                                        selectedItemSlotKey = null
-                                    }
-                                },
+                                selected = isSelected,
+                                onClick = { onPickItem(ci.itemName, disp, ci.slotKey) },
                                 label = { com.hentaiverse.app.core.ui.components.HvItemLabel(ci.itemName, "[${ci.slotLabel}] $disp", style = MaterialTheme.typography.labelSmall) },
                             )
                         }
@@ -4313,25 +4826,18 @@ private fun ActionToolboxSheet(
                                 it.itemName.equals(entry.nameEn, ignoreCase = true)
                             }
                             val chipLabel = if (carried != null) "[${carried.slotLabel}] $disp" else disp
+                            val isSelected = currentTokens.any {
+                                it.equals(entry.nameEn, ignoreCase = true) || it.equals(disp, ignoreCase = true)
+                            }
                             FilterChip(
-                                selected = actionParam.equals(entry.nameEn, ignoreCase = true) ||
-                                    actionParam.equals(disp, ignoreCase = true),
-                                onClick = {
-                                    val cur = actionParam.trim()
-                                    if (cur.isEmpty()) {
-                                        actionParam = entry.nameEn
-                                        selectedItemSlotKey = carried?.slotKey
-                                    } else {
-                                        actionParam = "$cur, ${entry.nameEn}"
-                                        selectedItemSlotKey = null
-                                    }
-                                },
+                                selected = isSelected,
+                                onClick = { onPickItem(entry.nameEn, disp, carried?.slotKey) },
                                 label = { com.hentaiverse.app.core.ui.components.HvItemLabel(entry.nameEn, chipLabel, style = MaterialTheme.typography.labelSmall) },
                             )
                         }
                     }
                 }
-                if (!selectedItemSlotKey.isNullOrBlank()) {
+                if (!isSimultaneous && !selectedItemSlotKey.isNullOrBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val slotFmt = EquippedBattleItemsCache.formatSlotLabel(selectedItemSlotKey!!)
                         Text(
@@ -4401,19 +4907,57 @@ private fun ActionToolboxSheet(
             }
 
             if (actionTypeIdx == 2) {
+                val lowerMode = actionParam.lowercase()
+                val isSpiritMode = lowerMode == "spirit" || lowerMode == "spirit_on" || lowerMode == "spirit_off"
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        "attack" to btr(isZh, "普通攻击", "Attack"),
-                        "spirit" to btr(isZh, "灵动架势", "Spirit Stance"),
-                        "defend" to btr(isZh, "防御", "Defend"),
-                        "focus" to btr(isZh, "专注", "Focus"),
-                    ).forEach { (mode, label) ->
-                        FilterChip(
-                            selected = actionParam.equals(mode, ignoreCase = true),
-                            onClick = { actionParam = mode },
-                            label = { Text(label) },
-                        )
+                    FilterChip(
+                        selected = lowerMode == "attack" || lowerMode.isBlank(),
+                        onClick = { actionParam = "attack" },
+                        label = { Text(btr(isZh, "普通攻击", "Attack")) },
+                    )
+                    FilterChip(
+                        selected = isSpiritMode,
+                        onClick = { if (!isSpiritMode) actionParam = "spirit_on" },
+                        label = { Text(btr(isZh, "灵动架势", "Spirit Stance")) },
+                    )
+                    FilterChip(
+                        selected = lowerMode == "defend",
+                        onClick = { actionParam = "defend" },
+                        label = { Text(btr(isZh, "防御", "Defend")) },
+                    )
+                    FilterChip(
+                        selected = lowerMode == "focus",
+                        onClick = { actionParam = "focus" },
+                        label = { Text(btr(isZh, "专注", "Focus")) },
+                    )
+                }
+                if (isSpiritMode) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(btr(isZh, "操作", "Mode"), style = MaterialTheme.typography.labelSmall)
+                        listOf(
+                            "spirit_on" to btr(isZh, "开启", "Enable"),
+                            "spirit_off" to btr(isZh, "关闭", "Disable"),
+                            "spirit" to btr(isZh, "切换", "Toggle"),
+                        ).forEach { (m, lbl) ->
+                            FilterChip(
+                                selected = lowerMode == m,
+                                onClick = { actionParam = m },
+                                label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
                     }
+                    Text(
+                        text = when (lowerMode) {
+                            "spirit_on" -> btr(isZh, "仅在未开启时开启灵动架势（已开启则自动跳过）", "Enables Spirit Stance only when off (skips if already on)")
+                            "spirit_off" -> btr(isZh, "仅在已开启时关闭灵动架势（未开启则自动跳过）", "Disables Spirit Stance only when on (skips if already off)")
+                            else -> btr(isZh, "无论当前状态直接切换一次灵动架势", "Toggles Spirit Stance regardless of current state")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
 
@@ -4440,7 +4984,7 @@ private fun ActionToolboxSheet(
                 }
             }
 
-            if (actionTypeIdx == 0 || actionTypeIdx == 1 || (actionTypeIdx == 2 && (actionParam.isBlank() || actionParam.equals("attack", ignoreCase = true)))) {
+            if (actionTypeIdx == 0 || actionTypeIdx == 1 || actionTypeIdx == 7 || (actionTypeIdx == 2 && (actionParam.isBlank() || actionParam.equals("attack", ignoreCase = true)))) {
                 Text(
                     text = btr(
                         isZh,
@@ -4528,66 +5072,7 @@ private fun ActionToolboxSheet(
                 }
             }
 
-            if (actionTypeIdx == 7) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilterChip(
-                        selected = batchSkipIfActive,
-                        onClick = { batchSkipIfActive = !batchSkipIfActive },
-                        label = {
-                            Text(
-                                if (batchSkipIfActive) {
-                                    btr(isZh, "✓ 已有 Buff ≥ 3T 时跳过（< 3T 可续）", "✓ Skip if buff ≥ 3T (refresh < 3T)")
-                                } else {
-                                    btr(isZh, "不跳过已有 Buff（强制使用）", "Do not skip active buffs (force use)")
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        },
-                    )
-                }
-                Text(
-                    text = btr(
-                        isZh,
-                        "点选物品加入「同时使用」列表（点击已选项可移除）：",
-                        "Tap items to add to batch list (tap again to remove):",
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                val currentBatch = actionParam.split(",", "，").map { it.trim() }.filter { it.isNotEmpty() }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    val filteredBatchItems = if (aq.isEmpty()) BattleMacroEngine.ALL_BATTLE_ITEMS
-                    else BattleMacroEngine.ALL_BATTLE_ITEMS.filter { item ->
-                        item.nameEn.contains(aq, ignoreCase = true) ||
-                            HvDictionary.item(item.nameEn, language).contains(aq, ignoreCase = true)
-                    }.ifEmpty { BattleMacroEngine.ALL_BATTLE_ITEMS }
-                    filteredBatchItems.forEach { item ->
-                        val dispName = HvDictionary.item(item.nameEn, language)
-                        val isSelected = currentBatch.any {
-                            it.equals(item.nameEn, ignoreCase = true) || it.equals(dispName, ignoreCase = true)
-                        }
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = {
-                                val next = currentBatch.toMutableList()
-                                if (isSelected) {
-                                    next.removeAll { it.equals(item.nameEn, ignoreCase = true) || it.equals(dispName, ignoreCase = true) }
-                                } else {
-                                    next += dispName
-                                }
-                                actionParam = next.joinToString(", ")
-                            },
-                            label = { Text(dispName, style = MaterialTheme.typography.labelSmall) },
-                        )
-                    }
-                }
-            }
+            // （同时使用物品已合并至上方统一物品分类选单）
 
             if (actionTypeIdx != 2 && actionTypeIdx != 5 && actionTypeIdx != 6) {
                 OutlinedTextField(
@@ -4611,7 +5096,7 @@ private fun ActionToolboxSheet(
                                 0 -> btr(isZh, "使用顺序（可单选物品或混排技能与物品，逗号分隔）", "Order (single item or mixed skills/items, comma-separated)")
                                 1 -> btr(isZh, "技能名（点选上方图标或输入自定义字符）", "Skill Name (pick above or type custom)")
                                 3 -> btr(isZh, "弹窗提醒内容", "Alert Message")
-                                7 -> btr(isZh, "同时使用的物品（逗号分隔，自动连续触发）", "Items to Use Together (comma-separated)")
+                                7 -> btr(isZh, "同时使用列表（可混排技能与物品，逗号分隔，依次全部执行）", "Use Together (skills & items, comma-separated, runs all)")
                                 8 -> btr(isZh, "停止循环提示文案（可选）", "Stop-Loop Toast Message (optional)")
                                 else -> btr(isZh, "暂停提示文案（可选）", "Pause Toast Message (optional)")
                             }
@@ -4658,4 +5143,5 @@ private fun negateCondition(c: RuleCondition): RuleCondition = when (c) {
     is RuleCondition.RoundLeftCompare -> c.copy(negated = !c.negated)
     is RuleCondition.RoundTotalCompare -> c.copy(negated = !c.negated)
     is RuleCondition.DifficultyIs -> c.copy(negated = !c.negated)
+    is RuleCondition.Disabled -> c
 }
