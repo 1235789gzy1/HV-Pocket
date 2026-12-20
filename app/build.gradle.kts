@@ -35,7 +35,7 @@ val hasReleaseSigning: Boolean = !releaseStoreFilePath.isNullOrBlank() &&
     rootProject.file(releaseStoreFilePath).isFile
 
 android {
-    namespace = "com.hentaiverse.app"
+    namespace = "com.hv.pocket"
     compileSdk = 35
 
     defaultConfig {

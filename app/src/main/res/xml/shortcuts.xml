@@ -7,10 +7,10 @@
         android:shortcutShortLabel="@string/shortcut_mail_short"
         android:shortcutLongLabel="@string/shortcut_mail_long">
         <intent
-            android:action="com.hentaiverse.app.action.OPEN_MAIL"
+            android:action="com.hv.pocket.action.OPEN_MAIL"
             android:targetPackage="com.hv.pocket"
-            android:targetClass="com.hentaiverse.app.MainActivity">
-            <extra android:name="com.hentaiverse.app.extra.OPEN_MAIL" android:value="true" />
+            android:targetClass="com.hv.pocket.MainActivity">
+            <extra android:name="com.hv.pocket.extra.OPEN_MAIL" android:value="true" />
         </intent>
     </shortcut>
 </shortcuts>

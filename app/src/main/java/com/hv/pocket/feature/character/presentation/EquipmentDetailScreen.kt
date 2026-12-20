@@ -1,0 +1,670 @@
+package com.hv.pocket.feature.character.presentation
+
+import android.content.Intent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavController
+import com.hv.pocket.R
+import com.hv.pocket.core.hv.HvDictionary
+import com.hv.pocket.core.hv.i18n.EquipmentTextTranslator
+import com.hv.pocket.core.ui.components.EquipmentStyledName
+import com.hv.pocket.core.ui.layout.LocalIsLandscape
+import com.hv.pocket.feature.character.data.EquipExcellenceRating
+import com.hv.pocket.feature.character.data.EquipStatDisplayMode
+import com.hv.pocket.feature.character.data.EquipmentDetail
+import com.hv.pocket.feature.character.data.EquipmentStatScaler
+import com.hv.pocket.feature.character.data.ScaledStatDisplay
+import com.hv.pocket.feature.character.data.StatHighlightTone
+import kotlinx.coroutines.delay
+
+/**
+ * 独立装备详情页（支持 App 内跳转及外部 Deep Link `https://hentaiverse.org/equip/{eid}/{key}` 直接唤醒）。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EquipmentDetailScreen(
+    navController: NavController,
+    viewModel: EquipmentDetailViewModel = hiltViewModel(),
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val language = LocalConfiguration.current.locales[0]?.language ?: "en"
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+
+    val detail = state.detail
+    val equipUrl = remember(state.equipId, state.equipKey, detail) {
+        val eid = detail?.equipId ?: state.equipId.takeIf { it > 0L }
+        val key = detail?.equipKey?.takeIf { it.isNotBlank() } ?: state.equipKey.takeIf { it.isNotBlank() }
+        if (eid != null && key != null) "https://hentaiverse.org/equip/$eid/$key" else null
+    }
+    var copied by remember(equipUrl) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(2000)
+            copied = false
+        }
+    }
+
+    val shareChooserTitle = stringResource(R.string.eqa_share_url)
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                expandedHeight = 44.dp,
+                title = { Text(stringResource(R.string.eqa_detail_title)) },
+                navigationIcon = {
+                    IconButton(onClick = { navController.popBackStack() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                    }
+                },
+                actions = {
+                    if (equipUrl != null) {
+                        IconButton(onClick = {
+                            clipboardManager.setText(AnnotatedString(equipUrl))
+                            copied = true
+                        }) {
+                            Icon(
+                                imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                contentDescription = stringResource(R.string.eqa_copy_url),
+                            )
+                        }
+                        IconButton(onClick = {
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, detail?.name.orEmpty())
+                                putExtra(Intent.EXTRA_TEXT, equipUrl)
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, shareChooserTitle))
+                        }) {
+                            Icon(Icons.Outlined.Share, contentDescription = shareChooserTitle)
+                        }
+                    }
+                    if (state.equipId > 0L && state.equipKey.isNotBlank()) {
+                        IconButton(onClick = { viewModel.refresh() }, enabled = !state.isLoading) {
+                            Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.eqa_refresh))
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+            )
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            if (state.isLoading) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
+            when {
+                state.isLoading && detail == null -> {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Text(stringResource(R.string.eqa_detail_loading))
+                        }
+                    }
+                }
+
+                detail == null -> {
+                    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(
+                                text = if (state.errorMessage == "no_key") {
+                                    stringResource(R.string.eqa_detail_unavailable)
+                                } else {
+                                    stringResource(R.string.eqa_load_failed, state.errorMessage.orEmpty())
+                                },
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            if (state.equipId > 0L && state.equipKey.isNotBlank()) {
+                                OutlinedButton(onClick = { viewModel.refresh() }) {
+                                    Text(stringResource(R.string.common_retry))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                else -> {
+                    EquipmentDetailFullBody(
+                        detail = detail,
+                        language = language,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EquipmentDetailFullBody(
+    detail: EquipmentDetail,
+    language: String,
+    modifier: Modifier = Modifier,
+) {
+    val excellence = remember(detail) { EquipmentStatScaler.computeExcellenceRating(detail) }
+    val avgRoll = excellence?.scorePercent
+    val canMaxPotency = remember(detail) { EquipmentStatScaler.canMaxPotency(detail) }
+    val canLv500 = remember(detail) { EquipmentStatScaler.canScaleToLevel500(detail) }
+    var displayMode by remember(detail.equipId, detail.name) {
+        mutableStateOf(EquipStatDisplayMode.RAW)
+    }
+    LaunchedEffect(canMaxPotency, canLv500) {
+        if (displayMode == EquipStatDisplayMode.MAX_POTENCY && !canMaxPotency) {
+            displayMode = EquipStatDisplayMode.RAW
+        } else if (displayMode == EquipStatDisplayMode.LEVEL_500 && !canLv500) {
+            displayMode = EquipStatDisplayMode.RAW
+        }
+    }
+
+    val formattedLevelOrTier = remember(detail, displayMode, language) {
+        EquipmentStatScaler.formatLevelOrTier(detail, displayMode, language)
+    }
+    val originLines = remember(detail.ownerOrDropInfo, language) {
+        detail.ownerOrDropInfo?.let { EquipmentTextTranslator.translateOriginLines(it, language) }.orEmpty()
+    }
+
+    val isLandscape = LocalIsLandscape.current
+
+    val overviewBlock: LazyListScope.() -> Unit = {
+        // 1. 装备名称（品质徽章 + 等级徽章 + 评分徽章 + 词缀分色）
+        item(key = "header_name") {
+            EquipmentStyledName(
+                rawName = detail.name.ifBlank { stringResource(R.string.eqa_detail_title) },
+                quality = detail.quality,
+                language = language,
+                levelOrTier = formattedLevelOrTier,
+                tradeStatus = detail.tradeStatus,
+                excellenceRating = excellence,
+                nameStyle = MaterialTheme.typography.titleMedium,
+                maxLines = 3,
+                showEnglishSubtitle = true,
+            )
+        }
+
+        // 2. 优秀度评分卡片（SSS / SS / S / A / B / C / D + 百分比进度条）
+        if (excellence != null) {
+            item(key = "excellence_rating") {
+                ExcellenceRatingCard(rating = excellence)
+            }
+        }
+
+        // 3. 分类 / 等级 / 交易状态标签
+        item(key = "meta_chips") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (detail.category.isNotBlank()) {
+                    AssistChip(
+                        onClick = {},
+                        label = { Text(HvDictionary.equipTerm(detail.category, language)) },
+                    )
+                }
+                if (formattedLevelOrTier.isNotBlank()) {
+                    AssistChip(
+                        onClick = {},
+                        label = { Text(formattedLevelOrTier) },
+                    )
+                }
+                if (detail.tradeStatus.isNotBlank()) {
+                    AssistChip(
+                        onClick = {},
+                        label = { Text(HvDictionary.equipTerm(detail.tradeStatus, language)) },
+                    )
+                }
+            }
+        }
+
+        // 4. 属性视图模式切换（原始 / 基础百分比 / 满潜能 / Lv.500）
+        if (avgRoll != null || canMaxPotency || canLv500) {
+            item(key = "display_modes") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = displayMode == EquipStatDisplayMode.RAW,
+                        onClick = { displayMode = EquipStatDisplayMode.RAW },
+                        label = { Text(stringResource(R.string.eqa_mode_raw)) },
+                    )
+                    FilterChip(
+                        selected = displayMode == EquipStatDisplayMode.PERCENTAGE,
+                        onClick = { displayMode = EquipStatDisplayMode.PERCENTAGE },
+                        enabled = avgRoll != null,
+                        label = { Text(stringResource(R.string.eqa_mode_percent)) },
+                    )
+                    FilterChip(
+                        selected = displayMode == EquipStatDisplayMode.MAX_POTENCY,
+                        onClick = { displayMode = EquipStatDisplayMode.MAX_POTENCY },
+                        enabled = canMaxPotency,
+                        label = { Text(stringResource(R.string.eqa_mode_max_potency)) },
+                    )
+                    FilterChip(
+                        selected = displayMode == EquipStatDisplayMode.LEVEL_500,
+                        onClick = { displayMode = EquipStatDisplayMode.LEVEL_500 },
+                        enabled = canLv500,
+                        label = { Text(stringResource(R.string.eqa_mode_lv500)) },
+                    )
+                }
+            }
+        }
+
+        // 5. 耐久 / 能量 / 负担 / 干扰
+        val metaLines = listOfNotNull(detail.condition, detail.energy, detail.burden, detail.interference)
+        if (metaLines.isNotEmpty()) {
+            item(key = "condition_meta") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        metaLines.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                pair.forEach { entry ->
+                                    Text(
+                                        text = translateEquipMetaLine(entry, language),
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6. 装备特效与攻击类型（已完整汉化）
+        if (detail.highlights.isNotEmpty()) {
+            item(key = "highlights") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.eqa_detail_highlights),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    detail.highlights.forEach { line ->
+                        val scaled = EquipmentStatScaler.formatHighlight(line, detail, displayMode)
+                        val toneColor = equipToneColor(scaled.tone)
+                        val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        val localizedPrimary = EquipmentTextTranslator.translateHighlight(scaled.primaryText, language)
+                        val localizedSuffix = EquipmentTextTranslator.translateHighlight(scaled.suffixText, language)
+                        val localizedNote = scaled.trailingNote?.let {
+                            EquipmentTextTranslator.translateHighlight(it, language)
+                        }
+                        Text(
+                            text = buildAnnotatedString {
+                                append("• ")
+                                if (displayMode == EquipStatDisplayMode.PERCENTAGE && scaled.deltaText == null && scaled.tone != StatHighlightTone.NEUTRAL) {
+                                    withStyle(SpanStyle(color = toneColor, fontWeight = FontWeight.Bold)) {
+                                        append(localizedPrimary)
+                                    }
+                                } else {
+                                    append(localizedPrimary)
+                                }
+                                scaled.deltaText?.let { delta ->
+                                    withStyle(SpanStyle(color = toneColor, fontWeight = FontWeight.Bold)) {
+                                        append(delta)
+                                    }
+                                }
+                                if (localizedSuffix.isNotEmpty()) {
+                                    append(localizedSuffix)
+                                }
+                                localizedNote?.let { note ->
+                                    withStyle(SpanStyle(color = mutedColor, fontWeight = FontWeight.Normal)) {
+                                        append("  ")
+                                        append(note)
+                                    }
+                                }
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val statsBlock: LazyListScope.() -> Unit = {
+        // 7. 战斗属性 (.ex)
+        if (detail.combatStats.isNotEmpty()) {
+            item(key = "combat_stats") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (!isLandscape) {
+                        HorizontalDivider()
+                        Spacer(Modifier.height(2.dp))
+                    }
+                    Text(
+                        text = stringResource(R.string.eqa_detail_combat),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    detail.combatStats.forEach { stat ->
+                        val scaled = EquipmentStatScaler.formatStat(stat, detail, displayMode)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = HvDictionary.equipTerm(stat.label, language),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            EquipScaledValueText(scaled = scaled, mode = displayMode, language = language)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 8. 分组属性 (.ep)
+        detail.statGroups.forEachIndexed { idx, group ->
+            item(key = "stat_group_${idx}_${group.title}") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (idx > 0 || detail.combatStats.isNotEmpty() || !isLandscape) {
+                        HorizontalDivider()
+                        Spacer(Modifier.height(2.dp))
+                    }
+                    Text(
+                        text = HvDictionary.equipTerm(group.title, language),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    group.entries.forEach { entry ->
+                        val scaled = EquipmentStatScaler.formatStat(
+                            entry = entry,
+                            detail = detail,
+                            mode = displayMode,
+                            groupTitle = group.title,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = HvDictionary.equipTerm(entry.label, language),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            EquipScaledValueText(scaled = scaled, mode = displayMode, language = language)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val originBlock: LazyListScope.() -> Unit = {
+        // 9. 装备来源与持有者（支持新版本具体掉落/通关来源 + 完整汉化）
+        if (originLines.isNotEmpty()) {
+            item(key = "origin_owner") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.eqa_origin_owner_title),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        originLines.forEach { line ->
+                            Text(
+                                text = line,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (isLandscape) {
+        // 横屏双列装备详情：左列展示装备名称、评分、视图切换、耐久与特效来源，右列展示战斗属性与全部词缀分组
+        Row(modifier = modifier) {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                overviewBlock()
+                originBlock()
+                item(key = "left_bottom_space") { Spacer(Modifier.height(12.dp)) }
+            }
+            androidx.compose.material3.VerticalDivider()
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                statsBlock()
+                item(key = "right_bottom_space") { Spacer(Modifier.height(12.dp)) }
+            }
+        }
+    } else {
+        LazyColumn(
+            modifier = modifier,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            overviewBlock()
+            statsBlock()
+            originBlock()
+            item(key = "bottom_space") {
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExcellenceRatingCard(rating: EquipExcellenceRating) {
+    val accent = equipToneColor(rating.tone)
+    val progress = (rating.scorePercent / 100.0).toFloat().coerceIn(0f, 1f)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        color = accent.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = accent,
+                    ) {
+                        Text(
+                            text = rating.grade,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = stringResource(R.string.eqa_excellence_title),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.eqa_excellence_stats_count, rating.evaluatedStats),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Text(
+                    text = String.format(java.util.Locale.US, "%.1f%%", rating.scorePercent),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = accent,
+                )
+            }
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().height(6.dp),
+                color = accent,
+                trackColor = accent.copy(alpha = 0.2f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun EquipScaledValueText(
+    scaled: ScaledStatDisplay,
+    mode: EquipStatDisplayMode,
+    language: String,
+) {
+    val toneColor = equipToneColor(scaled.tone)
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val localizedNote = scaled.trailingNote?.let {
+        EquipmentTextTranslator.translateHighlight(it, language)
+    }
+    Text(
+        text = buildAnnotatedString {
+            if (mode == EquipStatDisplayMode.PERCENTAGE && scaled.tone != StatHighlightTone.NEUTRAL) {
+                withStyle(SpanStyle(color = toneColor, fontWeight = FontWeight.Bold)) {
+                    append(scaled.primaryText)
+                }
+            } else {
+                append(scaled.primaryText)
+            }
+            scaled.deltaText?.let { delta ->
+                withStyle(SpanStyle(color = toneColor, fontWeight = FontWeight.Bold)) {
+                    append(delta)
+                }
+            }
+            if (scaled.suffixText.isNotEmpty()) {
+                append(scaled.suffixText)
+            }
+            localizedNote?.let { note ->
+                withStyle(SpanStyle(color = mutedColor, fontWeight = FontWeight.Normal)) {
+                    append("  ")
+                    append(note)
+                }
+            }
+        },
+        style = MaterialTheme.typography.bodySmall,
+        fontWeight = FontWeight.Medium,
+    )
+}
+
+@Composable
+private fun equipToneColor(tone: StatHighlightTone): Color = when (tone) {
+    StatHighlightTone.GOOD -> Color(0xFF2E7D32)
+    StatHighlightTone.MID -> Color(0xFFEF6C00)
+    StatHighlightTone.LOW -> Color(0xFFC62828)
+    StatHighlightTone.NEUTRAL -> MaterialTheme.colorScheme.onSurface
+}
+
+private fun translateEquipMetaLine(raw: String, language: String): String {
+    val colon = raw.indexOf(':')
+    if (colon <= 0) return HvDictionary.equipTerm(raw, language)
+    val key = raw.substring(0, colon).trim()
+    val value = raw.substring(colon + 1).trim()
+    return "${HvDictionary.equipTerm(key, language)}: ${HvDictionary.equipTerm(value, language)}"
+}

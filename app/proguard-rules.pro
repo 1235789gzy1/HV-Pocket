@@ -13,11 +13,11 @@
 # Kotlinx Serialization
 -keepattributes *Annotation*
 -keepclassmembers class kotlinx.serialization.json.** { *** *; }
--keep,includedescriptorclasses class com.hentaiverse.app.**$$serializer { *; }
--keepclassmembers class com.hentaiverse.app.** {
+-keep,includedescriptorclasses class com.hv.pocket.**$$serializer { *; }
+-keepclassmembers class com.hv.pocket.** {
     *** Companion;
 }
--keepclasseswithmembers class com.hentaiverse.app.** {
+-keepclasseswithmembers class com.hv.pocket.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
 
