@@ -104,7 +104,7 @@ jobs:
             - 推荐直接下载已签名的 **arm64-v8a Release APK** 安装（支持 Android 8.0 及以上设备）。
             - **包名变更提示**：本应用已更名为 **HV Pocket**（`applicationId = com.hv.pocket`），原 **HentaiverseAPP** 老用户请先在设置中通过 JSON / WebDAV 导出备份，安装 HV Pocket 后再导入恢复（数据与账号配置完全兼容）。
 
-            [官方网站与教程](https://1235789gzy1.github.io/HV-Pocket/) · [HV 贴吧](https://tieba.baidu.com/f?kw=hv%E7%BD%91%E9%A1%B5%E6%B8%B8%E6%88%8F) · [Telegram 频道](https://t.me/HentaiverseApp) · [中文说明](https://github.com/1235789gzy1/HV-Pocket/blob/${{ github.ref_name }}/README.zh-CN.md) · [English README](https://github.com/1235789gzy1/HV-Pocket/blob/${{ github.ref_name }}/README.md)
+            [官方网站与教程](https://1235789gzy1.github.io/HV-Pocket/) · [HV 贴吧](https://tieba.baidu.com/f?kw=hv%E7%BD%91%E9%A1%B5%E6%B8%B8%E6%88%8F) · [Telegram 频道](https://t.me/HV_Pocket) · [中文说明](https://github.com/1235789gzy1/HV-Pocket/blob/${{ github.ref_name }}/README.zh-CN.md) · [English README](https://github.com/1235789gzy1/HV-Pocket/blob/${{ github.ref_name }}/README.md)
           files: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk

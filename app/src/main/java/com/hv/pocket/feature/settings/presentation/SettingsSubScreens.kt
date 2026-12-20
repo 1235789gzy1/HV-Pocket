@@ -696,7 +696,7 @@ fun AboutSettingsScreen(
     val copiedMsg = stringResource(R.string.about_link_copied)
     val officialWebsiteUrl = "https://1235789gzy1.github.io/HV-Pocket/"
     val tiebaUrl = "https://tieba.baidu.com/f?kw=hv%E7%BD%91%E9%A1%B5%E6%B8%B8%E6%88%8F"
-    val telegramChannelUrl = "https://t.me/HentaiverseApp"
+    val telegramChannelUrl = "https://t.me/HV_Pocket"
 
     fun openUrl(url: String) {
         runCatching {

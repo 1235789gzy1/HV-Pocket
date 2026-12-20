@@ -6,7 +6,7 @@
 
 **Android 8.0+（API 26）** · **arm64-v8a** · **Kotlin + Jetpack Compose**
 
-[官方网站与教程](https://1235789gzy1.github.io/HV-Pocket/) · [下载发行版](https://github.com/1235789gzy1/HV-Pocket/releases) · [Telegram 频道](https://t.me/HentaiverseApp) · [问题反馈](https://github.com/1235789gzy1/HV-Pocket/issues)
+[官方网站与教程](https://1235789gzy1.github.io/HV-Pocket/) · [下载发行版](https://github.com/1235789gzy1/HV-Pocket/releases) · [Telegram 频道](https://t.me/HV_Pocket) · [问题反馈](https://github.com/1235789gzy1/HV-Pocket/issues)
 
 > 完整功能介绍、实机截图与动图、HV 教程以及版本更新日志请前往 [官方网站](https://1235789gzy1.github.io/HV-Pocket/) 或 [GitHub Releases](https://github.com/1235789gzy1/HV-Pocket/releases) 查看。
 

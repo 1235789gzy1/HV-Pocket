@@ -6,7 +6,7 @@ An unofficial native Android client for [HentaiVerse](https://hentaiverse.org), 
 
 **Android 8.0+ (API 26)** · **arm64-v8a** · **Kotlin + Jetpack Compose**
 
-[Official Website & Guide](https://1235789gzy1.github.io/HV-Pocket/) · [Releases](https://github.com/1235789gzy1/HV-Pocket/releases) · [Telegram Channel](https://t.me/HentaiverseApp) · [Issues](https://github.com/1235789gzy1/HV-Pocket/issues)
+[Official Website & Guide](https://1235789gzy1.github.io/HV-Pocket/) · [Releases](https://github.com/1235789gzy1/HV-Pocket/releases) · [Telegram Channel](https://t.me/HV_Pocket) · [Issues](https://github.com/1235789gzy1/HV-Pocket/issues)
 
 > For full feature showcases, screenshots, animated demos, HV guides, and changelogs, visit the [Official Website](https://1235789gzy1.github.io/HV-Pocket/) or [GitHub Releases](https://github.com/1235789gzy1/HV-Pocket/releases).
 
