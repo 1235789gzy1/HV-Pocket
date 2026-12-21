@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AccountCircle
@@ -283,9 +285,11 @@ fun SettingsHomeScreen(
         ) {
             HvEndpointWithPingSection(
                 currentUrl = prefs.hvBaseUrl,
+                pingTimeoutMs = prefs.pingTimeoutMs,
                 pingState = pingState,
                 onSave = { viewModel.setHvBaseUrl(it) },
-                onPing = { url -> viewModel.pingEndpoint(url) },
+                onPingTimeoutChange = { viewModel.setPingTimeoutMs(it) },
+                onPing = { url, timeoutMs -> viewModel.pingEndpoint(url, timeoutMs) },
             )
             SettingsCardDivider()
             SettingsSwitchRow(
@@ -680,12 +684,16 @@ private fun SettingsChipRow(
 @Composable
 private fun HvEndpointWithPingSection(
     currentUrl: String,
+    pingTimeoutMs: Long,
     pingState: EndpointPingUiState,
     onSave: (String) -> Unit,
-    onPing: (String) -> Unit,
+    onPingTimeoutChange: (Long) -> Unit,
+    onPing: (String, Long) -> Unit,
 ) {
     val normalizedCurrent = AppPreferences.normalizeHvBaseUrl(currentUrl)
     var draftUrl by remember(normalizedCurrent) { mutableStateOf(normalizedCurrent) }
+    var draftTimeoutText by remember(pingTimeoutMs) { mutableStateOf(pingTimeoutMs.toString()) }
+    val parsedTimeoutMs = draftTimeoutText.toLongOrNull()?.coerceIn(500L, 60_000L) ?: pingTimeoutMs
     val normalizedDraft = AppPreferences.normalizeHvBaseUrl(draftUrl)
     val isValid = Regex("""^https?://[A-Za-z0-9.\-]+(:\d+)?(/[^\s]*)?$""").matches(normalizedDraft)
 
@@ -735,7 +743,12 @@ private fun HvEndpointWithPingSection(
             )
             // 手动触发延迟检测（不限制点击次数）
             FilledTonalButton(
-                onClick = { onPing(normalizedDraft) },
+                onClick = {
+                    val timeoutToUse = draftTimeoutText.toLongOrNull()?.coerceIn(500L, 60_000L) ?: AppPreferences.DEFAULT_PING_TIMEOUT_MS
+                    if (timeoutToUse != pingTimeoutMs) onPingTimeoutChange(timeoutToUse)
+                    draftTimeoutText = timeoutToUse.toString()
+                    onPing(normalizedDraft, timeoutToUse)
+                },
                 enabled = draftUrl.isNotBlank() && isValid,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
             ) {
@@ -759,8 +772,43 @@ private fun HvEndpointWithPingSection(
             }
         }
 
+        // 测速超时设置（默认 6000ms，超时直接丢弃请求）
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = draftTimeoutText,
+                onValueChange = { raw ->
+                    val digits = raw.filter { it.isDigit() }.take(5)
+                    draftTimeoutText = digits
+                    digits.toLongOrNull()?.takeIf { it in 500L..60_000L }?.let { validMs ->
+                        onPingTimeoutChange(validMs)
+                    }
+                },
+                label = { Text(stringResource(R.string.settings_ping_timeout_label), style = MaterialTheme.typography.labelSmall) },
+                suffix = { Text("ms", style = MaterialTheme.typography.labelSmall) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                textStyle = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+            )
+            listOf(3000L, 6000L, 10000L).forEach { preset ->
+                FilterChip(
+                    selected = parsedTimeoutMs == preset,
+                    onClick = {
+                        draftTimeoutText = preset.toString()
+                        onPingTimeoutChange(preset)
+                    },
+                    label = { Text("${preset / 1000}s", style = MaterialTheme.typography.labelSmall) },
+                )
+            }
+        }
+
         pingState.lastResult?.let { res ->
             val (badgeColor, summaryText) = when {
+                res.timedOut -> PING_ERR_COLOR to stringResource(R.string.settings_ping_timeout)
                 !res.success -> PING_ERR_COLOR to stringResource(
                     R.string.settings_ping_failed,
                     res.error ?: "HTTP ${res.statusCode}",

@@ -7,6 +7,7 @@ import com.hv.pocket.core.data.preferences.AppPreferencesRepository
 import com.hv.pocket.core.data.preferences.BattleModuleSlot
 import com.hv.pocket.core.data.preferences.UiLayoutConfig
 import com.hv.pocket.core.data.preferences.UiLayoutRepository
+import com.hv.pocket.core.network.HvHttpClient
 import com.hv.pocket.core.network.PersistedCookie
 import com.hv.pocket.core.network.SessionCookieJar
 import com.hv.pocket.feature.battle.data.BattleHistoryDao
@@ -25,31 +26,44 @@ import com.hv.pocket.feature.bazaar.data.ShrineHistoryRepository
 import com.hv.pocket.feature.bazaar.data.ShrineHistoryState
 import com.hv.pocket.feature.character.data.TrainingPlanRepository
 import com.hv.pocket.feature.character.data.TrainingPlanState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 data class EndpointPingResult(
     val url: String,
     val success: Boolean,
     val latencyMs: Long? = null,
     val statusCode: Int? = null,
+    val timedOut: Boolean = false,
     val error: String? = null,
 )
 
@@ -189,6 +203,7 @@ class AppBackupManager @Inject constructor(
     private val shrineHistoryRepo: ShrineHistoryRepository,
     private val trainingPlanRepo: TrainingPlanRepository,
     private val battleHistoryDao: BattleHistoryDao,
+    private val hvHttpClient: HvHttpClient,
     private val okHttpClient: OkHttpClient,
 ) {
     private val json = Json {
@@ -241,42 +256,118 @@ class AppBackupManager @Inject constructor(
         .writeTimeout(25, TimeUnit.SECONDS)
         .build()
 
-    /** 手动检测指定 HV 通讯地址往返延迟（ms），不限次数。 */
-    suspend fun pingEndpoint(rawUrl: String): EndpointPingResult = withContext(Dispatchers.IO) {
+    /** 手动检测指定 HV/EH 通讯地址往返延迟（ms），超过 [timeoutMs] 立即丢弃请求并返回超时。 */
+    suspend fun pingEndpoint(
+        rawUrl: String,
+        timeoutMs: Long = AppPreferences.DEFAULT_PING_TIMEOUT_MS,
+    ): EndpointPingResult = withContext(Dispatchers.IO) {
         val normalized = AppPreferences.normalizeHvBaseUrl(rawUrl)
-        val client = shortTimeoutClient()
-        val start = SystemClock.elapsedRealtime()
-        try {
-            val headReq = Request.Builder()
-                .url("$normalized/")
-                .head()
-                .header("Cache-Control", "no-cache")
-                .build()
-            val code = client.newCall(headReq).execute().use { it.code }
-            val elapsed = (SystemClock.elapsedRealtime() - start).coerceAtLeast(1L)
-            if (code == 405) {
-                val getStart = SystemClock.elapsedRealtime()
-                val getReq = Request.Builder()
-                    .url("$normalized/")
-                    .get()
-                    .header("Cache-Control", "no-cache")
-                    .build()
-                val getCode = client.newCall(getReq).execute().use { it.code }
-                val getElapsed = (SystemClock.elapsedRealtime() - getStart).coerceAtLeast(1L)
-                EndpointPingResult(
-                    url = normalized,
-                    success = getCode in 200..499,
-                    latencyMs = getElapsed,
-                    statusCode = getCode,
-                )
-            } else {
-                EndpointPingResult(
-                    url = normalized,
-                    success = code in 200..499,
-                    latencyMs = elapsed,
-                    statusCode = code,
+        val effectiveTimeoutMs = timeoutMs.coerceIn(500L, 60_000L)
+        val client = hvHttpClient.getClient().newBuilder()
+            .connectTimeout(effectiveTimeoutMs, TimeUnit.MILLISECONDS)
+            .readTimeout(effectiveTimeoutMs, TimeUnit.MILLISECONDS)
+            .writeTimeout(effectiveTimeoutMs, TimeUnit.MILLISECONDS)
+            .callTimeout(effectiveTimeoutMs, TimeUnit.MILLISECONDS)
+            .build()
+
+        suspend fun executeCancellable(req: Request): Int {
+            val call = client.newCall(req)
+            return suspendCancellableCoroutine { cont ->
+                cont.invokeOnCancellation {
+                    client.dispatcher.executorService.execute {
+                        runCatching { call.cancel() }
+                    }
+                }
+                call.enqueue(
+                    object : Callback {
+                        override fun onFailure(call: Call, e: IOException) {
+                            if (cont.isActive) cont.resumeWithException(e)
+                        }
+
+                        override fun onResponse(call: Call, response: Response) {
+                            response.use { res ->
+                                if (cont.isActive) cont.resume(res.code)
+                            }
+                        }
+                    },
                 )
             }
+        }
+
+        val start = SystemClock.elapsedRealtime()
+        try {
+            withTimeout(effectiveTimeoutMs) {
+                val headReq = Request.Builder()
+                    .url("$normalized/")
+                    .head()
+                    .header("Cache-Control", "no-cache")
+                    .build()
+                val code = executeCancellable(headReq)
+                val elapsed = (SystemClock.elapsedRealtime() - start).coerceAtLeast(1L)
+                if (elapsed > effectiveTimeoutMs) {
+                    return@withTimeout EndpointPingResult(
+                        url = normalized,
+                        success = false,
+                        timedOut = true,
+                        error = "TIMEOUT",
+                    )
+                }
+                if (code == 405) {
+                    val getStart = SystemClock.elapsedRealtime()
+                    val getReq = Request.Builder()
+                        .url("$normalized/")
+                        .get()
+                        .header("Cache-Control", "no-cache")
+                        .build()
+                    val getCode = executeCancellable(getReq)
+                    val getElapsed = (SystemClock.elapsedRealtime() - getStart).coerceAtLeast(1L)
+                    if (getElapsed > effectiveTimeoutMs) {
+                        EndpointPingResult(
+                            url = normalized,
+                            success = false,
+                            timedOut = true,
+                            error = "TIMEOUT",
+                        )
+                    } else {
+                        EndpointPingResult(
+                            url = normalized,
+                            success = getCode in 200..499,
+                            latencyMs = getElapsed,
+                            statusCode = getCode,
+                        )
+                    }
+                } else {
+                    EndpointPingResult(
+                        url = normalized,
+                        success = code in 200..499,
+                        latencyMs = elapsed,
+                        statusCode = code,
+                    )
+                }
+            }
+        } catch (_: TimeoutCancellationException) {
+            EndpointPingResult(
+                url = normalized,
+                success = false,
+                timedOut = true,
+                error = "TIMEOUT",
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SocketTimeoutException) {
+            EndpointPingResult(
+                url = normalized,
+                success = false,
+                timedOut = true,
+                error = "TIMEOUT",
+            )
+        } catch (e: InterruptedIOException) {
+            EndpointPingResult(
+                url = normalized,
+                success = false,
+                timedOut = true,
+                error = "TIMEOUT",
+            )
         } catch (e: Exception) {
             EndpointPingResult(
                 url = normalized,

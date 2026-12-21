@@ -313,15 +313,18 @@ fun ProxySettingsScreen(
                                 }
                                 pingState.lastResult?.takeIf { it.url.equals(normalizedEh, ignoreCase = true) }?.let { res ->
                                     Text(
-                                        text = if (res.success) {
-                                            stringResource(
+                                        text = when {
+                                            res.timedOut -> stringResource(
+                                                R.string.proxy_eh_ping_timeout,
+                                                pingState.testCount,
+                                            )
+                                            res.success -> stringResource(
                                                 R.string.proxy_eh_ping_ok,
                                                 pingState.testCount,
                                                 res.latencyMs ?: 0L,
                                                 res.statusCode ?: 0,
                                             )
-                                        } else {
-                                            stringResource(
+                                            else -> stringResource(
                                                 R.string.proxy_eh_ping_fail,
                                                 pingState.testCount,
                                                 res.error ?: "HTTP ${res.statusCode}",

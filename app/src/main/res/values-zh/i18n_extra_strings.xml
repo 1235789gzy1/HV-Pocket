@@ -15,6 +15,8 @@
     <string name="settings_hv_endpoint_title">HV 通讯地址</string>
     <string name="settings_hv_endpoint_subtitle">支持官方主站、alt.hentaiverse.org 或自定义反代地址</string>
     <string name="settings_ping_btn">测速</string>
+    <string name="settings_ping_timeout">超时</string>
+    <string name="settings_ping_timeout_label">测速超时 (ms)</string>
     <string name="settings_ping_failed">连接失败：%1$s</string>
     <string name="settings_ping_fast">延迟 %1$d ms · HTTP %2$d（流畅）</string>
     <string name="settings_ping_medium">延迟 %1$d ms · HTTP %2$d（一般）</string>
@@ -33,6 +35,7 @@
     <string name="proxy_restore_default">恢复默认</string>
     <string name="proxy_eh_endpoint_subtitle">用于遭遇战/每日新闻、Hath 能力与货币交易请求，支持填写自定义反代地址。</string>
     <string name="proxy_eh_ping_ok">EH 测速 #%1$d：%2$d ms · HTTP %3$d</string>
+    <string name="proxy_eh_ping_timeout">EH 测速 #%1$d：超时</string>
     <string name="proxy_eh_ping_fail">EH 测速 #%1$d 失败：%2$s</string>
 
     <!-- BackupSettingsScreen -->

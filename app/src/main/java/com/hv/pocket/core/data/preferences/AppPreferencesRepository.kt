@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -95,6 +96,7 @@ object PrefKeys {
     // ── Custom HV & EH Endpoints ─────────────────────────────────────────────
     val HV_BASE_URL = stringPreferencesKey("hv_base_url")
     val EH_BASE_URL = stringPreferencesKey("eh_base_url")
+    val PING_TIMEOUT_MS = longPreferencesKey("ping_timeout_ms")
 
     // ── Proxy ─────────────────────────────────────────────────────────────────
     val PROXY_ENABLED = booleanPreferencesKey("proxy_enabled")
@@ -208,6 +210,7 @@ data class AppPreferences(
     val lastIsekaiSeasonText: String = "",
     val hvBaseUrl: String = DEFAULT_HV_BASE_URL,
     val ehBaseUrl: String = DEFAULT_EH_BASE_URL,
+    val pingTimeoutMs: Long = DEFAULT_PING_TIMEOUT_MS,
     val proxyEnabled: Boolean = false,
     val proxyType: String   = "http",
     /** "both" | "hv" | "eh" */
@@ -242,6 +245,7 @@ data class AppPreferences(
             java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()
         const val ALT_HV_BASE_URL = "https://alt.hentaiverse.org"
         const val DEFAULT_EH_BASE_URL = "https://e-hentai.org"
+        const val DEFAULT_PING_TIMEOUT_MS = 6000L
 
         fun normalizeEhBaseUrl(raw: String?): String {
             var trimmed = raw?.trim().orEmpty().trimEnd('/')
@@ -332,6 +336,7 @@ class AppPreferencesRepository @Inject constructor(
             lastIsekaiSeasonText = p[PrefKeys.LAST_ISEKAI_SEASON_TEXT] ?: "",
             hvBaseUrl    = AppPreferences.normalizeHvBaseUrl(p[PrefKeys.HV_BASE_URL]),
             ehBaseUrl    = AppPreferences.normalizeEhBaseUrl(p[PrefKeys.EH_BASE_URL]),
+            pingTimeoutMs = (p[PrefKeys.PING_TIMEOUT_MS] ?: AppPreferences.DEFAULT_PING_TIMEOUT_MS).coerceIn(500L, 60_000L),
             proxyEnabled = p[PrefKeys.PROXY_ENABLED] ?: false,
             proxyType    = p[PrefKeys.PROXY_TYPE]    ?: "http",
             proxyScope   = when (p[PrefKeys.PROXY_SCOPE]) {
@@ -465,6 +470,9 @@ class AppPreferencesRepository @Inject constructor(
     }
     suspend fun setEhBaseUrl(url: String) = context.dataStore.edit {
         it[PrefKeys.EH_BASE_URL] = AppPreferences.normalizeEhBaseUrl(url)
+    }
+    suspend fun setPingTimeoutMs(timeoutMs: Long) = context.dataStore.edit {
+        it[PrefKeys.PING_TIMEOUT_MS] = timeoutMs.coerceIn(500L, 60_000L)
     }
 
     suspend fun saveProxy(

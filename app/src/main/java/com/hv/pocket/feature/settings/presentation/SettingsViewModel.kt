@@ -266,15 +266,23 @@ class SettingsViewModel @Inject constructor(
         )
     }
 
-    // ── 手动通讯延迟检测（不限制点击次数） ──────────────────────────────────────
+    // ── 手动通讯延迟检测（不限制点击次数，支持自定义超时并自动丢弃超时请求） ──
     private val _pingState = MutableStateFlow(EndpointPingUiState())
     val pingState: StateFlow<EndpointPingUiState> = _pingState.asStateFlow()
+    private var pingJob: kotlinx.coroutines.Job? = null
 
-    fun pingEndpoint(url: String) = viewModelScope.launch {
+    fun setPingTimeoutMs(timeoutMs: Long) = viewModelScope.launch {
+        repo.setPingTimeoutMs(timeoutMs)
+    }
+
+    fun pingEndpoint(url: String, timeoutMs: Long = prefs.value.pingTimeoutMs) {
+        pingJob?.cancel()
         val nextCount = _pingState.value.testCount + 1
         _pingState.value = _pingState.value.copy(isPinging = true, testCount = nextCount)
-        val result = backupManager.pingEndpoint(url)
-        _pingState.value = _pingState.value.copy(isPinging = false, lastResult = result)
+        pingJob = viewModelScope.launch {
+            val result = backupManager.pingEndpoint(url, timeoutMs)
+            _pingState.value = _pingState.value.copy(isPinging = false, lastResult = result)
+        }
     }
 
     // ── 数据备份与恢复（本地 JSON + WebDAV） ────────────────────────────────────

@@ -61,17 +61,24 @@ class HvHttpClient @Inject constructor(
                 HttpClientFactory.create(config = config, cookieJar = cookieJar).also {
                     cachedProxyConfig = config
                     cachedClient = it
-                    // 代理配置变更后立即中止旧客户端残留的卡死请求并清空旧连接池，避免战斗页长时间无响应
-                    oldClient?.dispatcher?.cancelAll()
-                    oldClient?.connectionPool?.evictAll()
+                    // 代理配置变更后在后台线程中止旧客户端残留请求并清空连接池，避免主线程关闭 TLS Socket 触发 NetworkOnMainThreadException
+                    oldClient?.let { old ->
+                        old.dispatcher.executorService.execute {
+                            runCatching { old.dispatcher.cancelAll() }
+                            runCatching { old.connectionPool.evictAll() }
+                        }
+                    }
                 }
             }
         }
     }
 
-    /** 清理当前连接池中的空闲/半开连接（网络抖动、超时或手动刷新时调用，强制下次建立新 TCP 连接）。 */
+    /** 清理当前连接池中的空闲/半开连接（始终切到 OkHttp 后台线程关闭 TLS Socket，避免主线程 NetworkOnMainThreadException）。 */
     fun evictIdleConnections() {
-        cachedClient?.connectionPool?.evictAll()
+        val client = cachedClient ?: return
+        client.dispatcher.executorService.execute {
+            runCatching { client.connectionPool.evictAll() }
+        }
     }
 
     suspend fun get(url: String): HttpFetchResult {
@@ -251,7 +258,10 @@ class HvHttpClient @Inject constructor(
                 val call = client.newCall(request)
                 suspendCancellableCoroutine { cont ->
                     cont.invokeOnCancellation {
-                        call.cancel()
+                        // invokeOnCancellation 可能在主线程回调（例如按钮触发 job.cancel()），切到后台线程关闭 Socket 避免 NetworkOnMainThreadException
+                        client.dispatcher.executorService.execute {
+                            runCatching { call.cancel() }
+                        }
                     }
                     call.enqueue(
                         object : Callback {
