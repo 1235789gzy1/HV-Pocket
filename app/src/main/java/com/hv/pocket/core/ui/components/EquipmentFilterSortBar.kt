@@ -49,12 +49,14 @@ import androidx.compose.ui.unit.dp
 import com.hv.pocket.R
 import com.hv.pocket.core.ui.rotation.rotateDialogWithDevice
 import com.hv.pocket.feature.character.data.AffixFacet
+import com.hv.pocket.feature.character.data.ArmorMaterial
 import com.hv.pocket.feature.character.data.EquipCategoryType
 import com.hv.pocket.feature.character.data.EquipFilterFacets
 import com.hv.pocket.feature.character.data.EquipFilterState
 import com.hv.pocket.feature.character.data.EquipSortOption
 import com.hv.pocket.feature.character.data.EquipmentFilterSortEngine
 import com.hv.pocket.feature.character.data.EquipmentQuality
+import com.hv.pocket.feature.character.data.MaterialFacet
 import com.hv.pocket.feature.character.data.QualityFacet
 import com.hv.pocket.feature.character.data.TypeFacet
 
@@ -108,6 +110,7 @@ fun <T> rememberFilteredEquipment(
 private enum class ActiveFilterDialog {
     SORT,
     TYPE,
+    MATERIAL,
     QUALITY,
     PREFIX,
     SUFFIX,
@@ -166,6 +169,15 @@ fun EquipmentFilterSortBar(
         else -> "${stringResource(R.string.eqa_filter_type)} (${state.selectedTypes.size})"
     }
 
+    val materialLabel = when (state.selectedMaterials.size) {
+        0 -> stringResource(R.string.eqa_filter_material)
+        1 -> {
+            val m = state.selectedMaterials.first()
+            facets.materials.firstOrNull { it.material == m }?.label ?: m.zhLabel
+        }
+        else -> "${stringResource(R.string.eqa_filter_material)} (${state.selectedMaterials.size})"
+    }
+
     val suffixLabel = when (state.selectedSuffixes.size) {
         0 -> stringResource(R.string.eqa_filter_suffix)
         1 -> {
@@ -201,6 +213,14 @@ fun EquipmentFilterSortBar(
                 selected = state.selectedTypes.isNotEmpty(),
                 onClick = { activeDialog = ActiveFilterDialog.TYPE },
                 label = { Text(typeLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            )
+        }
+
+        if (facets.materials.size > 1 || state.selectedMaterials.isNotEmpty()) {
+            FilterChip(
+                selected = state.selectedMaterials.isNotEmpty(),
+                onClick = { activeDialog = ActiveFilterDialog.MATERIAL },
+                label = { Text(materialLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             )
         }
 
@@ -286,6 +306,14 @@ fun EquipmentFilterSortBar(
                 facets = facets.types,
                 selected = state.selectedTypes,
                 onChange = { onStateChange(state.copy(selectedTypes = it)) },
+                onDismiss = { activeDialog = null },
+            )
+        }
+        ActiveFilterDialog.MATERIAL -> {
+            MaterialMultiPickerDialog(
+                facets = facets.materials,
+                selected = state.selectedMaterials,
+                onChange = { onStateChange(state.copy(selectedMaterials = it)) },
                 onDismiss = { activeDialog = null },
             )
         }
@@ -481,6 +509,87 @@ private fun TypeMultiPickerDialog(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                             )
                         }
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = "(${facet.count})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                }
+            }
+        },
+        dismissButton = {
+            if (selected.isNotEmpty()) {
+                TextButton(onClick = { onChange(emptySet()) }) {
+                    Text(stringResource(R.string.eqa_filter_clear))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.eqa_filter_done)) }
+        },
+    )
+}
+
+@Composable
+private fun MaterialMultiPickerDialog(
+    facets: List<MaterialFacet>,
+    selected: Set<ArmorMaterial>,
+    onChange: (Set<ArmorMaterial>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.rotateDialogWithDevice(),
+        title = { Text(stringResource(R.string.eqa_filter_material)) },
+        text = {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp),
+            ) {
+                items(facets, key = { it.material.name }) { facet ->
+                    val isChecked = facet.material in selected
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val next = selected.toMutableSet()
+                                if (!next.add(facet.material)) next.remove(facet.material)
+                                onChange(next)
+                            }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = isChecked,
+                            onCheckedChange = { checked ->
+                                val next = selected.toMutableSet()
+                                if (checked) next.add(facet.material) else next.remove(facet.material)
+                                onChange(next)
+                            },
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                        ) {
+                            Text(
+                                text = facet.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = facet.categoryLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         Spacer(Modifier.weight(1f))
                         Text(
                             text = "(${facet.count})",

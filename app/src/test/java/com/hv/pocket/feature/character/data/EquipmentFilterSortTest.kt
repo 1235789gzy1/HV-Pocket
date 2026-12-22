@@ -165,4 +165,67 @@ class EquipmentFilterSortTest {
         assertEquals(listOf(1L, 2L, 3L, 5L, 4L), suffixAsc.map { it.id })
         assertTrue(suffixAsc.last().id == 4L)
     }
+
+    @Test
+    fun armorMaterialFilterAndChineseKeywordSearchWork() {
+        val armorItems = listOf(
+            DummyEquip(1, "Legendary Radiant Phase Cap of Freyr", EquipmentQuality.LEGENDARY),
+            DummyEquip(2, "Peerless Radiant Cotton Robe of Heimdall", EquipmentQuality.PEERLESS),
+            DummyEquip(3, "Magnificent Shielding Gossamer Shoes of the Fox", EquipmentQuality.MAGNIFICENT),
+            DummyEquip(4, "Exquisite Zircon Drakehide Breastplate of Protection", EquipmentQuality.EXQUISITE),
+            DummyEquip(5, "Legendary Reinforced Power Helmet of Protection", EquipmentQuality.LEGENDARY),
+            DummyEquip(6, "Legendary Fiery Oak Staff of Destruction", EquipmentQuality.LEGENDARY),
+        )
+        val prepared = EquipmentFilterSortEngine.prepare(
+            items = armorItems,
+            language = "zh",
+            nameSelector = { it.name },
+            qualitySelector = { it.quality },
+        )
+        val facets = EquipmentFilterSortEngine.extractFacets(prepared, "无前缀", "无后缀")
+
+        // Weapons should not produce an armor material; all 5 armor materials should be detected
+        assertEquals(
+            setOf(
+                ArmorMaterial.COTTON,
+                ArmorMaterial.GOSSAMER,
+                ArmorMaterial.PHASE,
+                ArmorMaterial.DRAKEHIDE,
+                ArmorMaterial.POWER,
+            ),
+            facets.materials.map { it.material }.toSet(),
+        )
+
+        // Filter by Phase material
+        val phaseOnly = EquipmentFilterSortEngine.apply(
+            prepared,
+            EquipFilterState(selectedMaterials = setOf(ArmorMaterial.PHASE)),
+        )
+        assertEquals(listOf(1L), phaseOnly.map { it.id })
+
+        // Filter by Cotton + Phase
+        val clothPair = EquipmentFilterSortEngine.apply(
+            prepared,
+            EquipFilterState(selectedMaterials = setOf(ArmorMaterial.COTTON, ArmorMaterial.PHASE)),
+        )
+        assertEquals(listOf(1L, 2L), clothPair.map { it.id })
+
+        // Chinese keyword search ("相位", "棉布", "相位, 弗瑞尔") and English ("phase")
+        assertEquals(
+            listOf(1L),
+            EquipmentFilterSortEngine.apply(prepared, EquipFilterState(nameKeywords = "相位")).map { it.id },
+        )
+        assertEquals(
+            listOf(1L),
+            EquipmentFilterSortEngine.apply(prepared, EquipFilterState(nameKeywords = "相位, 弗瑞尔")).map { it.id },
+        )
+        assertEquals(
+            listOf(2L),
+            EquipmentFilterSortEngine.apply(prepared, EquipFilterState(nameKeywords = "棉布")).map { it.id },
+        )
+        assertEquals(
+            listOf(1L),
+            EquipmentFilterSortEngine.apply(prepared, EquipFilterState(nameKeywords = "phase")).map { it.id },
+        )
+    }
 }

@@ -243,8 +243,12 @@ fun BazaarArmoryScreen(navController: NavController) {
         navController.popBackStack()
     }
     LaunchedEffect(state.selectedFilter) {
-        if (equipFilterState.selectedPrefixes.isNotEmpty() || equipFilterState.selectedSuffixes.isNotEmpty()) {
+        if (equipFilterState.selectedMaterials.isNotEmpty() ||
+            equipFilterState.selectedPrefixes.isNotEmpty() ||
+            equipFilterState.selectedSuffixes.isNotEmpty()
+        ) {
             equipFilterState = equipFilterState.copy(
+                selectedMaterials = emptySet(),
                 selectedPrefixes = emptySet(),
                 selectedSuffixes = emptySet(),
             )

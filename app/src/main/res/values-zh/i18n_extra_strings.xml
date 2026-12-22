@@ -173,12 +173,13 @@
     <!-- Armory & Equipment Filter -->
     <string name="armory_type_all">全部</string>
     <string name="eqa_filter_type">类型</string>
+    <string name="eqa_filter_material">材质</string>
     <string name="eqa_filter_keyword">关键词</string>
     <string name="eqa_filter_keyword_active">关键词: %1$s</string>
     <string name="eqa_filter_keyword_title">名称关键词</string>
-    <string name="eqa_filter_keyword_label">关键词（逗号分隔，需全部命中）</string>
-    <string name="eqa_filter_keyword_placeholder">例如：cotton, phase</string>
-    <string name="eqa_filter_keyword_hint">按装备名称匹配，不区分大小写；多个关键词按「且」组合，配合前缀/后缀筛选即可定位「风暴 棉布+相位甲」这类目标。</string>
+    <string name="eqa_filter_keyword_label">关键词（逗号分隔，需全部命中，支持中英文）</string>
+    <string name="eqa_filter_keyword_placeholder">例如：相位, 弗瑞尔 或 cotton, phase</string>
+    <string name="eqa_filter_keyword_hint">同时匹配中英文装备名与词缀，不区分大小写；多个关键词按「且」组合，配合材质/前缀/后缀筛选即可精准定位装备。</string>
 
     <!-- Ring of Blood & Riddlemaster -->
     <string name="battle_rob_no_challenges_at_level">当前等级暂无可挑战的关卡，请提升等级后再来。</string>

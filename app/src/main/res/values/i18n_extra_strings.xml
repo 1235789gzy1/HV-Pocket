@@ -173,6 +173,7 @@
     <!-- Armory & Equipment Filter -->
     <string name="armory_type_all">All</string>
     <string name="eqa_filter_type">Type</string>
+    <string name="eqa_filter_material">Material</string>
     <string name="eqa_filter_keyword">Keywords</string>
     <string name="eqa_filter_keyword_active">Keywords: %1$s</string>
     <string name="eqa_filter_keyword_title">Name Keywords</string>

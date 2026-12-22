@@ -64,6 +64,60 @@ enum class EquipCategoryType(
 }
 
 /**
+ * 护甲材质细分（布甲：棉布/薄纱/丝绸/铁丝/相位；轻甲：皮革/龙皮/凯夫拉/暗影；重甲：板甲/锁链/动力/反应）。
+ */
+enum class ArmorMaterial(
+    val zhLabel: String,
+    val enLabel: String,
+    val categoryType: EquipCategoryType,
+) {
+    COTTON("棉布", "Cotton", EquipCategoryType.CLOTH),
+    GOSSAMER("薄纱", "Gossamer", EquipCategoryType.CLOTH),
+    SILK("丝绸", "Silk", EquipCategoryType.CLOTH),
+    IRONSILK("铁丝", "Ironsilk", EquipCategoryType.CLOTH),
+    PHASE("相位", "Phase", EquipCategoryType.CLOTH),
+    LEATHER("皮革", "Leather", EquipCategoryType.LIGHT),
+    DRAKEHIDE("龙皮", "Drakehide", EquipCategoryType.LIGHT),
+    KEVLAR("凯夫拉", "Kevlar", EquipCategoryType.LIGHT),
+    SHADE("暗影", "Shade", EquipCategoryType.LIGHT),
+    PLATE("板甲", "Plate", EquipCategoryType.HEAVY),
+    CHAINMAIL("锁链", "Chainmail", EquipCategoryType.HEAVY),
+    POWER("动力", "Power", EquipCategoryType.HEAVY),
+    REACTIVE("反应", "Reactive", EquipCategoryType.HEAVY),
+    ;
+
+    fun label(isZh: Boolean): String = if (isZh) zhLabel else enLabel
+
+    companion object {
+        private val PATTERNS: List<Pair<Regex, ArmorMaterial>> = listOf(
+            Regex("""\bIronsilk\b""", RegexOption.IGNORE_CASE) to IRONSILK,
+            Regex("""\bPhase\b""", RegexOption.IGNORE_CASE) to PHASE,
+            Regex("""\bGossamer\b""", RegexOption.IGNORE_CASE) to GOSSAMER,
+            Regex("""\bCotton\b""", RegexOption.IGNORE_CASE) to COTTON,
+            Regex("""\bSilk\b""", RegexOption.IGNORE_CASE) to SILK,
+            Regex("""\b(?:Drakehide|Dragonhide)\b""", RegexOption.IGNORE_CASE) to DRAKEHIDE,
+            Regex("""\bKevlar\b""", RegexOption.IGNORE_CASE) to KEVLAR,
+            Regex("""\bShade\b""", RegexOption.IGNORE_CASE) to SHADE,
+            Regex("""\bLeather\b""", RegexOption.IGNORE_CASE) to LEATHER,
+            Regex("""\bChainmail\b|\bChain\b""", RegexOption.IGNORE_CASE) to CHAINMAIL,
+            Regex("""\bReactive\b""", RegexOption.IGNORE_CASE) to REACTIVE,
+            Regex("""\bPower\b""", RegexOption.IGNORE_CASE) to POWER,
+            Regex("""\bPlate\b""", RegexOption.IGNORE_CASE) to PLATE,
+        )
+
+        fun detect(rawName: String, equipType: EquipCategoryType): ArmorMaterial? {
+            if (equipType != EquipCategoryType.CLOTH &&
+                equipType != EquipCategoryType.LIGHT &&
+                equipType != EquipCategoryType.HEAVY
+            ) return null
+            val name = rawName.trim()
+            if (name.isEmpty()) return null
+            return PATTERNS.firstOrNull { (regex, _) -> regex.containsMatchIn(name) }?.second
+        }
+    }
+}
+
+/**
  * Sorting options for equipment lists across Armory, Character Equipment Picker,
  * Item World, and MoogleMail.
  */
@@ -89,10 +143,11 @@ enum class EquipSortOption {
 data class EquipFilterState(
     val sort: EquipSortOption = EquipSortOption.DEFAULT,
     val selectedTypes: Set<EquipCategoryType> = emptySet(),
+    val selectedMaterials: Set<ArmorMaterial> = emptySet(),
     val selectedQualities: Set<EquipmentQuality> = emptySet(),
     val selectedPrefixes: Set<String> = emptySet(),
     val selectedSuffixes: Set<String> = emptySet(),
-    /** 名称关键词（逗号分隔，需全部命中；例如 "cotton, phase" 找棉布相位甲）。 */
+    /** 名称关键词（逗号分隔，需全部命中；支持中英文，例如 "相位, 弗瑞尔" 或 "cotton, phase"）。 */
     val nameKeywords: String = "",
 ) {
     /** 拆分后的关键词列表（小写、去重、去空）。 */
@@ -104,6 +159,7 @@ data class EquipFilterState(
 
     val hasActiveFilters: Boolean
         get() = selectedTypes.isNotEmpty() ||
+            selectedMaterials.isNotEmpty() ||
             selectedQualities.isNotEmpty() ||
             selectedPrefixes.isNotEmpty() ||
             selectedSuffixes.isNotEmpty() ||
@@ -126,6 +182,13 @@ data class TypeFacet(
     val count: Int,
 )
 
+data class MaterialFacet(
+    val material: ArmorMaterial,
+    val label: String,
+    val categoryLabel: String,
+    val count: Int,
+)
+
 data class QualityFacet(
     val quality: EquipmentQuality,
     val label: String,
@@ -141,6 +204,7 @@ data class AffixFacet(
 
 data class EquipFilterFacets(
     val types: List<TypeFacet> = emptyList(),
+    val materials: List<MaterialFacet> = emptyList(),
     val qualities: List<QualityFacet> = emptyList(),
     val prefixes: List<AffixFacet> = emptyList(),
     val suffixes: List<AffixFacet> = emptyList(),
@@ -154,14 +218,18 @@ data class ParsedEquipEntry<T>(
     val originalIndex: Int,
     val equipType: EquipCategoryType = EquipCategoryType.OTHER,
     val equipTypeLabel: String = "",
+    val armorMaterial: ArmorMaterial? = null,
+    val armorMaterialLabel: String = "",
     val quality: EquipmentQuality,
     val qualityLabel: String,
     val prefixKey: String,
     val prefixCategory: AffixColorCategory,
     val suffixKey: String,
     val suffixCategory: AffixColorCategory,
-    /** 小写后的完整名称，用于关键词筛选。 */
+    /** 小写后的原始英文名，用于按名称排序。 */
     val nameLower: String = "",
+    /** 小写后的中英文联合检索串（原始英文名 + 译后品质/前缀/底材/后缀 + 材质名），用于关键词筛选。 */
+    val searchTextLower: String = "",
     /** 装备评分（0..100），用于「按评分」排序。 */
     val ratingScore: Double = 0.0,
 )
@@ -195,11 +263,23 @@ object EquipmentFilterSortEngine {
             val prefixKey = parts.prefixText.trim().ifEmpty { EquipFilterState.NO_AFFIX }
             val suffixKey = parts.suffixText.trim().ifEmpty { EquipFilterState.NO_AFFIX }
             val equipType = EquipCategoryType.detect(runCatching { categorySelector(item) }.getOrNull(), rawName)
+            val armorMaterial = ArmorMaterial.detect(rawName, equipType)
+            val armorMaterialLabel = armorMaterial?.label(isZh).orEmpty()
+            val searchText = buildString {
+                append(rawName)
+                if (parts.qualityLabel.isNotBlank()) { append(' '); append(parts.qualityLabel) }
+                if (parts.prefixText.isNotBlank()) { append(' '); append(parts.prefixText) }
+                if (parts.coreText.isNotBlank()) { append(' '); append(parts.coreText) }
+                if (parts.suffixText.isNotBlank()) { append(' '); append(parts.suffixText) }
+                if (armorMaterialLabel.isNotBlank()) { append(' '); append(armorMaterialLabel) }
+            }.lowercase(Locale.ROOT)
             ParsedEquipEntry(
                 item = item,
                 originalIndex = index,
                 equipType = equipType,
                 equipTypeLabel = equipType.label(isZh),
+                armorMaterial = armorMaterial,
+                armorMaterialLabel = armorMaterialLabel,
                 quality = parts.quality,
                 qualityLabel = parts.qualityLabel.ifBlank { parts.quality.label },
                 prefixKey = prefixKey,
@@ -207,6 +287,7 @@ object EquipmentFilterSortEngine {
                 suffixKey = suffixKey,
                 suffixCategory = parts.suffixCategory,
                 nameLower = rawName.lowercase(Locale.ROOT),
+                searchTextLower = searchText,
                 ratingScore = runCatching { ratingSelector(item) }.getOrDefault(0.0),
             )
         }
@@ -223,6 +304,7 @@ object EquipmentFilterSortEngine {
         if (entries.isEmpty()) return EquipFilterFacets()
 
         val typeMap = linkedMapOf<EquipCategoryType, Pair<String, Int>>()
+        val materialMap = linkedMapOf<ArmorMaterial, Triple<String, String, Int>>()
         val qualityMap = linkedMapOf<EquipmentQuality, Pair<String, Int>>()
         val prefixMap = linkedMapOf<String, Pair<AffixColorCategory, Int>>()
         val suffixMap = linkedMapOf<String, Pair<AffixColorCategory, Int>>()
@@ -231,6 +313,14 @@ object EquipmentFilterSortEngine {
             if (e.equipType != EquipCategoryType.OTHER) {
                 val prevT = typeMap[e.equipType]
                 typeMap[e.equipType] = (prevT?.first ?: e.equipTypeLabel.ifBlank { e.equipType.zhLabel }) to ((prevT?.second ?: 0) + 1)
+            }
+            e.armorMaterial?.let { mat ->
+                val prevM = materialMap[mat]
+                materialMap[mat] = Triple(
+                    prevM?.first ?: e.armorMaterialLabel.ifBlank { mat.zhLabel },
+                    prevM?.second ?: e.equipTypeLabel.ifBlank { mat.categoryType.zhLabel },
+                    (prevM?.third ?: 0) + 1,
+                )
             }
             if (e.quality != EquipmentQuality.UNKNOWN) {
                 val prev = qualityMap[e.quality]
@@ -246,6 +336,17 @@ object EquipmentFilterSortEngine {
         val types = typeMap.entries
             .map { (t, pair) -> TypeFacet(type = t, label = pair.first, count = pair.second) }
             .sortedBy { it.type.ordinal }
+
+        val materials = materialMap.entries
+            .map { (m, triple) ->
+                MaterialFacet(
+                    material = m,
+                    label = triple.first,
+                    categoryLabel = triple.second,
+                    count = triple.third,
+                )
+            }
+            .sortedBy { it.material.ordinal }
 
         val qualities = qualityMap.entries
             .map { (q, pair) -> QualityFacet(quality = q, label = pair.first, count = pair.second) }
@@ -283,6 +384,7 @@ object EquipmentFilterSortEngine {
 
         return EquipFilterFacets(
             types = types,
+            materials = materials,
             qualities = qualities,
             prefixes = prefixes,
             suffixes = suffixes,
@@ -304,10 +406,11 @@ object EquipmentFilterSortEngine {
             val keywords = state.keywordList
             entries.filter { e ->
                 (state.selectedTypes.isEmpty() || e.equipType in state.selectedTypes) &&
+                    (state.selectedMaterials.isEmpty() || (e.armorMaterial != null && e.armorMaterial in state.selectedMaterials)) &&
                     (state.selectedQualities.isEmpty() || e.quality in state.selectedQualities) &&
                     (state.selectedPrefixes.isEmpty() || e.prefixKey in state.selectedPrefixes) &&
                     (state.selectedSuffixes.isEmpty() || e.suffixKey in state.selectedSuffixes) &&
-                    (keywords.isEmpty() || keywords.all { e.nameLower.contains(it) })
+                    (keywords.isEmpty() || keywords.all { (e.searchTextLower.ifEmpty { e.nameLower }).contains(it) })
             }
         }
 
