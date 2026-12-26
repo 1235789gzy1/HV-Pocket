@@ -38,22 +38,50 @@
     <section class="section wrap">
       <div class="section-head">
         <h2 data-zh="HV Pocket 使用与规则教程" data-en="HV Pocket App &amp; Rule Guide">HV Pocket 使用与规则教程</h2>
-        <p data-zh="手把手带你用好 HV Pocket 的可视化条件积木引擎，避开常见配置误区；页面内的积木均支持点击右上角一键复制 JSON 直接导入 APP。"
-           data-en="Learn how to build reliable battle rules with HV Pocket's visual block engine. Every block below has a top-right Copy JSON button for 1-tap import into the app.">
-          手把手带你用好 HV Pocket 的可视化条件积木引擎，避开常见配置误区；页面内的积木均支持点击右上角一键复制 JSON 直接导入 APP。
+        <p data-zh="上手必做的初始化设置与条件积木核心用法；页面内的积木均支持点击右上角一键复制 JSON 直接导入 APP。"
+           data-en="First-time setup checklist and core condition block tips. Every block below has a top-right Copy JSON button for 1-tap import into the app.">
+          上手必做的初始化设置与条件积木核心用法；页面内的积木均支持点击右上角一键复制 JSON 直接导入 APP。
         </p>
       </div>
 
       <div class="guide-layout">
         <aside class="guide-toc">
           <h3 data-zh="目录" data-en="Contents">目录</h3>
-          <a href="#attack-last" data-zh="1. 铁律：所有攻击条件放最后" data-en="1. Golden Rule: Attacks Go Last">1. 铁律：所有攻击条件放最后</a>
-          <a href="#channeling-regen" data-zh="2. 实战：引导下的细胞活化永续" data-en="2. Example: Perpetual Regen on Channeling">2. 实战：引导下的细胞活化永续</a>
+          <a href="#first-steps" data-zh="1. 初次使用建议先做什么" data-en="1. First-Time Setup">1. 初次使用建议先做什么</a>
+          <a href="#attack-last" data-zh="2. 铁律：所有攻击条件放最后" data-en="2. Golden Rule: Attacks Go Last">2. 铁律：所有攻击条件放最后</a>
+          <a href="#round-loop" data-zh="3. 正确使用「本轮循环」" data-en="3. How to Use Round Loops">3. 正确使用「本轮循环」</a>
+          <a href="#channeling-regen" data-zh="4. 实战：引导下的细胞活化永续" data-en="4. Example: Perpetual Regen on Channeling">4. 实战：引导下的细胞活化永续</a>
         </aside>
 
         <div class="guide-article">
+          <article class="guide-block" id="first-steps">
+            <h2 data-zh="1. 初次使用建议先做什么？" data-en="1. First-Time Setup Checklist">1. 初次使用建议先做什么？</h2>
+            <ul>
+              <li data-zh="更新集市材料价格：登录后先更新一次集市/市场材料价格，这样军械库里「更适合出售 / 更适合分解」的收益估算才会准确。"
+                  data-en="Update Market material prices: refresh material prices first so Armory's Sell vs. Salvage value comparison is accurate.">
+                更新集市材料价格：登录后先更新一次集市/市场材料价格，这样军械库里「更适合出售 / 更适合分解」的收益估算才会准确。
+              </li>
+              <li data-zh="添加喜欢的预设并逐步打磨：先从内置基础预设（或规则分享页）挑一套顺手的用起来，再结合自己的战斗反馈一步步微调，最终做成独一无二、最适合自己的专属积木。"
+                  data-en="Start with a preset and iterate: pick a built-in or shared preset, then refine it from real combat feedback until it fits your build like a glove.">
+                添加喜欢的预设并逐步打磨：先从内置基础预设（或规则分享页）挑一套顺手的用起来，再结合自己的战斗反馈一步步微调，最终做成独一无二、最适合自己的专属积木。
+              </li>
+              <li data-zh="调整战斗界面布局：在「设置 → 战斗设置」中按喜好拖拽排序/开关各战斗模块（含战斗日志、快捷栏自动缩进、自定义 2D 快捷按钮网格），把按键调到最舒服的位置。"
+                  data-en="Customize your battle layout: in Settings → Battle Settings, reorder or toggle modules (including Battle Log, Auto-Compact Quick Bar, and your 2D shortcut grid).">
+                调整战斗界面布局：在「设置 → 战斗设置」中按喜好拖拽排序/开关各战斗模块（含战斗日志、快捷栏自动缩进、自定义 2D 快捷按钮网格），把按键调到最舒服的位置。
+              </li>
+              <li data-zh="开启后台保活并灵活开关监控：在守护设置中打开后台保活，按需要勾选或关闭遭遇战、彩票开奖、怪物实验室收礼等巡检提醒。"
+                  data-en="Enable Keep-Alive &amp; toggle monitors: turn on background keep-alive and enable only the monitors you want (Random Encounters, Lottery results, Monster Lab gifts).">
+                开启后台保活并灵活开关监控：在守护设置中打开后台保活，按需要勾选或关闭遭遇战、彩票开奖、怪物实验室收礼等巡检提醒。
+              </li>
+              <li data-zh="设置 WebDAV 自动备份：强烈建议配置 WebDAV 自动备份（或定期导出本地备份），换机、重装时一键无损还原全部规则、按钮布局和统计记录。"
+                  data-en="Configure WebDAV auto-backup: set up WebDAV backup early so your rules, shortcut layouts, and logs are always safe across reinstalls or new devices.">
+                设置 WebDAV 自动备份：强烈建议配置 WebDAV 自动备份（或定期导出本地备份），换机、重装时一键无损还原全部规则、按钮布局和统计记录。
+              </li>
+            </ul>
+          </article>
+
           <article class="guide-block" id="attack-last">
-            <h2 data-zh="1. 铁律：所有攻击条件必须放在最后！" data-en="1. Golden Rule: Always Put Attack Rules Last!">1. 铁律：所有攻击条件必须放在最后！</h2>
+            <h2 data-zh="2. 铁律：所有攻击条件必须放在最后！" data-en="2. Golden Rule: Always Put Attack Rules Last!">2. 铁律：所有攻击条件必须放在最后！</h2>
 
             <div class="guide-quote"
                  data-zh="⚠️ 最容易犯的错：把「普通攻击 / 输出法术」放在了补 Buff、治疗或续杯积木的前面！"
@@ -70,11 +98,40 @@
                   data-en="Recommended top-to-bottom priority: ① Emergency survival (low HP stop/heal) → ② Buff upkeep &amp; Channeling refresh → ③ Enemy debuffs (Imperil, Weaken) → ④ Fallback attack / damage spells.">
                 推荐的从上到下排列顺序：① 紧急保命（低血停循环 / 吃药 / 治疗） → ② 补 Buff 与引导续杯（细胞活化、保护、加速等） → ③ 给怪上 Debuff（陷危、虚弱等） → ④ 兜底攻击（普通攻击 / 元素输出法术）。
               </li>
+              <li data-zh="小技巧（条件可留空）：如果你只玩固定流派，最外层的武器/装备判断条件可以直接留空不填（显示「始终满足」），引擎会无条件直接评估里面的子积木，也能避免刚从网页切来还没同步装备时规则不生效。"
+                  data-en="Tip (conditions can be empty): if you play a single build, feel free to leave the outer weapon/gear condition empty ('Always True') so child rules run unconditionally without waiting for gear sync.">
+                小技巧（条件可留空）：如果你只玩固定流派，最外层的武器/装备判断条件可以直接留空不填（显示「始终满足」），引擎会无条件直接评估里面的子积木，也能避免刚从网页切来还没同步装备时规则不生效。
+              </li>
+            </ul>
+          </article>
+
+          <article class="guide-block" id="round-loop">
+            <h2 data-zh="3. 正确使用「🔁 本轮循环」" data-en="3. How to Use Round Loops">3. 正确使用「🔁 本轮循环」</h2>
+
+            <div class="guide-quote"
+                 data-zh="🚫 千万不要把所有积木都打开「循环(本轮)」！只开最外层总控那一个就够了。"
+                 data-en="🚫 Never enable 'Loop (Round)' on every block! Only enable it on the single outermost root block.">
+              🚫 千万不要把所有积木都打开「循环(本轮)」！只开最外层总控那一个就够了。
+            </div>
+
+            <ul>
+              <li data-zh="「🔁 循环(本轮)」的作用是：只要该节点的条件满足（例如「存活怪数 &gt; 0」），每回合打完后都会自动从这个节点顶部重新往下判断并执行下一回合。"
+                  data-en="'Loop (Round)' re-evaluates its entire subtree from top to bottom every turn as long as its own condition holds (e.g., Alive Enemies > 0).">
+                「🔁 循环(本轮)」的作用是：只要该节点的条件满足（例如「存活怪数 &gt; 0」），每回合打完后都会自动从这个节点顶部重新往下判断并执行下一回合。
+              </li>
+              <li data-zh="因此只需要在最外层（通常是「存活怪数 &gt; 0」的清轮快捷按钮）开启一次循环，里面的所有子积木（低血停循环、补 Buff、开姿态、普通攻击等）都不要开循环；若误在内部子积木也开了循环，会陷入局部死循环出不来。"
+                  data-en="So only turn it on at the outermost root block—keep all inner child blocks (low-HP stop, buffs, stance, attack) non-looping, otherwise an inner block can trap execution in a local loop.">
+                因此只需要在最外层（通常是「存活怪数 &gt; 0」的清轮快捷按钮）开启一次循环，里面的所有子积木（低血停循环、补 Buff、开姿态、普通攻击等）都不要开循环；若误在内部子积木也开了循环，会陷入局部死循环出不来。
+              </li>
+              <li data-zh="安全停机机制：换轮、条件不再满足、命中「停止所有循环」动作、点击其他手动操作、进入设置或切到后台时，循环都会自动停止。"
+                  data-en="Safety auto-stop: loops automatically stop on round change, condition failure, a 'Stop All Loops' action, manual input, opening Settings, or backgrounding the app.">
+                安全停机机制：换轮、条件不再满足、命中「停止所有循环」动作、点击其他手动操作、进入设置或切到后台时，循环都会自动停止。
+              </li>
             </ul>
           </article>
 
           <article class="guide-block" id="channeling-regen">
-            <h2 data-zh="2. 实战：如何做到「引导（Channeling）」下的细胞活化永续？" data-en="2. Example: Perpetual Regen via Channeling">2. 实战：如何做到「引导（Channeling）」下的细胞活化永续？</h2>
+            <h2 data-zh="4. 实战：如何做到「引导（Channeling）」下的细胞活化永续？" data-en="4. Example: Perpetual Regen via Channeling">4. 实战：如何做到「引导（Channeling）」下的细胞活化永续？</h2>
 
             <p data-zh="很多玩家（包括作者自己）刚开始配「引导免费续杯」时，最容易同时踩中两个坑："
                data-en="When configuring Channeling-based buff upkeep, two pitfalls frequently happen together:">
@@ -91,9 +148,9 @@
               </li>
             </ul>
 
-            <p data-zh="正确写法非常简单：把「断档补细胞活化」和「引导且剩余 ≤ 40T 免费刷新」写成两条平级子规则，放在「保命」下面、「兜底攻击」上面。点击下方积木右上角的「📋 复制 JSON」，即可在 APP 的「战斗设置 → 快捷按钮 / 战斗规则 → 导入」中直接粘贴使用："
-               data-en="The fix is simple: keep 'cast when missing' and 'refresh when Channeling &amp; <= 40T' as two sibling Sub-If blocks placed below survival checks and above your fallback attack block. Click 'Copy JSON' at the top-right below to import it directly into HV Pocket:">
-              正确写法非常简单：把「断档补细胞活化」和「引导且剩余 ≤ 40T 免费刷新」写成两条平级子规则，放在「保命」下面、「兜底攻击」上面。点击下方积木右上角的「📋 复制 JSON」，即可在 APP 的「战斗设置 → 快捷按钮 / 战斗规则 → 导入」中直接粘贴使用：
+            <p data-zh="正确写法非常简单：最外层开「🔁 本轮循环」，里面把「断档补细胞活化」和「引导且剩余 ≤ 40T 免费刷新」写成两条平级子规则，放在「保命」下面、「兜底攻击」上面。点击下方积木右上角的「📋 复制 JSON」，即可在 APP 的「战斗设置 → 快捷按钮 / 战斗规则 → 导入」中直接粘贴使用："
+               data-en="The fix is simple: enable Round Loop only on the outer root, keep 'cast when missing' and 'refresh when Channeling &amp; <= 40T' as two sibling Sub-If blocks below survival checks and above your fallback attack block. Click 'Copy JSON' at the top-right below to import it directly into HV Pocket:">
+              正确写法非常简单：最外层开「🔁 本轮循环」，里面把「断档补细胞活化」和「引导且剩余 ≤ 40T 免费刷新」写成两条平级子规则，放在「保命」下面、「兜底攻击」上面。点击下方积木右上角的「📋 复制 JSON」，即可在 APP 的「战斗设置 → 快捷按钮 / 战斗规则 → 导入」中直接粘贴使用：
             </p>
 
             <script type="application/json" class="hv-rule-json" data-expanded="true">
