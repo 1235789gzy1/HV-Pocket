@@ -73,7 +73,7 @@
     'of Deflection':      { key: 'Deflection',      zh: '偏转',   eff: '刺减伤+' },
     'of Negation':        { key: 'Negation',        zh: '否定',   eff: '抵抗+' },
     'of the Shadowdancer':{ key: 'Shadowdancer',    zh: '影武者', eff: '闪避攻暴+' },
-    'of Fleet':           { key: 'Fleet',           zh: '迅捷',   eff: '闪避+' },
+    'of Fleet':           { key: 'Fleet',           zh: '轻捷',   eff: '闪避+' },
     'of Precision':       { key: 'Precision',       zh: '精准',   eff: '命中+' },
     'of the Ox':          { key: 'Ox',              zh: '公牛',   eff: '力量+' },
     'of the Raccoon':     { key: 'Raccoon',         zh: '浣熊',   eff: '灵巧+' },
@@ -209,7 +209,7 @@
       items: LIGHT_SLOTS.map(s => ({ en: `Leather ${s.en}`, zh: `皮革${s.zh}`, slot: s.en })),
       prefixes: ['Agile', 'Reinforced', 'Mithril', 'Ethereal', ...RES_PREFIXES],
       suffixes: [
-        'of the Shadowdancer', 'of Fleet', 'of Swiftness', 'of Precision', 'of Protection',
+        'of the Shadowdancer', 'of Fleet', 'of Protection',
         'of Warding', 'of Dampening', 'of Stoneskin', 'of Deflection', 'of Negation',
         'of the Arcanist', 'of the Curse-weaver', 'of the Earth-walker', 'of the Ox', 'of the Raccoon',
         ...RES_SUFFIXES,
@@ -220,7 +220,7 @@
       items: LIGHT_SLOTS.map(s => ({ en: `Kevlar ${s.en}`, zh: `凯夫拉${s.zh}`, slot: s.en })),
       prefixes: ['Agile', 'Savage', 'Reinforced', 'Mithril', 'Ethereal', ...RES_PREFIXES],
       suffixes: [
-        'of the Shadowdancer', 'of Fleet', 'of Swiftness', 'of Precision', 'of Protection',
+        'of the Shadowdancer', 'of Fleet', 'of Protection',
         'of Warding', 'of Dampening', 'of Stoneskin', 'of Deflection', 'of Negation',
         'of the Ox', 'of the Raccoon', 'of the Cheetah', ...RES_SUFFIXES,
       ],
@@ -230,7 +230,7 @@
       items: LIGHT_SLOTS.map(s => ({ en: `Shade ${s.en}`, zh: `暗影${s.zh}`, slot: s.en })),
       prefixes: ['Savage', 'Agile', 'Reinforced', 'Mithril', 'Ethereal', ...RES_PREFIXES],
       suffixes: [
-        'of the Shadowdancer', 'of Fleet', 'of Swiftness', 'of Precision', 'of Protection',
+        'of the Shadowdancer', 'of Fleet', 'of Protection',
         'of Warding', 'of Negation', 'of the Arcanist', 'of the Raccoon', 'of the Cheetah',
         ...RES_SUFFIXES,
       ],
@@ -368,10 +368,10 @@
       else if (p === 'Mithril' || p === 'Reinforced') { score += 5; reasons.push('功能/减伤前缀'); }
       else if (p && RES_PREFIXES.includes(p)) { score -= 6; reasons.push('单系抗性前缀偏冷门'); }
 
-      if (sKey === 'Shadowdancer' || sKey === 'Swiftness' || sKey === 'Fleet') {
+      if (sKey === 'Shadowdancer' || sKey === 'Fleet') {
         score += 12; reasons.push(`${SUFFIXES[item.suffix].zh}轻甲核心后缀`);
-      } else if (sKey === 'Protection' || sKey === 'Warding' || sKey === 'Precision') {
-        score += 5; reasons.push('通用攻防后缀');
+      } else if (sKey === 'Protection' || sKey === 'Warding') {
+        score += 5; reasons.push('通用防御后缀');
       } else {
         score -= 10; reasons.push('后缀与轻甲物理向契合度一般');
       }
