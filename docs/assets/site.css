@@ -91,6 +91,8 @@ header.site-header {
   font-weight: 700;
   font-size: 1.05rem;
   letter-spacing: 0.2px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .brand:hover {
@@ -119,15 +121,24 @@ header.site-header {
 nav.main-nav {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+nav.main-nav::-webkit-scrollbar {
+  display: none;
 }
 
 nav.main-nav a {
   color: var(--text-muted);
-  padding: 7px 12px;
+  padding: 6px 10px;
   border-radius: 10px;
-  font-size: 0.93rem;
+  font-size: 0.9rem;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: background 0.15s ease, color 0.15s ease;
 }
 
@@ -141,7 +152,9 @@ nav.main-nav a[aria-current="page"] {
 .header-tools {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .icon-btn {
@@ -839,17 +852,22 @@ footer.site-footer {
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 980px) {
   .header-bar {
     flex-wrap: wrap;
     height: auto;
-    padding: 10px 0;
+    padding: 10px 0 8px;
+    gap: 8px 12px;
   }
   nav.main-nav {
     order: 3;
     width: 100%;
-    overflow-x: auto;
+    padding-top: 4px;
+    border-top: 1px solid var(--border);
   }
+}
+
+@media (max-width: 640px) {
   .feature-grid,
   .shot-grid,
   .shot-grid.landscape {
