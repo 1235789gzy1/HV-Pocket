@@ -114,6 +114,59 @@
     return anyApk || null;
   }
 
+  function resolveStaticReleasesUrl() {
+    const scriptEl = document.querySelector('script[src*="assets/site.js"]');
+    if (scriptEl) {
+      try {
+        return new URL('releases.json', scriptEl.src).href;
+      } catch (_) {}
+    }
+    return './assets/releases.json';
+  }
+
+  async function fetchReleasesWithFallback() {
+    const CACHE_KEY = 'hvapp-releases-cache-v1';
+    // 1. 优先读取同源静态快照（由 GitHub Actions 部署时生成，免代理限流、零失败、秒开）
+    try {
+      const staticResp = await fetch(resolveStaticReleasesUrl(), { cache: 'no-cache' });
+      if (staticResp.ok) {
+        const list = await staticResp.json();
+        if (Array.isArray(list) && list.length > 0) {
+          try {
+            localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), data: list }));
+          } catch (_) {}
+          return list;
+        }
+      }
+    } catch (_) {}
+
+    // 2. 回退到实时 GitHub API
+    try {
+      const resp = await fetch(`${RELEASES_API}?per_page=15`, {
+        headers: { Accept: 'application/vnd.github+json' },
+      });
+      if (resp.ok) {
+        const list = await resp.json();
+        if (Array.isArray(list) && list.length > 0) {
+          try {
+            localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), data: list }));
+          } catch (_) {}
+          return list;
+        }
+      }
+    } catch (_) {}
+
+    // 3. 兜底读取本地浏览器缓存
+    try {
+      const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+      if (cached && Array.isArray(cached.data) && cached.data.length > 0) {
+        return cached.data;
+      }
+    } catch (_) {}
+
+    throw new Error('All release sources failed');
+  }
+
   async function hydrateReleases() {
     const versionBadge = document.getElementById('latest-version-text');
     const downloadBtns = document.querySelectorAll('[data-latest-download]');
@@ -122,11 +175,7 @@
     if (!versionBadge && downloadBtns.length === 0 && !changelogContainer) return;
 
     try {
-      const resp = await fetch(`${RELEASES_API}?per_page=15`, {
-        headers: { Accept: 'application/vnd.github+json' },
-      });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const releases = await resp.json();
+      const releases = await fetchReleasesWithFallback();
       if (!Array.isArray(releases) || releases.length === 0) return;
 
       const latest = releases[0];
