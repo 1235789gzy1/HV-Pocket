@@ -54,13 +54,20 @@
     <string name="eqa_armory_confirm_body">Execute %1$s on %2$d selected item(s)?</string>
     <string name="eqa_armory_confirm_high_value_warn">Warning: Selection includes %1$d Peerless/Legendary item(s)!</string>
     <string name="eqa_armory_action_done">Completed (%1$s)</string>
-    <string name="eqa_armory_organize_pin">Pin</string>
-    <string name="eqa_armory_organize_unpin">Unpin</string>
-    <string name="eqa_armory_organize_store">Store</string>
-    <string name="eqa_armory_organize_unstore">Unstore</string>
-    <string name="eqa_armory_organize_protect">Protect</string>
-    <string name="eqa_armory_organize_lock">Lock</string>
-    <string name="eqa_armory_organize_unlock">Clear Protect/Lock</string>
+    <string name="eqa_armory_organize_pin">📌 Pin</string>
+    <string name="eqa_armory_organize_unpin">📍 Unpin</string>
+    <string name="eqa_armory_organize_store">📦 Store</string>
+    <string name="eqa_armory_organize_unstore">📤 Unstore</string>
+    <string name="eqa_armory_organize_protect">🛡️ Protect</string>
+    <string name="eqa_armory_organize_lock">🔒 Lock</string>
+    <string name="eqa_armory_organize_unlock">🔓 Clear Protect/Lock</string>
+    <string name="eqa_armory_exclude_status">Exclude</string>
+    <string name="eqa_armory_exclude_status_active">Exclude (%1$d)</string>
+    <string name="eqa_armory_exclude_equipped">🗡️ Equipped</string>
+    <string name="eqa_armory_exclude_locked">🔒 Locked</string>
+    <string name="eqa_armory_exclude_protected">🛡️ Protected</string>
+    <string name="eqa_armory_exclude_pinned">📌 Pinned</string>
+    <string name="eqa_armory_exclude_stored">📦 Stored</string>
     <string name="eqa_armory_total_credits">Total Credits: %1$s C</string>
     <string name="eqa_armory_total_materials">Materials:</string>
 

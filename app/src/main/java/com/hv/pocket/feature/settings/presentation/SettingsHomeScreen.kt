@@ -440,6 +440,7 @@ fun SettingsHomeScreen(
         skillCatalog = skillCatalog,
         onSetBuffDisplay = { viewModel.setBattleBuffDisplay(it) },
         onSetShowHitEffects = { viewModel.setBattleShowHitEffects(it) },
+        onSetShowSpikeHitEffects = { viewModel.setBattleShowSpikeHitEffects(it) },
         onSetShowMonsterHp = { viewModel.setBattleShowMonsterHp(it) },
         onSetShortenMonsterHpBars = { viewModel.setBattleShortenMonsterHpBars(it) },
         onSetShowLogDrawer = { viewModel.setBattleShowLogDrawer(it) },

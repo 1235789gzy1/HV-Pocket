@@ -90,8 +90,16 @@ jobs:
             专为 [HentaiVerse](https://hentaiverse.org) 打造的原生 Android 客户端（Kotlin + Jetpack Compose + Material 3），支持 **Android 8.0+（arm64-v8a）**。
 
             ### ✨ 更新内容
-            - **装备筛选新增护甲「材质」过滤**：军械库、换装列表、道具界与莫古力邮局的通用装备筛选栏新增「材质 / Material」多选筛选项，支持按全部 13 种护甲材质细分筛选——**布甲**（棉布 / 薄纱 / 丝绸 / 铁丝 / 相位）、**轻甲**（皮革 / 龙皮 / 凯夫拉 / 暗影）、**重甲**（板甲 / 锁链 / 动力 / 反应），并标注所属甲类与件数。
-            - **修复装备关键词无法搜索中文**：名称关键词筛选现同时匹配原始英文名与译后中文品质/前缀/底材/后缀及材质名，输入 `相位`、`棉布`、`相位, 弗瑞尔` 或英文关键词均可准确命中。
+            - **主世界 ↔ 异世界自动刷新**：统一监听世界切换事件，无论是主页切换还是桌面长按快捷方式进入异世界，都会自动清空旧世界残影、拉取异世界最新角色与货币数据，并自动刷新当前停留的二级页面。
+            - **怪物实验室守护监控**：守护设置新增「怪物实验室收礼监控」（默认开启，默认每 8 小时巡检一次主世界实验室，支持 `4 / 8 / 12 / 24 小时` 切换），展示上次收礼时间与预计下次刷新时间（约 +24h），收到新礼物自动记录并推送系统通知。
+            - **军械库体验升级**：
+              - 整理与提交操作按钮统一加上对应 Emoji（`📌 置顶`、`📦 存仓`、`📤 取仓`、`🛡️ 保护`、`🔒 锁定`、`🔓 解除保护/锁定` 等），并补齐「装备整理已完成」等中文状态提示。
+              - 新增 **「排除」状态多选筛选**，可一键排除 `🗡️ 装备中`、`🔒 已锁定`、`🛡️ 已保护`、`📌 已置顶`、`📦 已存仓` 装备，列表展示与批量选择同步生效。
+              - 新增军械库分类缓存窗口：页内切换分类命中缓存秒开；访问「全部」时同步缓存所有子分类，后续切单类目零请求秒开；退出军械库、手动刷新或任何状态变更操作时自动失效更新。
+            - **战斗跳字与积木编辑器优化**：
+              - 新增「刺盾反伤跳字」开关（默认开启），尖刺护盾反弹伤害默认计入伤害跳字显示，可在战斗设置中随时关闭。
+              - 修复条件与动作积木编辑器输入框未避让软键盘而被遮挡的问题；调整「状态效果 → 剩余回合」布局，将剩余回合输入移至状态备选下方。
+            - **Telegram 发布推送排版优化**：CI 推送到 Telegram 频道的更新说明现自动将 Markdown 渲染为标准 HTML 格式并安全按行截断。
 
             ### 安装说明
             - 推荐直接下载已签名的 **arm64-v8a Release APK** 安装（支持 Android 8.0 及以上设备）。
@@ -115,7 +123,7 @@ jobs:
           GITHUB_SHA: ${{ github.sha }}
         run: |
           python3 - <<'PY'
-          import glob, json, os, subprocess, sys, urllib.request
+          import glob, html, json, os, re, subprocess, sys, urllib.request
 
           if not os.environ.get("TELEGRAM_BOT_TOKEN") or not os.environ.get("TELEGRAM_CHAT_ID"):
               print("Telegram secrets not configured; skipping Telegram upload.")
@@ -162,24 +170,107 @@ jobs:
                   ["git", "log", "-1", "--pretty=%B"], text=True
               ).strip()
 
+          TOKEN_RE = re.compile(
+              r"`([^`]+)`|\[([^\]]+)\]\((https?://[^)\s]+)\)|\*\*([^*]+)\*\*"
+          )
+
+          def inline_md_to_html(text: str) -> tuple[str, int]:
+              out = []
+              vis_len = 0
+              pos = 0
+              for m in TOKEN_RE.finditer(text):
+                  if m.start() > pos:
+                      plain = text[pos:m.start()]
+                      out.append(html.escape(plain, quote=False))
+                      vis_len += len(plain)
+                  if m.group(1) is not None:
+                      code = m.group(1)
+                      out.append(f"<code>{html.escape(code, quote=False)}</code>")
+                      vis_len += len(code)
+                  elif m.group(2) is not None:
+                      label, href = m.group(2), m.group(3)
+                      out.append(f'<a href="{html.escape(href, quote=True)}">{html.escape(label, quote=False)}</a>')
+                      vis_len += len(label)
+                  elif m.group(4) is not None:
+                      bold = m.group(4)
+                      out.append(f"<b>{html.escape(bold, quote=False)}</b>")
+                      vis_len += len(bold)
+                  pos = m.end()
+              if pos < len(text):
+                  tail = text[pos:]
+                  out.append(html.escape(tail, quote=False))
+                  vis_len += len(tail)
+              return "".join(out), vis_len
+
+          def md_line_to_html(raw_line: str) -> tuple[str, int]:
+              stripped = raw_line.strip()
+              if not stripped:
+                  return "", 0
+              m_head = re.match(r"^#{1,6}\s+(.*)$", stripped)
+              if m_head:
+                  inner_html, inner_len = inline_md_to_html(m_head.group(1).strip())
+                  return f"<b>{inner_html}</b>", inner_len
+              m_sub = re.match(r"^(\s{2,})[-*]\s+(.*)$", raw_line)
+              if m_sub:
+                  inner_html, inner_len = inline_md_to_html(m_sub.group(2).strip())
+                  return f"  ◦ {inner_html}", inner_len + 4
+              m_li = re.match(r"^[-*]\s+(.*)$", stripped)
+              if m_li:
+                  inner_html, inner_len = inline_md_to_html(m_li.group(1).strip())
+                  return f"• {inner_html}", inner_len + 2
+              return inline_md_to_html(stripped)
+
           size_mb = os.path.getsize(apk_path) / (1024 * 1024)
-          header = f"HV Pocket {version_label} (arm64-v8a, {size_mb:.2f} MB)\n\n"
-          footer = f"\n\n{release_url}"
-          max_body = 1024 - len(header) - len(footer)
-          if len(release_body) > max_body:
-              release_body = release_body[: max(0, max_body - 3)].rstrip() + "..."
-          caption = f"{header}{release_body}{footer}"
+          header_plain = f"HV Pocket {version_label} (arm64-v8a, {size_mb:.2f} MB)"
+          header_html = f"<b>{html.escape(header_plain, quote=False)}</b>"
+          footer_label = "查看完整发布说明 / GitHub Release" if is_tag else f"查看提交 {short_sha}"
+          footer_html = f'<a href="{html.escape(release_url, quote=True)}">{html.escape(footer_label, quote=False)}</a>'
+
+          # Telegram sendDocument caption limit is 1024 visible characters (excluding HTML tags)
+          max_body_vis = 1020 - len(header_plain) - 2 - 2 - len(footer_label)
+          body_lines_html = []
+          used_vis = 0
+          truncated = False
+          for line in release_body.splitlines():
+              line_html, line_vis = md_line_to_html(line)
+              sep = 1 if body_lines_html else 0
+              if used_vis + sep + line_vis > max_body_vis - 4:
+                  truncated = True
+                  break
+              body_lines_html.append(line_html)
+              used_vis += sep + line_vis
+
+          if truncated:
+              while body_lines_html and body_lines_html[-1] == "":
+                  body_lines_html.pop()
+              body_lines_html.append("…")
+
+          body_html = "\n".join(body_lines_html).strip()
+          caption_html = f"{header_html}\n\n{body_html}\n\n{footer_html}" if body_html else f"{header_html}\n\n{footer_html}"
 
           url = f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}/sendDocument"
-          subprocess.run(
+          res = subprocess.run(
               [
                   "curl", "--silent", "--show-error", "--fail-with-body",
                   "-F", f"chat_id={os.environ['TELEGRAM_CHAT_ID']}",
                   "-F", f"document=@{apk_path};filename={upload_name}",
-                  "-F", f"caption={caption}",
+                  "-F", "parse_mode=HTML",
+                  "-F", f"caption={caption_html}",
                   url,
               ],
-              check=True,
           )
+          if res.returncode != 0:
+              print("Warn: HTML caption failed, falling back to plain text caption.")
+              plain_caption = f"{header_plain}\n\n{release_body[:800]}\n\n{release_url}"
+              subprocess.run(
+                  [
+                      "curl", "--silent", "--show-error", "--fail-with-body",
+                      "-F", f"chat_id={os.environ['TELEGRAM_CHAT_ID']}",
+                      "-F", f"document=@{apk_path};filename={upload_name}",
+                      "-F", f"caption={plain_caption[:1020]}",
+                      url,
+                  ],
+                  check=True,
+              )
           print(f"Sent {upload_name} ({size_mb:.2f} MB) to Telegram.")
           PY

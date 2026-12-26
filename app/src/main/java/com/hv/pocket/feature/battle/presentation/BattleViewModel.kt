@@ -205,6 +205,7 @@ class BattleViewModel @Inject constructor(
 
     fun setBattleBuffDisplay(mode: String) = viewModelScope.launch { appPreferencesRepository.setBattleBuffDisplay(mode) }
     fun setBattleShowHitEffects(enabled: Boolean) = viewModelScope.launch { appPreferencesRepository.setBattleShowHitEffects(enabled) }
+    fun setBattleShowSpikeHitEffects(enabled: Boolean) = viewModelScope.launch { appPreferencesRepository.setBattleShowSpikeHitEffects(enabled) }
     fun setBattleShowMonsterHp(enabled: Boolean) = viewModelScope.launch { appPreferencesRepository.setBattleShowMonsterHp(enabled) }
     fun setBattleShortenMonsterHpBars(enabled: Boolean) = viewModelScope.launch { appPreferencesRepository.setBattleShortenMonsterHpBars(enabled) }
     fun setBattleShowStatusBar(enabled: Boolean) = viewModelScope.launch { appPreferencesRepository.setBattleShowStatusBar(enabled) }
@@ -1328,9 +1329,14 @@ class BattleViewModel @Inject constructor(
             // 并用回合签名去重，确保后台刷新或非出伤动作（喝药/加 Buff）绝不重复播放。
             val hitPopups = if (actionSnapshot != null) {
                 val isIsekaiBattle = finalUrl.contains("/isekai/", ignoreCase = true)
+                val includeSpike = appPrefs.value.battleShowSpikeHitEffects
                 val actionLines = actionSnapshot.turns.lastOrNull()?.lines.orEmpty().map { it.text }
                 val htmlLines = snapshot.turns.lastOrNull()?.lines.orEmpty().map { it.text }
-                val fromAction = BattleHitEffectParser.parseTurnHits(actionLines, isIsekai = isIsekaiBattle)
+                val fromAction = BattleHitEffectParser.parseTurnHits(
+                    actionLines,
+                    isIsekai = isIsekaiBattle,
+                    includeSpikeShield = includeSpike,
+                )
                 val candidateLines = if (fromAction.isNotEmpty()) actionLines else htmlLines
                 val signature = "${ledger.turns.size}|${candidateLines.joinToString("\n")}"
                 if (candidateLines.isNotEmpty() && signature != lastHitTurnSignature) {
@@ -1338,7 +1344,11 @@ class BattleViewModel @Inject constructor(
                     if (fromAction.isNotEmpty()) {
                         fromAction
                     } else {
-                        BattleHitEffectParser.parseTurnHits(htmlLines, isIsekai = isIsekaiBattle)
+                        BattleHitEffectParser.parseTurnHits(
+                            htmlLines,
+                            isIsekai = isIsekaiBattle,
+                            includeSpikeShield = includeSpike,
+                        )
                     }
                 } else {
                     emptyList()

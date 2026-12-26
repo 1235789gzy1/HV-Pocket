@@ -49,6 +49,7 @@ object PrefKeys {
     /** 0f..1f — 战斗日志抽屉高度比例（0=收起，1=全展开，默认 0.44f） */
     val BATTLE_LOG_HEIGHT_FRACTION = floatPreferencesKey("battle_log_height_fraction")
     val BATTLE_SHOW_HIT_EFFECTS = booleanPreferencesKey("battle_show_hit_effects")
+    val BATTLE_SHOW_SPIKE_HIT_EFFECTS = booleanPreferencesKey("battle_show_spike_hit_effects")
     val BATTLE_SHOW_MONSTER_HP = booleanPreferencesKey("battle_show_monster_hp")
     val BATTLE_SHORTEN_MONSTER_HP_BARS = booleanPreferencesKey("battle_shorten_monster_hp_bars")
     val BATTLE_SHOW_STATUS_BAR = booleanPreferencesKey("battle_show_status_bar")
@@ -85,6 +86,8 @@ object PrefKeys {
     val DAEMON_MAIL_ENABLED = booleanPreferencesKey("daemon_mail_enabled")
     val DAEMON_MAIL_INTERVAL_MIN = intPreferencesKey("daemon_mail_interval_min")
     val DAEMON_MAIL_IN_APP_POPUP = booleanPreferencesKey("daemon_mail_in_app_popup")
+    val DAEMON_MONSTER_LAB_ENABLED = booleanPreferencesKey("daemon_monster_lab_enabled")
+    val DAEMON_MONSTER_LAB_INTERVAL_HOURS = intPreferencesKey("daemon_monster_lab_interval_hours")
     val ENCOUNTER_DAILY_COUNT = intPreferencesKey("encounter_daily_count")
     val ENCOUNTER_UTC_DATE = stringPreferencesKey("encounter_utc_date")
     val BATTLE_LOG_RETENTION_DAYS = intPreferencesKey("battle_log_retention_days")
@@ -166,6 +169,7 @@ data class AppPreferences(
     val battleBuffDisplay: String = "icon",
     val battleLogHeightFraction: Float = 0.44f,
     val battleShowHitEffects: Boolean = true,
+    val battleShowSpikeHitEffects: Boolean = true,
     val battleShowMonsterHp: Boolean = true,
     val battleShortenMonsterHpBars: Boolean = true,
     val battleShowStatusBar: Boolean = true,
@@ -202,6 +206,8 @@ data class AppPreferences(
     val daemonMailEnabled: Boolean = true,
     val daemonMailIntervalMin: Int = 30,
     val daemonMailInAppPopup: Boolean = true,
+    val daemonMonsterLabEnabled: Boolean = true,
+    val daemonMonsterLabIntervalHours: Int = 8,
     val encounterDailyCount: Int = 0,
     val encounterUtcDate: String = "",
     val battleLogRetentionDays: Int = 7,
@@ -298,6 +304,7 @@ class AppPreferencesRepository @Inject constructor(
             battleBuffDisplay = p[PrefKeys.BATTLE_BUFF_DISPLAY] ?: "icon",
             battleLogHeightFraction = (p[PrefKeys.BATTLE_LOG_HEIGHT_FRACTION] ?: 0.44f).coerceIn(0f, 1f),
             battleShowHitEffects = p[PrefKeys.BATTLE_SHOW_HIT_EFFECTS] ?: true,
+            battleShowSpikeHitEffects = p[PrefKeys.BATTLE_SHOW_SPIKE_HIT_EFFECTS] ?: true,
             battleShowMonsterHp = p[PrefKeys.BATTLE_SHOW_MONSTER_HP] ?: true,
             battleShortenMonsterHpBars = p[PrefKeys.BATTLE_SHORTEN_MONSTER_HP_BARS] ?: true,
             battleShowStatusBar = p[PrefKeys.BATTLE_SHOW_STATUS_BAR] ?: true,
@@ -327,6 +334,8 @@ class AppPreferencesRepository @Inject constructor(
             daemonMailEnabled = p[PrefKeys.DAEMON_MAIL_ENABLED] ?: true,
             daemonMailIntervalMin = (p[PrefKeys.DAEMON_MAIL_INTERVAL_MIN] ?: 30).coerceIn(1, 180),
             daemonMailInAppPopup = p[PrefKeys.DAEMON_MAIL_IN_APP_POPUP] ?: true,
+            daemonMonsterLabEnabled = p[PrefKeys.DAEMON_MONSTER_LAB_ENABLED] ?: true,
+            daemonMonsterLabIntervalHours = (p[PrefKeys.DAEMON_MONSTER_LAB_INTERVAL_HOURS] ?: 8).coerceIn(1, 24),
             encounterDailyCount = (p[PrefKeys.ENCOUNTER_DAILY_COUNT] ?: 0).coerceAtLeast(0),
             encounterUtcDate = p[PrefKeys.ENCOUNTER_UTC_DATE] ?: "",
             battleLogRetentionDays = (p[PrefKeys.BATTLE_LOG_RETENTION_DAYS] ?: 7).let {
@@ -384,6 +393,8 @@ class AppPreferencesRepository @Inject constructor(
         context.dataStore.edit { it[PrefKeys.BATTLE_LOG_HEIGHT_FRACTION] = fraction.coerceIn(0f, 1f) }
     suspend fun setBattleShowHitEffects(enabled: Boolean) =
         context.dataStore.edit { it[PrefKeys.BATTLE_SHOW_HIT_EFFECTS] = enabled }
+    suspend fun setBattleShowSpikeHitEffects(enabled: Boolean) =
+        context.dataStore.edit { it[PrefKeys.BATTLE_SHOW_SPIKE_HIT_EFFECTS] = enabled }
     suspend fun setBattleShowMonsterHp(enabled: Boolean) =
         context.dataStore.edit { it[PrefKeys.BATTLE_SHOW_MONSTER_HP] = enabled }
     suspend fun setBattleShortenMonsterHpBars(enabled: Boolean) =
@@ -445,6 +456,10 @@ class AppPreferencesRepository @Inject constructor(
         context.dataStore.edit { it[PrefKeys.DAEMON_MAIL_INTERVAL_MIN] = minutes.coerceIn(1, 180) }
     suspend fun setDaemonMailInAppPopup(enabled: Boolean) =
         context.dataStore.edit { it[PrefKeys.DAEMON_MAIL_IN_APP_POPUP] = enabled }
+    suspend fun setDaemonMonsterLabEnabled(enabled: Boolean) =
+        context.dataStore.edit { it[PrefKeys.DAEMON_MONSTER_LAB_ENABLED] = enabled }
+    suspend fun setDaemonMonsterLabIntervalHours(hours: Int) =
+        context.dataStore.edit { it[PrefKeys.DAEMON_MONSTER_LAB_INTERVAL_HOURS] = hours.coerceIn(1, 24) }
 
     /** 设置战斗原始日志本地保留天数（1 / 3 / 7 / 30 天），超期自动清理原始日志但永久保留统计数据。 */
     suspend fun setBattleLogRetentionDays(days: Int) {

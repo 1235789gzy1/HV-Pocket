@@ -45,9 +45,13 @@ object BattleHitEffectParser {
 
     /**
      * 解析单回合（最新一回合）日志中的伤害记录。
-     * 自动过滤玩家自身受击与反伤护盾的微小跳字，并按怪物名聚合多段伤害以便清晰展示。
+     * 自动过滤玩家自身受击；支持通过 [includeSpikeShield] 控制是否显示刺盾反伤跳字，并按怪物名聚合多段伤害以便清晰展示。
      */
-    fun parseTurnHits(turnLines: List<String>, isIsekai: Boolean = false): List<BattleDamagePopup> {
+    fun parseTurnHits(
+        turnLines: List<String>,
+        isIsekai: Boolean = false,
+        includeSpikeShield: Boolean = true,
+    ): List<BattleDamagePopup> {
         if (turnLines.isEmpty()) return emptyList()
 
         data class Acc(
@@ -64,7 +68,7 @@ object BattleHitEffectParser {
         for (rawLine in turnLines) {
             val line = rawLine.trim()
             if (line.isEmpty()) continue
-            if (line.contains("shield hits", ignoreCase = true)) continue
+            if (!includeSpikeShield && line.contains("shield hits", ignoreCase = true)) continue
 
             val match = if (isIsekai) {
                 ISK_PASSIVE_REGEX.find(line) ?: ISK_MELEE_REGEX.find(line) ?: PERSISTENT_REGEX.find(line)

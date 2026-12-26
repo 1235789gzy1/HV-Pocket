@@ -88,6 +88,60 @@ class BazaarArmoryViewModel @Inject constructor(
 
     private var hasLoadedOnce = false
 
+    /**
+     * 军械库列表内存缓存窗口（按 (screen, filter) 索引）：
+     * - 切换分类时命中缓存直接展示，避免重复网络请求；
+     * - 访问「全部」时同步缓存所有子分类，后续切到任意单类目零请求秒开；
+     * - 退出军械库、手动刷新或执行任何改变装备状态的操作时立即失效。
+     */
+    private data class CachedArmoryPage(
+        val page: ArmoryListPage,
+        val cachedAtMillis: Long,
+    )
+
+    private val pageCache = mutableMapOf<Pair<ArmoryScreenTab, ArmoryFilter>, CachedArmoryPage>()
+    private var modifyDirty: Boolean = false
+
+    private fun getCachedPage(screen: ArmoryScreenTab, filter: ArmoryFilter): ArmoryListPage? {
+        val entry = pageCache[screen to filter] ?: return null
+        if (System.currentTimeMillis() - entry.cachedAtMillis > CACHE_WINDOW_MS) {
+            pageCache.remove(screen to filter)
+            return null
+        }
+        return entry.page
+    }
+
+    private fun putCachedPage(screen: ArmoryScreenTab, filter: ArmoryFilter, page: ArmoryListPage) {
+        if (!page.isLoggedIn) return
+        pageCache[screen to filter] = CachedArmoryPage(
+            page = page.copy(filter = filter),
+            cachedAtMillis = System.currentTimeMillis(),
+        )
+    }
+
+    private fun invalidatePageCache(screenOnly: ArmoryScreenTab? = null) {
+        if (screenOnly == null) {
+            pageCache.clear()
+        } else {
+            val iter = pageCache.keys.iterator()
+            while (iter.hasNext()) {
+                if (iter.next().first == screenOnly) iter.remove()
+            }
+        }
+    }
+
+    /** 退出军械库页面时清空缓存窗口，下次重新进入自动拉取最新数据。 */
+    fun clearCacheOnExit() {
+        pageCache.clear()
+        hasLoadedOnce = false
+        modifyDirty = false
+    }
+
+    override fun onCleared() {
+        pageCache.clear()
+        super.onCleared()
+    }
+
     /** 从非「分解」页面发起分解时，暂存选中的装备 ID，切页后自动带上并执行。 */
     private var pendingSalvageIds: Set<Long> = emptySet()
 
@@ -109,7 +163,7 @@ class BazaarArmoryViewModel @Inject constructor(
     fun ensureLoaded() {
         if (!hasLoadedOnce && !_uiState.value.isLoading) {
             hasLoadedOnce = true
-            loadPage(_uiState.value.selectedScreen, _uiState.value.selectedFilter)
+            loadPage(_uiState.value.selectedScreen, _uiState.value.selectedFilter, forceRefresh = false)
         }
     }
 
@@ -126,7 +180,7 @@ class BazaarArmoryViewModel @Inject constructor(
                 errorMessage = null,
             )
         }
-        loadPage(screen, defaultFilter)
+        loadPage(screen, defaultFilter, forceRefresh = false)
     }
 
     fun selectFilter(filter: ArmoryFilter) {
@@ -139,7 +193,7 @@ class BazaarArmoryViewModel @Inject constructor(
                 errorMessage = null,
             )
         }
-        loadPage(screen, filter)
+        loadPage(screen, filter, forceRefresh = false)
     }
 
     fun refresh() {
@@ -147,17 +201,28 @@ class BazaarArmoryViewModel @Inject constructor(
         if (cur.modifyPage != null) {
             openModifyItem(cur.modifyPage.equipId)
         } else {
-            loadPage(cur.selectedScreen, cur.selectedFilter)
+            invalidatePageCache(screenOnly = cur.selectedScreen)
+            loadPage(cur.selectedScreen, cur.selectedFilter, forceRefresh = true)
         }
     }
 
-    private fun loadPage(screen: ArmoryScreenTab, filter: ArmoryFilter) {
+    private fun loadPage(
+        screen: ArmoryScreenTab,
+        filter: ArmoryFilter,
+        forceRefresh: Boolean = false,
+    ) {
+        if (!forceRefresh) {
+            getCachedPage(screen, filter)?.let { cached ->
+                applyLoadedPage(cached, filter)
+                return
+            }
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             val parsed = if (filter == ArmoryFilter.ALL) {
-                fetchAllCategories(screen)
+                fetchAllCategories(screen, forceRefresh = forceRefresh)
             } else {
-                fetchListPage(screen, filter)
+                fetchListPage(screen, filter)?.also { putCachedPage(screen, filter, it) }
             }
             if (parsed == null) {
                 _uiState.update {
@@ -165,32 +230,36 @@ class BazaarArmoryViewModel @Inject constructor(
                 }
                 return@launch
             }
-            updatePriceCaches(parsed)
-            // 从其他页面发起「分解」时，切页后要把原来的选中项带过来
-            val carriedSelection = if (pendingSalvageIds.isNotEmpty() && parsed.isLoggedIn) {
-                parsed.items.map { it.equipId }.filter { it in pendingSalvageIds }.toSet()
-            } else {
-                emptySet()
-            }
-            // 「全部」在服务器上没有对应的 filter 链接（它由本地聚合多个分类得到），
-            // 不能被解析结果覆盖，否则会立刻弹回第二个标签。
-            val resolvedFilter = if (filter == ArmoryFilter.ALL) ArmoryFilter.ALL else parsed.filter
-            _uiState.update {
-                it.copy(
-                    isLoading = false,
-                    isLoggedIn = parsed.isLoggedIn,
-                    selectedScreen = parsed.screen,
-                    selectedFilter = resolvedFilter,
-                    page = if (parsed.isLoggedIn) parsed.copy(filter = resolvedFilter) else it.page,
-                    selectedIds = carriedSelection,
-                    statusMessage = parsed.message ?: it.statusMessage,
-                )
-            }
-            if (pendingSalvageIds.isNotEmpty()) {
-                pendingSalvageIds = emptySet()
-                if (parsed.screen == ArmoryScreenTab.SALVAGE && carriedSelection.isNotEmpty()) {
-                    executeBatchAction()
-                }
+            applyLoadedPage(parsed, filter)
+        }
+    }
+
+    private fun applyLoadedPage(parsed: ArmoryListPage, requestedFilter: ArmoryFilter) {
+        updatePriceCaches(parsed)
+        // 从其他页面发起「分解」时，切页后要把原来的选中项带过来
+        val carriedSelection = if (pendingSalvageIds.isNotEmpty() && parsed.isLoggedIn) {
+            parsed.items.map { it.equipId }.filter { it in pendingSalvageIds }.toSet()
+        } else {
+            emptySet()
+        }
+        // 「全部」在服务器上没有对应的 filter 链接（它由本地聚合多个分类得到），
+        // 不能被解析结果覆盖，否则会立刻弹回第二个标签。
+        val resolvedFilter = if (requestedFilter == ArmoryFilter.ALL) ArmoryFilter.ALL else parsed.filter
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                isLoggedIn = parsed.isLoggedIn,
+                selectedScreen = parsed.screen,
+                selectedFilter = resolvedFilter,
+                page = if (parsed.isLoggedIn) parsed.copy(filter = resolvedFilter) else it.page,
+                selectedIds = carriedSelection,
+                statusMessage = parsed.message ?: it.statusMessage,
+            )
+        }
+        if (pendingSalvageIds.isNotEmpty()) {
+            pendingSalvageIds = emptySet()
+            if (parsed.screen == ArmoryScreenTab.SALVAGE && carriedSelection.isNotEmpty()) {
+                executeBatchAction()
             }
         }
     }
@@ -205,9 +274,13 @@ class BazaarArmoryViewModel @Inject constructor(
 
     /**
      * 「全部」类别：HV 的 filterbar 只提供 new / 各类别 / salvaged，没有 all 参数，
-     * 所以并发拉取所有分类再按 equipId 合并去重，得到真正覆盖整个军械库的列表。
+     * 所以并发拉取所有分类再按 equipId 合并去重，并将每个子分类一并写入缓存窗口，
+     * 后续切到任意单类目无需再重新拉取。
      */
-    private suspend fun fetchAllCategories(screen: ArmoryScreenTab): ArmoryListPage? = coroutineScope {
+    private suspend fun fetchAllCategories(
+        screen: ArmoryScreenTab,
+        forceRefresh: Boolean = false,
+    ): ArmoryListPage? = coroutineScope {
         val filters = listOf(
             ArmoryFilter.NEW,
             ArmoryFilter.WEAPON_1H,
@@ -219,16 +292,27 @@ class BazaarArmoryViewModel @Inject constructor(
             ArmoryFilter.ARMOR_HEAVY,
             ArmoryFilter.SALVAGED,
         )
-        val pages = filters
-            .map { f -> async { runCatching { fetchListPage(screen, f) }.getOrNull() } }
+        val fetchedPairs = filters
+            .map { f ->
+                async {
+                    val cached = if (!forceRefresh) getCachedPage(screen, f) else null
+                    val page = cached ?: runCatching { fetchListPage(screen, f) }.getOrNull()
+                    if (page != null && cached == null) {
+                        putCachedPage(screen, f, page)
+                    }
+                    f to page
+                }
+            }
             .awaitAll()
-            .filterNotNull()
+        val pages = fetchedPairs.mapNotNull { it.second }
         val first = pages.firstOrNull() ?: return@coroutineScope null
         val merged = pages.asSequence()
             .flatMap { it.items.asSequence() }
             .distinctBy { it.equipId }
             .toList()
-        first.copy(filter = ArmoryFilter.ALL, items = merged, availableFilters = filters)
+        val allPage = first.copy(filter = ArmoryFilter.ALL, items = merged, availableFilters = filters)
+        putCachedPage(screen, ArmoryFilter.ALL, allPage)
+        allPage
     }
 
     private fun updatePriceCaches(page: ArmoryListPage) {
@@ -388,17 +472,37 @@ class BazaarArmoryViewModel @Inject constructor(
                 _uiState.update { it.copy(isLoading = false, errorMessage = err) }
                 return@launch
             }
+            // 任何批量操作都会改变装备状态/库存，立即清空全量缓存窗口
+            invalidatePageCache()
             val extraDyn = fetchDynEquipMap(body)
             val parsed = armoryParser.parseArmoryListPage(body, page.screen, page.filter, extraDyn)
-            updatePriceCaches(parsed)
-            _uiState.update {
-                it.copy(
-                    isLoading = false,
-                    isLoggedIn = parsed.isLoggedIn,
-                    page = if (parsed.isLoggedIn) parsed else it.page,
-                    selectedIds = emptySet(),
-                    statusMessage = parsed.message ?: page.submitLabel.ifBlank { page.screen.screenParam },
-                )
+            val actionMsg = parsed.message ?: page.submitLabel.ifBlank { page.screen.screenParam }
+            if (page.filter == ArmoryFilter.ALL && parsed.isLoggedIn) {
+                // 在「全部」视图执行批量操作后，重新聚合最新全部列表并同步更新全部子分类缓存
+                val refreshedAll = fetchAllCategories(page.screen, forceRefresh = true)
+                val finalPage = refreshedAll ?: parsed
+                updatePriceCaches(finalPage)
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isLoggedIn = finalPage.isLoggedIn,
+                        page = if (finalPage.isLoggedIn) finalPage.copy(filter = ArmoryFilter.ALL) else it.page,
+                        selectedIds = emptySet(),
+                        statusMessage = actionMsg,
+                    )
+                }
+            } else {
+                updatePriceCaches(parsed)
+                putCachedPage(page.screen, page.filter, parsed)
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isLoggedIn = parsed.isLoggedIn,
+                        page = if (parsed.isLoggedIn) parsed else it.page,
+                        selectedIds = emptySet(),
+                        statusMessage = actionMsg,
+                    )
+                }
             }
         }
     }
@@ -432,6 +536,9 @@ class BazaarArmoryViewModel @Inject constructor(
     }
 
     fun closeModifyItem() {
+        val shouldRefresh = modifyDirty
+        modifyDirty = false
+        val cur = _uiState.value
         _uiState.update {
             it.copy(
                 modifyPage = null,
@@ -440,6 +547,9 @@ class BazaarArmoryViewModel @Inject constructor(
                 statFusePlan = null,
                 isComputingStatFusePlan = false,
             )
+        }
+        if (shouldRefresh) {
+            loadPage(cur.selectedScreen, cur.selectedFilter, forceRefresh = true)
         }
     }
 
@@ -509,6 +619,8 @@ class BazaarArmoryViewModel @Inject constructor(
                 _uiState.update { it.copy(isLoadingCharmEdit = false, errorMessage = err) }
                 return@launch
             }
+            invalidatePageCache()
+            modifyDirty = true
             val parsed = armoryParser.parseModifyPage(body, edit.equipId)
             _uiState.update {
                 it.copy(
@@ -636,6 +748,8 @@ class BazaarArmoryViewModel @Inject constructor(
                 _uiState.update { it.copy(isLoadingStatFuse = false, errorMessage = err) }
                 return@launch
             }
+            invalidatePageCache()
+            modifyDirty = true
             // Reload the target item's modify page to reflect the fused stats
             var parsedMod = armoryParser.parseModifyPage(body, fuse.targetEquipId)
             if (parsedMod.name.isBlank()) {
@@ -717,6 +831,8 @@ class BazaarArmoryViewModel @Inject constructor(
                 _uiState.update { it.copy(isLoadingModify = false, errorMessage = err) }
                 return@launch
             }
+            invalidatePageCache()
+            modifyDirty = true
             val parsed = armoryParser.parseModifyPage(body, equipId)
             _uiState.update {
                 it.copy(
@@ -814,6 +930,8 @@ class BazaarArmoryViewModel @Inject constructor(
     companion object {
         const val BASE_URL = "https://hentaiverse.org"
         const val ARMORY_BASE_URL = "https://hentaiverse.org/?s=Bazaar&ss=am"
+        /** 军械库列表缓存窗口有效期（3 分钟）；退出军械库或改变装备状态时会立即清空。 */
+        const val CACHE_WINDOW_MS = 3 * 60_000L
 
         fun buildListUrl(screen: ArmoryScreenTab, filter: ArmoryFilter): String =
             buildString {

@@ -54,13 +54,20 @@
     <string name="eqa_armory_confirm_body">确定要对已选的 %2$d 件装备执行%1$s操作吗？</string>
     <string name="eqa_armory_confirm_high_value_warn">警告：已选装备中包含 %1$d 件无双/传奇品质装备！</string>
     <string name="eqa_armory_action_done">操作完成（%1$s）</string>
-    <string name="eqa_armory_organize_pin">置顶</string>
-    <string name="eqa_armory_organize_unpin">取消置顶</string>
-    <string name="eqa_armory_organize_store">存仓</string>
-    <string name="eqa_armory_organize_unstore">取仓</string>
-    <string name="eqa_armory_organize_protect">保护</string>
-    <string name="eqa_armory_organize_lock">锁定</string>
-    <string name="eqa_armory_organize_unlock">解除保护/锁定</string>
+    <string name="eqa_armory_organize_pin">📌 置顶</string>
+    <string name="eqa_armory_organize_unpin">📍 取消置顶</string>
+    <string name="eqa_armory_organize_store">📦 存仓</string>
+    <string name="eqa_armory_organize_unstore">📤 取仓</string>
+    <string name="eqa_armory_organize_protect">🛡️ 保护</string>
+    <string name="eqa_armory_organize_lock">🔒 锁定</string>
+    <string name="eqa_armory_organize_unlock">🔓 解除保护/锁定</string>
+    <string name="eqa_armory_exclude_status">排除</string>
+    <string name="eqa_armory_exclude_status_active">排除 (%1$d)</string>
+    <string name="eqa_armory_exclude_equipped">🗡️ 装备中</string>
+    <string name="eqa_armory_exclude_locked">🔒 已锁定</string>
+    <string name="eqa_armory_exclude_protected">🛡️ 已保护</string>
+    <string name="eqa_armory_exclude_pinned">📌 已置顶</string>
+    <string name="eqa_armory_exclude_stored">📦 已存仓</string>
     <string name="eqa_armory_total_credits">总计：%1$s C</string>
     <string name="eqa_armory_total_materials">涉及材料：</string>
 

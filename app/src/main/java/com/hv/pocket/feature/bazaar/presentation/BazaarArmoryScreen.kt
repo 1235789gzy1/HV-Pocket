@@ -57,6 +57,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -107,6 +108,17 @@ import java.text.NumberFormat
 import java.util.Locale
 
 // ─── The Armory (`?s=Bazaar&ss=am`) ───────────────────────────────────────────
+
+private enum class ArmoryExcludeStatus(
+    val labelRes: Int,
+    val matches: (ArmoryEquipRow) -> Boolean,
+) {
+    EQUIPPED(R.string.eqa_armory_exclude_equipped, { it.isEquipped }),
+    LOCKED(R.string.eqa_armory_exclude_locked, { it.isLocked }),
+    PROTECTED(R.string.eqa_armory_exclude_protected, { it.isProtected }),
+    PINNED(R.string.eqa_armory_exclude_pinned, { it.isPinned }),
+    STORED(R.string.eqa_armory_exclude_stored, { it.isStored }),
+}
 
 @Composable
 private fun ArmoryTabIntroBanner(screen: ArmoryScreenTab) {
@@ -231,6 +243,13 @@ fun BazaarArmoryScreen(navController: NavController) {
 
     var pendingConfirmAction by remember { mutableStateOf<Pair<String, ArmoryOrganizeAction?>?>(null) }
     var equipFilterState by remember(state.selectedScreen) { mutableStateOf(EquipFilterState()) }
+    var excludedStatuses by remember(state.selectedScreen) { mutableStateOf<Set<ArmoryExcludeStatus>>(emptySet()) }
+    var showExcludeDialog by remember { mutableStateOf(false) }
+
+    // 退出军械库页面时清空缓存窗口，保证下次重新进入军械库拉取最新数据
+    DisposableEffect(Unit) {
+        onDispose { viewModel.clearCacheOnExit() }
+    }
 
     // 比较：选中恰好两件时，在列表底部居中浮动一个「比较」按钮
     var showCompare by remember { mutableStateOf(false) }
@@ -498,7 +517,15 @@ fun BazaarArmoryScreen(navController: NavController) {
                         ?: 0.0
                 },
             )
-            val displayedItems = filteredResult.items
+            val displayedItems = remember(filteredResult.items, excludedStatuses) {
+                if (excludedStatuses.isEmpty()) {
+                    filteredResult.items
+                } else {
+                    filteredResult.items.filter { row ->
+                        excludedStatuses.none { it.matches(row) }
+                    }
+                }
+            }
             val displayedIds = remember(displayedItems) { displayedItems.map { it.equipId }.toSet() }
 
             // 统一单列/双列滚动容器：顶栏、功能标签、余额与提示随列表自然滚出，最终顶部仅吸顶保留筛选项
@@ -606,7 +633,7 @@ fun BazaarArmoryScreen(navController: NavController) {
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
                                 )
                             }
-                            if (page.items.isNotEmpty() && page.screen != ArmoryScreenTab.MODIFY) {
+                            if (page.items.isNotEmpty()) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -616,28 +643,43 @@ fun BazaarArmoryScreen(navController: NavController) {
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     FilterChip(
-                                        selected = false,
-                                        onClick = { viewModel.selectAllUnprotected(displayedIds) },
-                                        label = { Text(stringResource(R.string.eqa_armory_select_unprotected)) },
+                                        selected = excludedStatuses.isNotEmpty(),
+                                        onClick = { showExcludeDialog = true },
+                                        label = {
+                                            Text(
+                                                if (excludedStatuses.isEmpty()) {
+                                                    stringResource(R.string.eqa_armory_exclude_status)
+                                                } else {
+                                                    stringResource(R.string.eqa_armory_exclude_status_active, excludedStatuses.size)
+                                                },
+                                            )
+                                        },
                                     )
-                                    if (page.screen == ArmoryScreenTab.SELL || page.screen == ArmoryScreenTab.SALVAGE) {
+                                    if (page.screen != ArmoryScreenTab.MODIFY) {
                                         FilterChip(
                                             selected = false,
-                                            onClick = { viewModel.selectBetterToSell(displayedIds) },
-                                            label = { Text(stringResource(R.string.eqa_armory_select_better_sell)) },
+                                            onClick = { viewModel.selectAllUnprotected(displayedIds) },
+                                            label = { Text(stringResource(R.string.eqa_armory_select_unprotected)) },
                                         )
-                                        FilterChip(
-                                            selected = false,
-                                            onClick = { viewModel.selectBetterToSalvage(displayedIds) },
-                                            label = { Text(stringResource(R.string.eqa_armory_select_better_salvage)) },
-                                        )
-                                    }
-                                    if (state.selectedIds.isNotEmpty()) {
-                                        FilterChip(
-                                            selected = false,
-                                            onClick = { viewModel.clearSelection() },
-                                            label = { Text(stringResource(R.string.eqa_armory_clear_selection)) },
-                                        )
+                                        if (page.screen == ArmoryScreenTab.SELL || page.screen == ArmoryScreenTab.SALVAGE) {
+                                            FilterChip(
+                                                selected = false,
+                                                onClick = { viewModel.selectBetterToSell(displayedIds) },
+                                                label = { Text(stringResource(R.string.eqa_armory_select_better_sell)) },
+                                            )
+                                            FilterChip(
+                                                selected = false,
+                                                onClick = { viewModel.selectBetterToSalvage(displayedIds) },
+                                                label = { Text(stringResource(R.string.eqa_armory_select_better_salvage)) },
+                                            )
+                                        }
+                                        if (state.selectedIds.isNotEmpty()) {
+                                            FilterChip(
+                                                selected = false,
+                                                onClick = { viewModel.clearSelection() },
+                                                label = { Text(stringResource(R.string.eqa_armory_clear_selection)) },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -702,7 +744,12 @@ fun BazaarArmoryScreen(navController: NavController) {
                     }
                 } else if (displayedItems.isEmpty()) {
                     item(key = "armory_filter_empty") {
-                        EquipFilterEmptyState(onReset = { equipFilterState = equipFilterState.reset() })
+                        EquipFilterEmptyState(
+                            onReset = {
+                                equipFilterState = equipFilterState.reset()
+                                excludedStatuses = emptySet()
+                            },
+                        )
                     }
                 } else {
                     adaptiveItems(displayedItems, isLandscape = isLandscapeArmory, key = { it.equipId }) { row ->
@@ -818,11 +865,11 @@ fun BazaarArmoryScreen(navController: NavController) {
                             }
                         } else {
                             val actionLabel = when (page.screen) {
-                                ArmoryScreenTab.SOULBIND -> stringResource(R.string.eqa_armory_submit_soulbind)
-                                ArmoryScreenTab.REPAIR -> stringResource(R.string.eqa_armory_submit_repair)
-                                ArmoryScreenTab.SELL -> stringResource(R.string.eqa_armory_submit_sell)
-                                ArmoryScreenTab.SALVAGE -> stringResource(R.string.eqa_armory_submit_salvage)
-                                ArmoryScreenTab.PURCHASE -> stringResource(R.string.eqa_armory_submit_purchase)
+                                ArmoryScreenTab.SOULBIND -> "🔗 ${stringResource(R.string.eqa_armory_submit_soulbind)}"
+                                ArmoryScreenTab.REPAIR -> "🔧 ${stringResource(R.string.eqa_armory_submit_repair)}"
+                                ArmoryScreenTab.SELL -> "💰 ${stringResource(R.string.eqa_armory_submit_sell)}"
+                                ArmoryScreenTab.SALVAGE -> "♻️ ${stringResource(R.string.eqa_armory_submit_salvage)}"
+                                ArmoryScreenTab.PURCHASE -> "🛒 ${stringResource(R.string.eqa_armory_submit_purchase)}"
                                 else -> page.submitLabel.ifBlank {
                                     screenTabs.firstOrNull { it.first == page.screen }?.second ?: page.screen.screenParam
                                 }
@@ -838,6 +885,61 @@ fun BazaarArmoryScreen(navController: NavController) {
                 }
             }
         }
+    }
+
+    if (showExcludeDialog) {
+        val currentItems = state.page?.items.orEmpty()
+        AlertDialog(
+            onDismissRequest = { showExcludeDialog = false },
+            title = { Text(stringResource(R.string.eqa_armory_exclude_status)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    ArmoryExcludeStatus.entries.forEach { status ->
+                        val count = currentItems.count { status.matches(it) }
+                        val checked = status in excludedStatuses
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    excludedStatuses = if (checked) excludedStatuses - status else excludedStatuses + status
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = { isChecked ->
+                                    excludedStatuses = if (isChecked) excludedStatuses + status else excludedStatuses - status
+                                },
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(status.labelRes),
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "($count)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                if (excludedStatuses.isNotEmpty()) {
+                    TextButton(onClick = { excludedStatuses = emptySet() }) {
+                        Text(stringResource(R.string.eqa_filter_clear))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showExcludeDialog = false }) {
+                    Text(stringResource(R.string.eqa_filter_done))
+                }
+            },
+        )
     }
 
     // Confirmation dialog for batch Armory actions

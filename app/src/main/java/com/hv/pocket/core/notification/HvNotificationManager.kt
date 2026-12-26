@@ -43,6 +43,7 @@ class HvNotificationManager @Inject constructor(
         const val CHANNEL_TRAINING    = "hv_training_v2"
         const val CHANNEL_MAIL        = "hv_moogle_mail_v1"
         const val CHANNEL_LOTTERY     = "hv_lottery_v1"
+        const val CHANNEL_MONSTER_LAB = "hv_monster_lab_v1"
         const val CHANNEL_KEEP_ALIVE  = "hv_keep_alive"
         private const val NOTIF_ID_DAWN = 1001
         private const val NOTIF_ID_ENCOUNTER = 1002
@@ -52,6 +53,7 @@ class HvNotificationManager @Inject constructor(
         private const val NOTIF_ID_LOTTERY_WEAPON = 1006
         private const val NOTIF_ID_LOTTERY_ARMOR = 1007
         private const val NOTIF_ID_MAIL = 1008
+        private const val NOTIF_ID_MONSTER_LAB = 1009
         const val EXTRA_ENTER_ENCOUNTER = "com.hv.pocket.extra.ENTER_ENCOUNTER"
         const val EXTRA_OPEN_MAIL = "com.hv.pocket.extra.OPEN_MAIL"
         const val EXTRA_OPEN_MAIL_ID = "com.hv.pocket.extra.OPEN_MAIL_ID"
@@ -120,6 +122,16 @@ class HvNotificationManager @Inject constructor(
             setSound(defaultSound, soundAttrs)
             setShowBadge(false)
         }
+        val monsterLabChannel = NotificationChannel(
+            CHANNEL_MONSTER_LAB,
+            localized.getString(R.string.notif_channel_monster_lab_name),
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = localized.getString(R.string.notif_channel_monster_lab_desc)
+            enableVibration(true)
+            setSound(defaultSound, soundAttrs)
+            setShowBadge(false)
+        }
         val keepAliveChannel = NotificationChannel(
             CHANNEL_KEEP_ALIVE,
             localized.getString(R.string.notif_channel_keep_alive_name),
@@ -139,6 +151,7 @@ class HvNotificationManager @Inject constructor(
         manager.createNotificationChannel(mailChannel)
         manager.createNotificationChannel(trainingChannel)
         manager.createNotificationChannel(lotteryChannel)
+        manager.createNotificationChannel(monsterLabChannel)
         manager.createNotificationChannel(keepAliveChannel)
     }
 
@@ -193,6 +206,23 @@ class HvNotificationManager @Inject constructor(
             .build()
         val notifId = if (isWeapon) NOTIF_ID_LOTTERY_WEAPON else NOTIF_ID_LOTTERY_ARMOR
         NotificationManagerCompat.from(context).notify(notifId, notification)
+    }
+
+    suspend fun notifyMonsterLabGifts(monsterCount: Int, itemCount: Int, detailLine: String = "") {
+        if (!hasNotificationPermission() || itemCount <= 0) return
+        val localized = context.localizedContext(preferences.prefs.first().language)
+        val title = localized.getString(R.string.notif_monster_lab_gift_title)
+        val summary = localized.getString(R.string.notif_monster_lab_gift_body, monsterCount, itemCount)
+        val expanded = if (detailLine.isNotBlank()) "$summary\n$detailLine" else summary
+        val notification = NotificationCompat.Builder(context, CHANNEL_MONSTER_LAB)
+            .setSmallIcon(R.drawable.ic_hv_favicon)
+            .setContentTitle(title)
+            .setContentText(summary)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(expanded))
+            .setContentIntent(createMainIntent())
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(context).notify(NOTIF_ID_MONSTER_LAB, notification)
     }
 
     suspend fun notifyDawnReward(reward: DawnRewardRecord) {

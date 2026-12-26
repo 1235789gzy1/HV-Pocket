@@ -365,18 +365,33 @@ fun HentaiverseNavHost(
         Screen.BazaarArmorLottery.route,
         Screen.BazaarCurrencyExchange.route,
     )
+    val nonWorldReloadRoutes = setOf(
+        Screen.Start.route,
+        Screen.Onboarding.route,
+        Screen.Login.route,
+        Screen.LoginProxy.route,
+        Screen.Battle.route,
+        Screen.DebugBattleTest.route,
+        Screen.DebugRiddleTest.route,
+        Screen.CharacterStats.route,
+        Screen.SettingsHome.route,
+    )
+    var lastObservedWorld by remember { mutableStateOf(isIsekai) }
     LaunchedEffect(isIsekai, currentDestination?.route, inBattle) {
+        val worldChanged = isIsekai != lastObservedWorld
+        if (worldChanged) lastObservedWorld = isIsekai
         if (inBattle) return@LaunchedEffect
         val route = currentDestination?.route ?: return@LaunchedEffect
         val fallback = when {
             isIsekai && route in unavailableCharacterRoutes -> Screen.CharacterStats.route
             isIsekai && route in unavailableBazaarRoutes -> bazaarHomeRoute
             !isIsekai && route == Screen.BattleTower.route -> Screen.BattleArena.route
+            worldChanged && route !in nonWorldReloadRoutes && route in TAB_SWITCH_ROUTES -> route
             else -> return@LaunchedEffect
         }
         navController.navigate(fallback) {
             popUpTo(route) { inclusive = true }
-            launchSingleTop = true
+            launchSingleTop = fallback != route
         }
     }
 

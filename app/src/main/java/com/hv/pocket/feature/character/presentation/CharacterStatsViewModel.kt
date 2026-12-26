@@ -31,6 +31,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -146,6 +148,21 @@ class CharacterStatsViewModel @Inject constructor(
                 val isIsekai = runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
                 if (!isIsekai) applyCachedLottery(isIsekai = false)
             }
+        }
+        // 监听世界切换（包含桌面快捷方式与页内切换），同步清空弹窗/彩票并刷新装备缓存与字体检测
+        viewModelScope.launch {
+            preferencesRepository.prefs
+                .map { it.isekaiMode }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    _staminaDialog.value = StaminaDialogState()
+                    _difficultyDialog.value = DifficultyDialogState()
+                    _lotteryState.value = HomeLotteryState()
+                    equippedGearCache.syncFromServer(force = true)
+                    refreshLotteries(force = true)
+                    checkCustomFontOnceForCurrentWorld()
+                }
         }
     }
 
@@ -419,14 +436,6 @@ class CharacterStatsViewModel @Inject constructor(
     fun switchWorld(toIsekai: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setIsekaiMode(toIsekai)
-            _staminaDialog.value = StaminaDialogState()
-            _difficultyDialog.value = DifficultyDialogState()
-            _lotteryState.value = HomeLotteryState()
-            repository.hydrateFromCacheIfEmpty(forceApply = true)
-            repository.refreshAll(force = true)
-            equippedGearCache.syncFromServer(force = true)
-            refreshLotteries(force = true)
-            checkCustomFontOnceForCurrentWorld()
         }
     }
 

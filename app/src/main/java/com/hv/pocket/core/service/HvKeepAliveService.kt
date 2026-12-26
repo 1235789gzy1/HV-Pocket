@@ -16,6 +16,7 @@ import com.hv.pocket.core.notification.HvNotificationManager
 import com.hv.pocket.core.ui.localizedContext
 import com.hv.pocket.feature.bazaar.data.LotteryBetTracker
 import com.hv.pocket.feature.bazaar.domain.MailMonitorManager
+import com.hv.pocket.feature.bazaar.domain.MonsterLabMonitorManager
 import com.hv.pocket.feature.character.domain.DaemonScheduleHelper
 import com.hv.pocket.feature.character.domain.TrainingPlanManager
 import com.hv.pocket.feature.news.domain.NewsMonitorManager
@@ -54,6 +55,7 @@ class HvKeepAliveService : Service() {
     @Inject lateinit var lotteryBetTracker: LotteryBetTracker
     @Inject lateinit var lotteryAutoRefresher: com.hv.pocket.feature.bazaar.data.LotteryAutoRefresher
     @Inject lateinit var mailMonitorManager: MailMonitorManager
+    @Inject lateinit var monsterLabMonitorManager: MonsterLabMonitorManager
     @Inject lateinit var httpClient: HvHttpClient
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -183,6 +185,16 @@ class HvKeepAliveService : Service() {
                                 mailMonitorManager.checkMailNow(force = false)
                             }
                         }
+
+                        // 5. Monster Lab gift monitor (Persistent only, default 8h, gifts refresh ~24h after last collection)
+                        if (prefs.daemonMonsterLabEnabled) {
+                            val mlState = monsterLabMonitorManager.state.value
+                            val elapsed = now - mlState.lastCheckedAtMillis
+                            val intervalMs = prefs.daemonMonsterLabIntervalHours.coerceIn(1, 24) * 3_600_000L
+                            if (elapsed >= intervalMs) {
+                                monsterLabMonitorManager.checkMonsterLabNow(force = false)
+                            }
+                        }
                     }
 
                     val localized = localizedContext(prefs.language)
@@ -240,6 +252,7 @@ class HvKeepAliveService : Service() {
         newsMonitorManager.scheduleNextBackgroundCheck(delayMinutes = 10L)
         trainingPlanManager.scheduleCheckAfter(delaySeconds = 300L)
         mailMonitorManager.scheduleNextBackgroundCheck(delayMinutes = 30L)
+        monsterLabMonitorManager.scheduleNextBackgroundCheck(delayHours = 8L)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf(startId)
     }

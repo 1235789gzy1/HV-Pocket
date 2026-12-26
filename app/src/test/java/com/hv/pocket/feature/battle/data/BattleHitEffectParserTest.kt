@@ -18,13 +18,18 @@ class BattleHitEffectParserTest {
             "Jerking Easy Hv Hard crits you, causing 2170 points of Crushing damage.",
         )
 
+        // 默认包含刺盾伤害：107325 + 1173 = 108498
         val hits = BattleHitEffectParser.parseTurnHits(lines, isIsekai = false)
         assertEquals(3, hits.size)
 
         val hit1 = hits.first { it.monsterName == "Jerking Easy Hv Hard" }
-        assertEquals(107325, hit1.damage)
+        assertEquals(108498, hit1.damage)
         assertFalse(hit1.isCrit)
         assertEquals("wind", hit1.element)
+
+        // 关闭刺盾跳字开关时自动过滤掉 1173
+        val withoutSpike = BattleHitEffectParser.parseTurnHits(lines, isIsekai = false, includeSpikeShield = false)
+        assertEquals(107325, withoutSpike.first { it.monsterName == "Jerking Easy Hv Hard" }.damage)
 
         val hit2 = hits.first { it.monsterName == "Handsome Pedo" }
         assertEquals(280429, hit2.damage)

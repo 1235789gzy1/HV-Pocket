@@ -120,6 +120,7 @@ fun BattleSettingsFullScreenHost(
     skillCatalog: List<RuleSkillCatalogEntry>,
     onSetBuffDisplay: (String) -> Unit,
     onSetShowHitEffects: (Boolean) -> Unit,
+    onSetShowSpikeHitEffects: (Boolean) -> Unit = {},
     onSetShowMonsterHp: (Boolean) -> Unit,
     onSetShortenMonsterHpBars: (Boolean) -> Unit,
     onSetShowLogDrawer: (Boolean) -> Unit,
@@ -248,6 +249,7 @@ fun BattleSettingsFullScreenHost(
                     onOpenMacros = { currentPage = BattleSettingsSubPage.ShortcutButtons },
                     onSetBuffDisplay = onSetBuffDisplay,
                     onSetShowHitEffects = onSetShowHitEffects,
+                    onSetShowSpikeHitEffects = onSetShowSpikeHitEffects,
                     onSetShowMonsterHp = onSetShowMonsterHp,
                     onSetShortenMonsterHpBars = onSetShortenMonsterHpBars,
                     onSetShowLogDrawer = onSetShowLogDrawer,
@@ -475,6 +477,7 @@ private fun BattleSettingsPage(
     onOpenMacros: () -> Unit,
     onSetBuffDisplay: (String) -> Unit,
     onSetShowHitEffects: (Boolean) -> Unit,
+    onSetShowSpikeHitEffects: (Boolean) -> Unit = {},
     onSetShowMonsterHp: (Boolean) -> Unit,
     onSetShortenMonsterHpBars: (Boolean) -> Unit,
     onSetShowLogDrawer: (Boolean) -> Unit,
@@ -608,6 +611,14 @@ private fun BattleSettingsPage(
                         checked = prefs.battleShowHitEffects,
                         onCheckedChange = onSetShowHitEffects,
                     )
+                    if (prefs.battleShowHitEffects) {
+                        SettingSwitchRow(
+                            title = stringResource(R.string.battle_settings_show_spike_hit_effects),
+                            subtitle = stringResource(R.string.battle_settings_show_spike_hit_effects_hint),
+                            checked = prefs.battleShowSpikeHitEffects,
+                            onCheckedChange = onSetShowSpikeHitEffects,
+                        )
+                    }
                     SettingSwitchRow(
                         title = stringResource(R.string.battle_settings_show_monster_hp),
                         subtitle = stringResource(R.string.battle_settings_show_monster_hp_hint),

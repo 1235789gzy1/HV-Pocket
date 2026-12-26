@@ -85,9 +85,25 @@ object ArmoryStatusTranslator {
         "scrap wood" to "废木材",
     )
 
+    private val fallbackActionZh = mapOf(
+        "organize equipment" to "装备整理已完成",
+        "organize" to "装备整理已完成",
+        "repair equipment" to "装备修理已完成",
+        "repair" to "装备修理已完成",
+        "sell equipment" to "装备出售已完成",
+        "sell" to "装备出售已完成",
+        "salvage equipment" to "装备分解已完成",
+        "salvage" to "装备分解已完成",
+        "soulbind equipment" to "灵魂绑定已完成",
+        "soulbind" to "灵魂绑定已完成",
+        "purchase equipment" to "装备购买已完成",
+        "purchase" to "装备购买已完成",
+    )
+
     /** 翻译整段状态消息（保持原有换行，并兜底拆分被压成单行的多条批量消息）。 */
     fun translate(raw: String, language: String): String {
         if (raw.isBlank() || !language.startsWith("zh")) return raw
+        fallbackActionZh[raw.trim().lowercase()]?.let { return it }
         val normalized = raw.replace(inlineSplitRegex, "\n")
         return normalized.split("\n").joinToString("\n") { line -> translateLine(line) }
     }

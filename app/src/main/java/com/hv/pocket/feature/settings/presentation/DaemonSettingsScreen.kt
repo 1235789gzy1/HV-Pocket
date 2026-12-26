@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.Mail
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Pets
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -86,6 +87,7 @@ fun DaemonSettingsScreen(
     val prefs by viewModel.prefs.collectAsStateWithLifecycle()
     val newsState by viewModel.newsState.collectAsStateWithLifecycle()
     val mailState by viewModel.mailMonitorState.collectAsStateWithLifecycle()
+    val monsterLabState by viewModel.monsterLabMonitorState.collectAsStateWithLifecycle()
     val watchedTraining by viewModel.watchedTrainingSnapshot.collectAsStateWithLifecycle()
     val preBattleCheck by mainViewModel.preBattleCheck.collectAsStateWithLifecycle()
     val isEnteringEncounter by mainViewModel.isEnteringEncounter.collectAsStateWithLifecycle()
@@ -113,6 +115,7 @@ fun DaemonSettingsScreen(
     }
 
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val dateTimeFmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
 
     Scaffold(
         topBar = {
@@ -502,6 +505,88 @@ fun DaemonSettingsScreen(
                         OutlinedButton(onClick = { viewModel.refreshLotteryNow() }) {
                             Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.daemon_check_now))
+                        }
+                    }
+                }
+            }
+
+            // ── 卡片 6：怪物实验室收礼监控（默认 8 小时，约距上次收礼 24h 刷新） ────
+            DaemonCard(
+                icon = Icons.Outlined.Pets,
+                title = stringResource(R.string.daemon_monster_lab_title),
+            ) {
+                DaemonToggleRow(
+                    title = stringResource(R.string.daemon_monster_lab_enable),
+                    subtitle = stringResource(R.string.daemon_monster_lab_subtitle),
+                    checked = prefs.daemonMonsterLabEnabled,
+                    onCheckedChange = { viewModel.setDaemonMonsterLabEnabled(it) },
+                )
+                if (prefs.daemonMonsterLabEnabled) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = stringResource(R.string.daemon_interval_label),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            listOf(4, 8, 12, 24).forEach { hours ->
+                                FilterChip(
+                                    selected = prefs.daemonMonsterLabIntervalHours == hours,
+                                    onClick = { viewModel.setDaemonMonsterLabIntervalHours(hours) },
+                                    label = {
+                                        Text(
+                                            stringResource(R.string.daemon_monster_lab_interval_hours, hours),
+                                            style = MaterialTheme.typography.labelSmall,
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    val giftInfoText = if (monsterLabState.lastGiftAtMillis > 0L) {
+                        val lastGiftStr = dateTimeFmt.format(Date(monsterLabState.lastGiftAtMillis))
+                        val nextGiftStr = dateTimeFmt.format(
+                            Date(monsterLabState.lastGiftAtMillis + com.hv.pocket.feature.bazaar.domain.MonsterLabMonitorManager.GIFT_COOLDOWN_MS),
+                        )
+                        stringResource(R.string.daemon_monster_lab_last_gift, lastGiftStr, nextGiftStr)
+                    } else {
+                        stringResource(R.string.daemon_monster_lab_no_gift)
+                    }
+                    Text(
+                        text = giftInfoText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        val lastStr = if (monsterLabState.lastCheckedAtMillis > 0L) {
+                            stringResource(R.string.daemon_last_checked, timeFmt.format(Date(monsterLabState.lastCheckedAtMillis)))
+                        } else {
+                            stringResource(R.string.daemon_never_checked)
+                        }
+                        Text(
+                            text = lastStr,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedButton(
+                            onClick = { viewModel.checkMonsterLabNow() },
+                            enabled = !monsterLabState.isChecking,
+                        ) {
+                            if (monsterLabState.isChecking) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(6.dp))
+                            } else {
+                                Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                            }
                             Text(stringResource(R.string.daemon_check_now))
                         }
                     }

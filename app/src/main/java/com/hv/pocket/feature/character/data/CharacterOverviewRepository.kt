@@ -16,7 +16,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -94,6 +97,19 @@ class CharacterOverviewRepository @Inject constructor(
                 }
                 wasInBattle = inBattle
             }
+        }
+        // 统一监听世界切换（无论是主页地球图标、桌面快捷方式还是备份恢复），
+        // 只要主世界 <-> 异世界发生变化，立即清掉旧世界残影并强制拉取目标世界最新数据。
+        scope.launch {
+            preferencesRepository.prefs
+                .map { it.isekaiMode }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    needsRefresh = false
+                    hydrateFromCacheIfEmpty(forceApply = true)
+                    refreshAll(force = true)
+                }
         }
     }
 
@@ -201,7 +217,7 @@ class CharacterOverviewRepository @Inject constructor(
         activeCharacterFetchWorld = requestWorld
         _state.update { it.copy(isLoadingCharacter = true, errorMessageRes = null) }
         try {
-            val res = httpClient.get(HvHttpClient.rewriteUrlForWorld(CHARACTER_URL, requestWorld))
+            val res = httpClient.getInWorld(CHARACTER_URL, requestWorld)
             if (gen != characterFetchGeneration || preferencesRepository.prefs.first().isekaiMode != requestWorld) return
             if (!res.isSuccess) {
                 _state.update {
@@ -297,10 +313,13 @@ class CharacterOverviewRepository @Inject constructor(
     private suspend fun fetchCurrenciesInternal() = withContext(Dispatchers.Default) {
         val requestWorld = preferencesRepository.prefs.first().isekaiMode
         if (requestWorld) {
-            val result = httpClient.get("https://hentaiverse.org/isekai/?s=Bazaar&ss=is")
+            val result = httpClient.getInWorld("https://hentaiverse.org/?s=Bazaar&ss=is", isekai = true)
             if (result.isSuccess && preferencesRepository.prefs.first().isekaiMode == requestWorld) {
                 val credits = currencyParser.parseExchangePage(result.body).credits
-                _state.update { it.copy(currencies = CurrencyBalances(credits = credits ?: "-", updatedAtMillis = System.currentTimeMillis())) }
+                val updatedCurrencies = CurrencyBalances(credits = credits ?: "-", updatedAtMillis = System.currentTimeMillis())
+                _state.update { it.copy(currencies = updatedCurrencies) }
+                val latestPage = _state.value.page?.takeIf { it.matchesWorld(true) }
+                homeCacheStore.saveOverview(true, latestPage, updatedCurrencies)
             }
             return@withContext
         }

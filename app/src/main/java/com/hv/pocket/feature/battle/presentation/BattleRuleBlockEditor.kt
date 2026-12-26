@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -3337,6 +3338,7 @@ private fun ConditionToolboxSheet(
     Surface(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .zIndex(30f),
         color = MaterialTheme.colorScheme.background,
     ) {
@@ -3885,29 +3887,6 @@ private fun ConditionToolboxSheet(
                 }
             }
 
-            if (categoryIdx == 1 && effectTarget != 2 && effectMode == 1) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(btr(isZh, "剩余回合", "Turns Left"), style = MaterialTheme.typography.labelSmall)
-                    listOf(CompareOp.LTE, CompareOp.EQ, CompareOp.LT, CompareOp.GTE).forEach { op ->
-                        FilterChip(
-                            selected = durationOp == op,
-                            onClick = { durationOp = op },
-                            label = { Text(op.symbol, style = MaterialTheme.typography.labelSmall) },
-                        )
-                    }
-                    OutlinedTextField(
-                        value = durationTurns,
-                        onValueChange = { durationTurns = it.filter { ch -> ch.isDigit() } },
-                        singleLine = true,
-                        modifier = Modifier.width(68.dp),
-                    )
-                }
-            }
-
             // 带官方图标的状态选单或品类快捷选单（统一紧跟在所有层级/运算符下方、输入框上方）
             when {
                 categoryIdx == 9 -> Unit
@@ -4116,6 +4095,30 @@ private fun ConditionToolboxSheet(
                         placeholder = { Text(btr(isZh, "点选上方预设或输入自定义字符", "Pick a preset above or type a custom value")) },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            // 状态效果 → 剩余回合：置于状态备选与状态名输入框下方，先选状态再填回合数
+            if (categoryIdx == 1 && effectTarget != 2 && effectMode == 1) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(btr(isZh, "剩余回合", "Turns Left"), style = MaterialTheme.typography.labelSmall)
+                    listOf(CompareOp.LTE, CompareOp.EQ, CompareOp.LT, CompareOp.GTE).forEach { op ->
+                        FilterChip(
+                            selected = durationOp == op,
+                            onClick = { durationOp = op },
+                            label = { Text(op.symbol, style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                    OutlinedTextField(
+                        value = durationTurns,
+                        onValueChange = { durationTurns = it.filter { ch -> ch.isDigit() } },
+                        singleLine = true,
+                        modifier = Modifier.width(68.dp),
                     )
                 }
             }
@@ -4340,6 +4343,7 @@ private fun ActionToolboxSheet(
     Surface(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .zIndex(30f),
         color = MaterialTheme.colorScheme.background,
     ) {

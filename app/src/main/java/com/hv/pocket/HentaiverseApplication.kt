@@ -46,6 +46,9 @@ class HentaiverseApplication : Application(), Configuration.Provider {
     lateinit var mailMonitorManager: MailMonitorManager
 
     @Inject
+    lateinit var monsterLabMonitorManager: com.hv.pocket.feature.bazaar.domain.MonsterLabMonitorManager
+
+    @Inject
     lateinit var pendingMailQueueManager: PendingMailQueueManager
 
     @Inject
@@ -101,6 +104,7 @@ class HentaiverseApplication : Application(), Configuration.Provider {
         }
         newsMonitorManager.startMonitoring()
         mailMonitorManager.startMonitoring()
+        monsterLabMonitorManager.startMonitoring()
         SingletonImageLoader.setSafe { imageLoader }
     }
 

@@ -21,6 +21,8 @@ import com.hv.pocket.feature.battle.domain.BattleRule
 import com.hv.pocket.feature.bazaar.data.LotteryAutoRefresher
 import com.hv.pocket.feature.bazaar.domain.MailMonitorManager
 import com.hv.pocket.feature.bazaar.domain.MailMonitorState
+import com.hv.pocket.feature.bazaar.domain.MonsterLabMonitorManager
+import com.hv.pocket.feature.bazaar.domain.MonsterLabMonitorState
 import com.hv.pocket.feature.character.data.EquippedGearCache
 import com.hv.pocket.feature.character.data.EquippedWeaponSnapshot
 import com.hv.pocket.feature.character.domain.TrainingPlanManager
@@ -68,6 +70,7 @@ class SettingsViewModel @Inject constructor(
     private val webViewProxyManager: WebViewProxyManager,
     private val newsMonitorManager: NewsMonitorManager,
     private val mailMonitorManager: MailMonitorManager,
+    private val monsterLabMonitorManager: MonsterLabMonitorManager,
     private val trainingPlanManager: TrainingPlanManager,
     private val lotteryAutoRefresher: LotteryAutoRefresher,
     private val battleRuleRepository: BattleRuleRepository,
@@ -147,6 +150,9 @@ class SettingsViewModel @Inject constructor(
     /** 莫古力新邮件监控状态。 */
     val mailMonitorState: StateFlow<MailMonitorState> = mailMonitorManager.state
 
+    /** 怪物实验室收礼监控状态。 */
+    val monsterLabMonitorState: StateFlow<MonsterLabMonitorState> = monsterLabMonitorManager.state
+
     private val _watchedTrainingSnapshot = MutableStateFlow<Pair<String?, Long>>(null to 0L)
     val watchedTrainingSnapshot: StateFlow<Pair<String?, Long>> = _watchedTrainingSnapshot.asStateFlow()
 
@@ -164,6 +170,7 @@ class SettingsViewModel @Inject constructor(
     fun setEhBaseUrl(url: String) = viewModelScope.launch { repo.setEhBaseUrl(url) }
     fun setBattleBuffDisplay(mode: String) = viewModelScope.launch { repo.setBattleBuffDisplay(mode) }
     fun setBattleShowHitEffects(enabled: Boolean) = viewModelScope.launch { repo.setBattleShowHitEffects(enabled) }
+    fun setBattleShowSpikeHitEffects(enabled: Boolean) = viewModelScope.launch { repo.setBattleShowSpikeHitEffects(enabled) }
     fun setBattleShowMonsterHp(enabled: Boolean) = viewModelScope.launch { repo.setBattleShowMonsterHp(enabled) }
     fun setBattleShortenMonsterHpBars(enabled: Boolean) = viewModelScope.launch { repo.setBattleShortenMonsterHpBars(enabled) }
     fun setBattleShowStatusBar(enabled: Boolean) = viewModelScope.launch { repo.setBattleShowStatusBar(enabled) }
@@ -243,6 +250,27 @@ class SettingsViewModel @Inject constructor(
 
     fun checkMailNow() = viewModelScope.launch {
         mailMonitorManager.checkMailNow(force = true)
+    }
+
+    fun setDaemonMonsterLabEnabled(enabled: Boolean) = viewModelScope.launch {
+        repo.setDaemonMonsterLabEnabled(enabled)
+        if (enabled) {
+            monsterLabMonitorManager.scheduleNextBackgroundCheck(prefs.value.daemonMonsterLabIntervalHours.toLong())
+        } else {
+            monsterLabMonitorManager.cancelBackgroundCheck()
+        }
+    }
+
+    fun setDaemonMonsterLabIntervalHours(hours: Int) = viewModelScope.launch {
+        val safe = hours.coerceIn(1, 24)
+        repo.setDaemonMonsterLabIntervalHours(safe)
+        if (prefs.value.daemonMonsterLabEnabled) {
+            monsterLabMonitorManager.scheduleNextBackgroundCheck(safe.toLong())
+        }
+    }
+
+    fun checkMonsterLabNow() = viewModelScope.launch {
+        monsterLabMonitorManager.checkMonsterLabNow(force = true)
     }
 
     fun saveProxy(
