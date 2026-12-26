@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>APP 教程 · HV Pocket</title>
+  <link rel="icon" href="../assets/app-icon.png" type="image/png">
+  <link rel="stylesheet" href="../assets/site.css">
+  <link rel="stylesheet" href="../assets/rule-blocks.css">
+  <script defer src="../assets/site.js"></script>
+  <script defer src="../assets/rule-blocks.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-bar">
+      <a class="brand" href="../">
+        <span class="brand-icon-slot"><img src="../assets/app-icon.png" alt="HV Pocket" width="36" height="36"></span>
+        <span>HV Pocket</span>
+      </a>
+      <nav class="main-nav" aria-label="主要导航">
+        <a href="../" data-zh="主页" data-en="Home">主页</a>
+        <a href="../screenshots/" data-zh="功能截图" data-en="Screenshots">功能截图</a>
+        <a href="../changelog/" data-zh="更新日志" data-en="Changelog">更新日志</a>
+        <a href="../guide/" data-zh="HV 教程" data-en="HV Guide">HV 教程</a>
+        <a href="./" aria-current="page" data-zh="APP 教程" data-en="APP Guide">APP 教程</a>
+        <a href="../presets/" data-zh="规则分享" data-en="Presets">规则分享</a>
+      </nav>
+      <div class="header-tools">
+        <a class="icon-btn" href="https://t.me/HV_Pocket" target="_blank" rel="noopener noreferrer">Telegram</a>
+        <button id="lang-toggle" class="icon-btn" type="button">EN</button>
+        <button id="theme-toggle" class="icon-btn" type="button">☀️</button>
+        <a class="icon-btn" href="https://github.com/1235789gzy1/HV-Pocket" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="section wrap">
+      <div class="section-head">
+        <h2 data-zh="HV Pocket 使用与规则教程" data-en="HV Pocket App &amp; Rule Guide">HV Pocket 使用与规则教程</h2>
+        <p data-zh="手把手带你用好 HV Pocket 的可视化条件积木引擎，避开常见配置误区；页面内的积木均支持点击右上角一键复制 JSON 直接导入 APP。"
+           data-en="Learn how to build reliable battle rules with HV Pocket's visual block engine. Every block below has a top-right Copy JSON button for 1-tap import into the app.">
+          手把手带你用好 HV Pocket 的可视化条件积木引擎，避开常见配置误区；页面内的积木均支持点击右上角一键复制 JSON 直接导入 APP。
+        </p>
+      </div>
+
+      <div class="guide-layout">
+        <aside class="guide-toc">
+          <h3 data-zh="目录" data-en="Contents">目录</h3>
+          <a href="#attack-last" data-zh="1. 铁律：所有攻击条件放最后" data-en="1. Golden Rule: Attacks Go Last">1. 铁律：所有攻击条件放最后</a>
+          <a href="#channeling-regen" data-zh="2. 实战：引导下的细胞活化永续" data-en="2. Example: Perpetual Regen on Channeling">2. 实战：引导下的细胞活化永续</a>
+        </aside>
+
+        <div class="guide-article">
+          <article class="guide-block" id="attack-last">
+            <h2 data-zh="1. 铁律：所有攻击条件必须放在最后！" data-en="1. Golden Rule: Always Put Attack Rules Last!">1. 铁律：所有攻击条件必须放在最后！</h2>
+
+            <div class="guide-quote"
+                 data-zh="⚠️ 最容易犯的错：把「普通攻击 / 输出法术」放在了补 Buff、治疗或续杯积木的前面！"
+                 data-en="⚠️ Most common mistake: placing Attack / damage spells above buff upkeep, healing, or Channeling refresh blocks!">
+              ⚠️ 最容易犯的错：把「普通攻击 / 输出法术」放在了补 Buff、治疗或续杯积木的前面！
+            </div>
+
+            <ul>
+              <li data-zh="条件积木引擎是「自上而下」逐条评估的：一旦某条子规则条件满足并执行了动作（例如「始终满足 → 普通攻击」），本回合的行动就已经决定了，排在它下面的所有积木都不会再被执行。"
+                  data-en="The rule engine evaluates blocks strictly top-to-bottom: once a block matches and executes an action (such as Always True → Attack), the turn is decided and every block below it is skipped.">
+                条件积木引擎是「自上而下」逐条评估的：一旦某条子规则条件满足并执行了动作（例如「始终满足 → 普通攻击」），本回合的行动就已经决定了，排在它下面的所有积木都不会再被执行。
+              </li>
+              <li data-zh="推荐的从上到下排列顺序：① 紧急保命（低血停循环 / 吃药 / 治疗） → ② 补 Buff 与引导续杯（细胞活化、保护、加速等） → ③ 给怪上 Debuff（陷危、虚弱等） → ④ 兜底攻击（普通攻击 / 元素输出法术）。"
+                  data-en="Recommended top-to-bottom priority: ① Emergency survival (low HP stop/heal) → ② Buff upkeep &amp; Channeling refresh → ③ Enemy debuffs (Imperil, Weaken) → ④ Fallback attack / damage spells.">
+                推荐的从上到下排列顺序：① 紧急保命（低血停循环 / 吃药 / 治疗） → ② 补 Buff 与引导续杯（细胞活化、保护、加速等） → ③ 给怪上 Debuff（陷危、虚弱等） → ④ 兜底攻击（普通攻击 / 元素输出法术）。
+              </li>
+            </ul>
+          </article>
+
+          <article class="guide-block" id="channeling-regen">
+            <h2 data-zh="2. 实战：如何做到「引导（Channeling）」下的细胞活化永续？" data-en="2. Example: Perpetual Regen via Channeling">2. 实战：如何做到「引导（Channeling）」下的细胞活化永续？</h2>
+
+            <p data-zh="很多玩家（包括作者自己）刚开始配「引导免费续杯」时，最容易同时踩中两个坑："
+               data-en="When configuring Channeling-based buff upkeep, two pitfalls frequently happen together:">
+              很多玩家（包括作者自己）刚开始配「引导免费续杯」时，最容易同时踩中两个坑：
+            </p>
+            <ul>
+              <li data-zh="坑 ①：把「始终满足 → 普通攻击」放到了「细胞活化」上面——结果每回合一上来直接平 A，下面的补 Buff 积木永远轮不到执行。"
+                  data-en="Pitfall #1: Placing 'Always True → Attack' above your Regen blocks—the engine attacks immediately every turn and never reaches the buff blocks below.">
+                坑 ①：把「始终满足 → 普通攻击」放到了「细胞活化」上面——结果每回合一上来直接平 A，下面的补 Buff 积木永远轮不到执行。
+              </li>
+              <li data-zh="坑 ②：把「自身 是 引导 且 自身细胞活化 &lt;= 40T」错误地嵌套在了「自身 否 细胞活化」里面——当你身上已经有细胞活化（例如还剩 25T）且触发引导时，外层的「自身 否 细胞活化」直接就不成立，根本进不到内层去续杯！"
+                  data-en="Pitfall #2: Nesting 'Self is Channeling AND Regen <= 40T' inside 'Self has NO Regen'—when Regen is still active (e.g. 25T left), the outer condition fails, so the inner refresh never triggers!">
+                坑 ②：把「自身 是 引导 且 自身细胞活化 &lt;= 40T」错误地嵌套在了「自身 否 细胞活化」里面——当你身上已经有细胞活化（例如还剩 25T）且触发引导时，外层的「自身 否 细胞活化」直接就不成立，根本进不到内层去续杯！
+              </li>
+            </ul>
+
+            <p data-zh="正确写法非常简单：把「断档补细胞活化」和「引导且剩余 ≤ 40T 免费刷新」写成两条平级子规则，放在「保命」下面、「兜底攻击」上面。点击下方积木右上角的「📋 复制 JSON」，即可在 APP 的「战斗设置 → 快捷按钮 / 战斗规则 → 导入」中直接粘贴使用："
+               data-en="The fix is simple: keep 'cast when missing' and 'refresh when Channeling &amp; <= 40T' as two sibling Sub-If blocks placed below survival checks and above your fallback attack block. Click 'Copy JSON' at the top-right below to import it directly into HV Pocket:">
+              正确写法非常简单：把「断档补细胞活化」和「引导且剩余 ≤ 40T 免费刷新」写成两条平级子规则，放在「保命」下面、「兜底攻击」上面。点击下方积木右上角的「📋 复制 JSON」，即可在 APP 的「战斗设置 → 快捷按钮 / 战斗规则 → 导入」中直接粘贴使用：
+            </p>
+
+            <script type="application/json" class="hv-rule-json" data-expanded="true">
+            {
+              "id": "guide_warrior_channeling_regen",
+              "name": "⚔️ 战士清轮（含引导永续细胞活化）",
+              "enabled": true,
+              "logic": "ALL",
+              "triggerKind": "CUSTOM_BUTTON",
+              "buttonLabel": "⚔️ 战士清轮",
+              "buttonGestureMode": "TAP_COUNT",
+              "buttonTapCount": 1,
+              "repeatInRound": true,
+              "conditions": [
+                { "type": "enemy_count", "op": "GT", "count": 0 }
+              ],
+              "childRules": [
+                {
+                  "id": "guide_low_hp_stop",
+                  "name": "低血停循环警告",
+                  "enabled": true,
+                  "logic": "ALL",
+                  "conditions": [
+                    { "type": "player_vital", "vital": "HP", "op": "LT", "percent": 30 }
+                  ],
+                  "actions": [
+                    { "type": "stop_all_loops", "message": "" },
+                    { "type": "gui_alert", "title": "血量过低警告", "message": "当前生命值低于 30%，已停止半自动循环，请及时治疗！", "severity": "WARNING" }
+                  ]
+                },
+                {
+                  "id": "guide_regen_missing",
+                  "name": "细胞活化断档时补上",
+                  "enabled": true,
+                  "logic": "ALL",
+                  "conditions": [
+                    { "type": "player_effect", "effectName": "Regen", "negated": true }
+                  ],
+                  "actions": [
+                    { "type": "cast_skill", "skillQuery": "Regen" }
+                  ]
+                },
+                {
+                  "id": "guide_regen_channeling_refresh",
+                  "name": "引导状态下永续刷新细胞活化",
+                  "enabled": true,
+                  "logic": "ALL",
+                  "conditions": [
+                    { "type": "player_effect", "effectName": "Channeling", "negated": false },
+                    { "type": "player_effect_duration", "effectName": "Regen", "op": "LTE", "turns": 40 }
+                  ],
+                  "actions": [
+                    { "type": "cast_skill", "skillQuery": "Regen" }
+                  ]
+                },
+                {
+                  "id": "guide_attack_fallback",
+                  "name": "最后兜底：开灵动架势 + 普通攻击",
+                  "enabled": true,
+                  "logic": "ALL",
+                  "conditions": [],
+                  "childRules": [
+                    {
+                      "id": "guide_spirit_stance",
+                      "name": "满斗气开灵动架势",
+                      "enabled": true,
+                      "logic": "ALL",
+                      "conditions": [
+                        { "type": "player_spirit_active", "negated": true },
+                        { "type": "player_vital", "vital": "OVERCHARGE", "op": "GTE", "percent": 100 }
+                      ],
+                      "actions": [
+                        { "type": "basic_action", "mode": "spirit" }
+                      ]
+                    }
+                  ],
+                  "actions": [
+                    { "type": "basic_action", "mode": "attack", "targetFilter": { "type": "lowest_hp" } }
+                  ]
+                }
+              ],
+              "actions": []
+            }
+            </script>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <span data-zh="HV Pocket · 与 Antigravity 共同打造" data-en="HV Pocket · Co-built with Antigravity">HV Pocket · 与 Antigravity 共同打造</span>
+      <div class="footer-links">
+        <a href="../" data-zh="主页" data-en="Home">主页</a>
+        <a href="../screenshots/" data-zh="功能截图" data-en="Screenshots">功能截图</a>
+        <a href="../changelog/" data-zh="更新日志" data-en="Changelog">更新日志</a>
+        <a href="../guide/" data-zh="HV 教程" data-en="HV Guide">HV 教程</a>
+        <a href="../presets/" data-zh="规则分享" data-en="Presets">规则分享</a>
+        <a href="https://t.me/HV_Pocket" target="_blank" rel="noopener noreferrer" data-zh="Telegram 频道" data-en="Telegram Channel">Telegram 频道</a>
+        <a href="https://t.me/HV_Pocket_Chat" target="_blank" rel="noopener noreferrer" data-zh="Telegram 交流群" data-en="Telegram Group">Telegram 交流群</a>
+        <a href="https://github.com/1235789gzy1/HV-Pocket" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,352 @@
+/* ==========================================================================
+   HV Pocket Web Condition Block Renderer (1:1 Android APP BattleRuleBlockEditor)
+   ========================================================================== */
+
+.hv-rule-group {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.hv-rule-card {
+  position: relative;
+  border-radius: 14px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.22));
+  background: var(--surface, #141927);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.16);
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+
+:root[data-theme="light"] .hv-rule-card {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.06);
+}
+
+/* Header bar (like a code block header with top-right Copy button) */
+.hv-rule-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border, rgba(148, 163, 184, 0.16));
+  background: rgba(148, 163, 184, 0.06);
+}
+
+.hv-rule-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hv-rule-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text, #eef2ff);
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+:root[data-theme="light"] .hv-rule-title {
+  color: #0f172a;
+}
+
+.hv-rule-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.hv-rule-tag-gesture {
+  background: rgba(91, 110, 245, 0.18);
+  color: #93a4ff;
+}
+
+:root[data-theme="light"] .hv-rule-tag-gesture {
+  background: rgba(91, 110, 245, 0.12);
+  color: #4353d6;
+}
+
+.hv-rule-tag-loop {
+  background: rgba(0, 131, 143, 0.24);
+  color: #64ffda;
+}
+
+:root[data-theme="light"] .hv-rule-tag-loop {
+  background: rgba(0, 131, 143, 0.14);
+  color: #006972;
+}
+
+.hv-rule-tag-button {
+  background: rgba(153, 102, 255, 0.18);
+  color: #c4b5fd;
+}
+
+:root[data-theme="light"] .hv-rule-tag-button {
+  background: rgba(124, 58, 237, 0.12);
+  color: #6d28d9;
+}
+
+.hv-rule-tag-disabled {
+  background: rgba(211, 47, 47, 0.2);
+  color: #fca5a5;
+}
+
+:root[data-theme="light"] .hv-rule-tag-disabled {
+  background: rgba(211, 47, 47, 0.12);
+  color: #b91c1c;
+}
+
+/* Top-right Copy JSON button (code-block style) */
+.hv-rule-copy-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.26));
+  background: var(--surface-2, rgba(255, 255, 255, 0.06));
+  color: var(--text, #e2e8f0);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+
+:root[data-theme="light"] .hv-rule-copy-btn {
+  background: #ffffff;
+  color: #334155;
+  border-color: rgba(15, 23, 42, 0.16);
+}
+
+.hv-rule-copy-btn:hover {
+  border-color: #5b6ef5;
+  color: #818cf8;
+}
+
+:root[data-theme="light"] .hv-rule-copy-btn:hover {
+  color: #4353d6;
+  background: #eef2ff;
+}
+
+.hv-rule-copy-btn:active {
+  transform: scale(0.97);
+}
+
+.hv-rule-copy-btn.is-copied {
+  border-color: #22c55e;
+  background: rgba(34, 197, 94, 0.16);
+  color: #4ade80;
+}
+
+:root[data-theme="light"] .hv-rule-copy-btn.is-copied {
+  background: rgba(22, 163, 74, 0.12);
+  color: #15803d;
+}
+
+.hv-rule-card-body {
+  padding: 10px 12px 12px;
+}
+
+/* C-Block node (1:1 Scratch-style nested container from BattleRuleBlockEditor.kt) */
+.hv-cblock {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  --c-bg: #e69b00;
+  --c-border: #b87800;
+  --c-tint: rgba(230, 155, 0, 0.08);
+}
+
+.hv-cblock.depth-0 {
+  --c-bg: #e69b00;
+  --c-border: #b87800;
+  --c-tint: rgba(230, 155, 0, 0.08);
+}
+
+.hv-cblock.depth-1 {
+  --c-bg: #ec7a1c;
+  --c-border: #bc5a0b;
+  --c-tint: rgba(236, 122, 28, 0.08);
+}
+
+.hv-cblock.depth-2 {
+  --c-bg: #d95b26;
+  --c-border: #a83e13;
+  --c-tint: rgba(217, 91, 38, 0.08);
+}
+
+.hv-cblock.is-loop {
+  --c-bg: #00838f;
+  --c-border: #005662;
+  --c-tint: rgba(0, 131, 143, 0.10);
+}
+
+.hv-cblock.is-disabled {
+  --c-bg: #616161;
+  --c-border: #424242;
+  --c-tint: rgba(97, 97, 97, 0.08);
+}
+
+.hv-cblock-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 9px 9px 7px 0;
+  background: var(--c-bg);
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.hv-cblock-kw {
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.hv-cblock-always {
+  font-weight: 500;
+  opacity: 0.92;
+}
+
+.hv-cblock-logic {
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0.92;
+  padding: 0 2px;
+}
+
+.hv-cond-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.22);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.hv-cond-pill.is-disabled-cond {
+  background: #d32f2f;
+}
+
+/* Spine + tinted inner body */
+.hv-cblock-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 4px 6px 14px;
+  background: var(--c-tint);
+  border-left: 7px solid var(--c-bg);
+}
+
+.hv-cblock.is-disabled > .hv-cblock-body {
+  opacity: 0.56;
+}
+
+.hv-cblock-foot {
+  height: 7px;
+  border-radius: 0 0 8px 8px;
+  background: var(--c-bg);
+}
+
+/* Action blocks */
+.hv-action-block {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  border: 1px solid transparent;
+  word-break: break-word;
+}
+
+.hv-action-skill {
+  background: #4c97ff;
+  border-color: #2d72d2;
+}
+
+.hv-action-item {
+  background: #9966ff;
+  border-color: #723cd9;
+}
+
+.hv-action-basic {
+  background: #4cb854;
+  border-color: #2f8e37;
+}
+
+.hv-action-alert {
+  background: #e85a6a;
+  border-color: #be3646;
+}
+
+/* Expand/collapse toggle bar for large trees */
+.hv-cblock-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  padding: 5px 10px;
+  border: none;
+  border-radius: 7px;
+  background: rgba(91, 110, 245, 0.18);
+  color: var(--text, #e0e7ff);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease;
+}
+
+:root[data-theme="light"] .hv-cblock-toggle {
+  background: rgba(91, 110, 245, 0.12);
+  color: #3730a3;
+}
+
+.hv-cblock-toggle:hover {
+  background: rgba(91, 110, 245, 0.28);
+}
+
+.hv-cblock-more-hint {
+  font-size: 11.5px;
+  color: var(--muted, #94a3b8);
+  padding: 2px 4px;
+}
+
+.hv-rule-error {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.12);
+  color: #fca5a5;
+  font-size: 13px;
+}
+
+:root[data-theme="light"] .hv-rule-error {
+  color: #b91c1c;
+}

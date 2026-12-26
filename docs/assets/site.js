@@ -32,6 +32,7 @@
     if (langBtn) {
       langBtn.textContent = lang === 'zh' ? 'EN' : '中文';
     }
+    window.dispatchEvent(new CustomEvent('hvapp-lang-change', { detail: lang }));
   }
 
   function pickReleaseApk(release) {

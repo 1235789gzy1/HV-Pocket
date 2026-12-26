@@ -2,7 +2,6 @@ name: Android CI & APK Build
 
 on:
   push:
-    branches: [ main, master ]
     tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
@@ -135,7 +134,7 @@ jobs:
           GITHUB_SHA: ${{ github.sha }}
         run: |
           python3 - <<'PY'
-          import glob, html, os, subprocess, sys
+          import glob, html, json, os, re, subprocess, sys, urllib.request
 
           if not os.environ.get("TELEGRAM_BOT_TOKEN") or not os.environ.get("TELEGRAM_CHAT_ID"):
               print("Telegram secrets not configured; skipping Telegram upload.")
@@ -163,12 +162,84 @@ jobs:
               else f"https://github.com/{repo}/commit/{short_sha}"
           )
 
+          def fetch_release_body():
+              if not is_tag or not os.environ.get("GITHUB_TOKEN"):
+                  return ""
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}/releases/tags/{ref_name}",
+                  headers={
+                      "Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}",
+                      "Accept": "application/vnd.github+json",
+                      "User-Agent": "hv-pocket-ci",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=15) as resp:
+                      return json.loads(resp.read().decode("utf-8")).get("body") or ""
+              except Exception as e:
+                  print(f"Warn: failed to fetch release body: {e}")
+                  return ""
+
+          def extract_concise_titles_html(md_body):
+              """提取更新日志中的分节标题与每条的简短标题（去掉冒号后的详细描述），转成 Telegram HTML。"""
+              out = []
+              for raw in md_body.splitlines():
+                  line = raw.rstrip()
+                  stripped = line.strip()
+                  if not stripped:
+                      continue
+                  if stripped.startswith("### 安装说明") or stripped.startswith("### Install"):
+                      break
+                  if stripped.startswith("## "):
+                      continue
+                  if stripped.startswith("### "):
+                      heading = stripped[4:].strip()
+                      if out:
+                          out.append("")
+                      out.append(f"<b>{html.escape(heading, quote=False)}</b>")
+                      continue
+                  m = re.match(r"^(\s*)-\s+(.*)$", line)
+                  if not m:
+                      continue
+                  indent = len(m.group(1))
+                  content = m.group(2).strip()
+                  # 优先取 **加粗标题**，否则截断到中英文冒号之前
+                  bold_m = re.match(r"^\*\*(.+?)\*\*", content)
+                  if bold_m:
+                      title = bold_m.group(1).strip()
+                  else:
+                      title = re.split(r"[：:]", content, maxsplit=1)[0].strip()
+                  # 去掉反引号
+                  title = title.replace("`", "")
+                  if not title:
+                      continue
+                  prefix = "  - " if indent >= 2 else "• "
+                  out.append(f"{prefix}{html.escape(title, quote=False)}")
+              return out
+
           size_mb = os.path.getsize(apk_path) / (1024 * 1024)
           header_plain = f"HV Pocket {version_label} (arm64-v8a, {size_mb:.2f} MB)"
           header_html = f"<b>{html.escape(header_plain, quote=False)}</b>"
           link_label = "查看详细更新日志" if is_tag else f"查看提交 {short_sha}"
           link_html = f'<a href="{html.escape(release_url, quote=True)}">{html.escape(link_label, quote=False)}</a>'
-          caption_html = f"{header_html}\n\n{link_html}"
+
+          body_lines = extract_concise_titles_html(fetch_release_body()) if is_tag else []
+          # Telegram sendDocument caption 上限 1024 字符（按可见文本与标签留足余量）
+          max_len = 980
+          if body_lines:
+              kept = []
+              base_len = len(header_html) + len(link_html) + 8
+              used = base_len
+              for ln in body_lines:
+                  add = len(ln) + 1
+                  if used + add > max_len:
+                      kept.append("…")
+                      break
+                  kept.append(ln)
+                  used += add
+              caption_html = f"{header_html}\n\n" + "\n".join(kept) + f"\n\n{link_html}"
+          else:
+              caption_html = f"{header_html}\n\n{link_html}"
 
           url = f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}/sendDocument"
           res = subprocess.run(
