@@ -170,7 +170,7 @@
       prefixes: ['Charged', 'Frugal', ...RES_PREFIXES],
       suffixes: [
         'of the Elementalist', 'of the Heaven-sent', 'of the Demon-fiend', 'of the Curse-weaver',
-        'of the Earth-walker', 'of the Arcanist', 'of Protection', 'of Warding', 'of Negation',
+        'of the Earth-walker', 'of the Arcanist', 'of Protection', 'of Warding',
         'of the Fox', 'of the Owl', ...RES_SUFFIXES,
       ],
     },
@@ -180,7 +180,7 @@
       prefixes: ['Charged', 'Frugal', ...RES_PREFIXES],
       suffixes: [
         'of the Elementalist', 'of the Heaven-sent', 'of the Demon-fiend', 'of the Curse-weaver',
-        'of the Earth-walker', 'of the Arcanist', 'of Protection', 'of Warding', 'of Negation',
+        'of the Earth-walker', 'of the Arcanist', 'of Protection', 'of Warding',
         'of the Fox', 'of the Owl', ...RES_SUFFIXES,
       ],
     },
@@ -190,7 +190,7 @@
       prefixes: ['Charged', 'Frugal', ...RES_PREFIXES],
       suffixes: [
         'of the Elementalist', 'of the Heaven-sent', 'of the Demon-fiend', 'of the Curse-weaver',
-        'of the Earth-walker', 'of the Arcanist', 'of Protection', 'of Warding', 'of Negation',
+        'of the Earth-walker', 'of the Arcanist', 'of Protection', 'of Warding',
         ...RES_SUFFIXES,
       ],
     },
@@ -201,7 +201,7 @@
       suffixes: [
         'of Surtr', 'of Niflheim', 'of Mjolnir', 'of Freyr', 'of Heimdall', 'of Fenrir',
         'of the Elementalist', 'of the Heaven-sent', 'of the Demon-fiend', 'of the Arcanist',
-        'of Protection', 'of Warding', 'of Negation', 'of the Fox', 'of the Owl', ...RES_SUFFIXES,
+        'of Warding', 'of the Fox', 'of the Owl', ...RES_SUFFIXES,
       ],
     },
     {
