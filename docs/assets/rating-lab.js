@@ -158,7 +158,7 @@
         { en: 'Buckler', zh: '小圆盾' }, { en: 'Kite Shield', zh: '鸢盾' },
         { en: 'Force Shield', zh: '力场盾' }, { en: 'Tower Shield', zh: '塔盾' },
       ],
-      prefixes: ['Mithril', 'Reinforced', 'Shielding', 'Agile', 'Ethereal', ...RES_PREFIXES],
+      prefixes: ['Mithril', 'Reinforced', 'Shielding', 'Agile', ...RES_PREFIXES],
       suffixes: [
         'of Barrier', 'of Protection', 'of Warding', 'of Dampening', 'of Stoneskin',
         'of Deflection', 'of Negation', 'of the Turtle', ...RES_SUFFIXES,
@@ -167,7 +167,7 @@
     {
       id: 'Cotton', group: 'cloth', groupZh: '布甲·棉布', material: 'Cotton', materialZh: '棉布',
       items: CLOTH_SLOTS.map(s => ({ en: `Cotton ${s.en}`, zh: `棉布${s.zh}`, slot: s.en })),
-      prefixes: ['Charged', 'Frugal', 'Ethereal', ...RES_PREFIXES],
+      prefixes: ['Charged', 'Frugal', ...RES_PREFIXES],
       suffixes: [
         'of the Elementalist', 'of the Heaven-sent', 'of the Demon-fiend', 'of the Curse-weaver',
         'of the Earth-walker', 'of the Arcanist', 'of Protection', 'of Warding', 'of Negation',
@@ -177,7 +177,7 @@
     {
       id: 'Gossamer', group: 'cloth', groupZh: '布甲·薄纱', material: 'Gossamer', materialZh: '薄纱',
       items: CLOTH_SLOTS.map(s => ({ en: `Gossamer ${s.en}`, zh: `薄纱${s.zh}`, slot: s.en })),
-      prefixes: ['Charged', 'Frugal', 'Ethereal', ...RES_PREFIXES],
+      prefixes: ['Charged', 'Frugal', ...RES_PREFIXES],
       suffixes: [
         'of the Elementalist', 'of the Heaven-sent', 'of the Demon-fiend', 'of the Curse-weaver',
         'of the Earth-walker', 'of the Arcanist', 'of Protection', 'of Warding', 'of Negation',
@@ -187,7 +187,7 @@
     {
       id: 'Silk', group: 'cloth', groupZh: '布甲·铁丝', material: 'Ironsilk', materialZh: '铁丝',
       items: CLOTH_SLOTS.map(s => ({ en: `Ironsilk ${s.en}`, zh: `铁丝${s.zh}`, slot: s.en })),
-      prefixes: ['Charged', 'Frugal', 'Reinforced', 'Ethereal', ...RES_PREFIXES],
+      prefixes: ['Charged', 'Frugal', ...RES_PREFIXES],
       suffixes: [
         'of the Elementalist', 'of the Heaven-sent', 'of the Demon-fiend', 'of the Curse-weaver',
         'of the Earth-walker', 'of the Arcanist', 'of Protection', 'of Warding', 'of Negation',
@@ -197,7 +197,7 @@
     {
       id: 'Phase', group: 'cloth', groupZh: '布甲·相位', material: 'Phase', materialZh: '相位',
       items: CLOTH_SLOTS.map(s => ({ en: `Phase ${s.en}`, zh: `相位${s.zh}`, slot: s.en })),
-      prefixes: ['Radiant', 'Mystic', 'Charged', 'Frugal', 'Ethereal', ...RES_PREFIXES],
+      prefixes: ['Radiant', 'Mystic', 'Charged', 'Frugal', ...RES_PREFIXES],
       suffixes: [
         'of Surtr', 'of Niflheim', 'of Mjolnir', 'of Freyr', 'of Heimdall', 'of Fenrir',
         'of the Elementalist', 'of the Heaven-sent', 'of the Demon-fiend', 'of the Arcanist',
@@ -207,7 +207,7 @@
     {
       id: 'Leather', group: 'light', groupZh: '轻甲·皮革', material: 'Leather', materialZh: '皮革',
       items: LIGHT_SLOTS.map(s => ({ en: `Leather ${s.en}`, zh: `皮革${s.zh}`, slot: s.en })),
-      prefixes: ['Agile', 'Reinforced', 'Mithril', 'Ethereal', ...RES_PREFIXES],
+      prefixes: ['Agile', 'Reinforced', ...RES_PREFIXES],
       suffixes: [
         'of the Shadowdancer', 'of Fleet', 'of Protection',
         'of Warding', 'of Dampening', 'of Stoneskin', 'of Deflection', 'of Negation',
@@ -218,7 +218,7 @@
     {
       id: 'Kevlar', group: 'light', groupZh: '轻甲·凯夫拉', material: 'Kevlar', materialZh: '凯夫拉',
       items: LIGHT_SLOTS.map(s => ({ en: `Kevlar ${s.en}`, zh: `凯夫拉${s.zh}`, slot: s.en })),
-      prefixes: ['Agile', 'Savage', 'Reinforced', 'Mithril', 'Ethereal', ...RES_PREFIXES],
+      prefixes: ['Agile', 'Reinforced', ...RES_PREFIXES],
       suffixes: [
         'of the Shadowdancer', 'of Fleet', 'of Protection',
         'of Warding', 'of Dampening', 'of Stoneskin', 'of Deflection', 'of Negation',
@@ -228,7 +228,7 @@
     {
       id: 'Shade', group: 'light', groupZh: '轻甲·暗影', material: 'Shade', materialZh: '暗影',
       items: LIGHT_SLOTS.map(s => ({ en: `Shade ${s.en}`, zh: `暗影${s.zh}`, slot: s.en })),
-      prefixes: ['Savage', 'Agile', 'Reinforced', 'Mithril', 'Ethereal', ...RES_PREFIXES],
+      prefixes: ['Savage', 'Agile', 'Reinforced', ...RES_PREFIXES],
       suffixes: [
         'of the Shadowdancer', 'of Fleet', 'of Protection',
         'of Warding', 'of Negation', 'of the Arcanist', 'of the Raccoon', 'of the Cheetah',
@@ -238,7 +238,7 @@
     {
       id: 'Chainmail', group: 'heavy', groupZh: '重甲·锁链', material: 'Chainmail', materialZh: '锁链',
       items: HEAVY_SLOTS.map(s => ({ en: `Chainmail ${s.en}`, zh: `锁链${s.zh}`, slot: s.en })),
-      prefixes: ['Mithril', 'Reinforced', 'Shielding', 'Ethereal', ...RES_PREFIXES],
+      prefixes: ['Mithril', 'Reinforced', 'Shielding', ...RES_PREFIXES],
       suffixes: [
         'of Protection', 'of Warding', 'of Dampening', 'of Stoneskin', 'of Deflection',
         'of Negation', 'of the Turtle', 'of the Ox', ...RES_SUFFIXES,
@@ -247,7 +247,7 @@
     {
       id: 'Plate', group: 'heavy', groupZh: '重甲·板甲', material: 'Plate', materialZh: '板甲',
       items: HEAVY_SLOTS.map(s => ({ en: `Plate ${s.en}`, zh: `板甲${s.zh}`, slot: s.en })),
-      prefixes: ['Mithril', 'Reinforced', 'Shielding', 'Ethereal', ...RES_PREFIXES],
+      prefixes: ['Mithril', 'Reinforced', 'Shielding', ...RES_PREFIXES],
       suffixes: [
         'of Protection', 'of Warding', 'of Dampening', 'of Stoneskin', 'of Deflection',
         'of Negation', 'of the Turtle', 'of the Ox', 'of the Hulk', ...RES_SUFFIXES,
@@ -256,7 +256,7 @@
     {
       id: 'Power', group: 'heavy', groupZh: '重甲·动力', material: 'Power', materialZh: '动力',
       items: POWER_SLOTS.map(s => ({ en: `Power ${s.en}`, zh: `动力${s.zh}`, slot: s.en })),
-      prefixes: ['Savage', 'Mithril', 'Reinforced', 'Shielding', 'Ethereal', ...RES_PREFIXES],
+      prefixes: ['Savage', 'Mithril', 'Reinforced', 'Shielding', ...RES_PREFIXES],
       suffixes: [
         'of Protection', 'of Warding', 'of Dampening', 'of Stoneskin', 'of Deflection',
         'of Negation', 'of the Turtle', 'of the Ox', 'of the Hulk', ...RES_SUFFIXES,
