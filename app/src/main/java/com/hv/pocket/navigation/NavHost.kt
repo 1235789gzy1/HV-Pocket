@@ -1,5 +1,7 @@
 package com.hv.pocket.navigation
 
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -28,6 +30,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,9 +39,11 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
@@ -67,6 +73,7 @@ import androidx.navigation.navArgument
 import androidx.navigation.navDeepLink
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hv.pocket.BuildConfig
 import com.hv.pocket.R
 import kotlinx.coroutines.delay
 import com.hv.pocket.feature.auth.presentation.LoginScreen
@@ -192,6 +199,7 @@ fun HentaiverseNavHost(
     val notifPreBattleCheck by mainViewModel.preBattleCheck.collectAsStateWithLifecycle()
     val notifEnteringEncounter by mainViewModel.isEnteringEncounter.collectAsStateWithLifecycle()
     val mailMonitorState by mainViewModel.mailMonitorState.collectAsStateWithLifecycle()
+    val autoUpdateRelease by mainViewModel.autoUpdateRelease.collectAsStateWithLifecycle()
     var showNotifEncounterPreBattle by remember { mutableStateOf(false) }
     // 邮件直达优先权（高于战斗页面，方便测试战斗过程中收发邮件）
     var mailPriorityOverride by remember { mutableStateOf(pendingOpenMailToken > 0L) }
@@ -263,6 +271,93 @@ fun HentaiverseNavHost(
                 launchSingleTop = true
             }
         }
+    }
+
+    // 启动进入主界面后静默自动检测更新（6 小时冷却，战斗中不打扰）
+    LaunchedEffect(currentDestination?.route, inBattle) {
+        val curRoute = currentDestination?.route ?: return@LaunchedEffect
+        if (inBattle) return@LaunchedEffect
+        if (curRoute == Screen.Start.route || curRoute == Screen.Login.route || curRoute == Screen.Onboarding.route) {
+            return@LaunchedEffect
+        }
+        mainViewModel.maybeAutoCheckUpdate()
+    }
+
+    autoUpdateRelease?.takeIf { !inBattle }?.let { rel ->
+        AlertDialog(
+            onDismissRequest = { mainViewModel.dismissAutoUpdateDialog() },
+            title = {
+                Text(
+                    text = stringResource(
+                        R.string.about_update_available,
+                        rel.tagName,
+                        if (rel.isPrerelease) " (Beta)" else "",
+                    ),
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.about_update_dialog_current, BuildConfig.VERSION_NAME),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (rel.notes.isNotBlank()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 260.dp)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            Text(
+                                text = rel.notes,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                mainViewModel.dismissAutoUpdateDialog()
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(rel.htmlUrl)))
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.about_update_view_release), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (!rel.apkDownloadUrl.isNullOrBlank()) {
+                            Button(
+                                onClick = {
+                                    mainViewModel.dismissAutoUpdateDialog()
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(rel.apkDownloadUrl)))
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(stringResource(R.string.about_update_download_apk), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { mainViewModel.ignoreAutoUpdateRelease(rel.tagName) }) {
+                    Text(stringResource(R.string.about_update_ignore_version))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { mainViewModel.dismissAutoUpdateDialog() }) {
+                    Text(stringResource(R.string.about_update_later))
+                }
+            },
+        )
     }
 
     // 全局应用内新邮件弹窗（支持预览正文、快速回复、或直接进入邮局；优先级高于战斗）
@@ -383,15 +478,15 @@ fun HentaiverseNavHost(
         if (inBattle) return@LaunchedEffect
         val route = currentDestination?.route ?: return@LaunchedEffect
         val fallback = when {
+            worldChanged && route !in nonWorldReloadRoutes && route in TAB_SWITCH_ROUTES -> Screen.CharacterStats.route
             isIsekai && route in unavailableCharacterRoutes -> Screen.CharacterStats.route
             isIsekai && route in unavailableBazaarRoutes -> bazaarHomeRoute
             !isIsekai && route == Screen.BattleTower.route -> Screen.BattleArena.route
-            worldChanged && route !in nonWorldReloadRoutes && route in TAB_SWITCH_ROUTES -> route
             else -> return@LaunchedEffect
         }
         navController.navigate(fallback) {
-            popUpTo(route) { inclusive = true }
-            launchSingleTop = fallback != route
+            popUpTo(Screen.CharacterStats.route) { inclusive = false }
+            launchSingleTop = true
         }
     }
 

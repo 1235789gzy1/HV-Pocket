@@ -92,6 +92,7 @@ internal data class BattleUiState(
     val isRiddle: Boolean = false,
     val riddle: BattleRiddleData? = null,
     val riddleImageBytes: ByteArray? = null,
+    val isRiddleImageLoading: Boolean = false,
     val isRiddleSubmitting: Boolean = false,
     val isFinished: Boolean = false,
     val showSparkAlert: Boolean = false,
@@ -426,10 +427,10 @@ class BattleViewModel @Inject constructor(
         }
     }
 
-    /** 用户发起任何手动操作（点击怪物/放技能/用物品/切页面等）时立即中止当前循环。 */
+    /** 用户发起任何手动操作（点击怪物/放技能/用物品/进设置/切页面等）时立即中止当前循环与串行动作。 */
     fun cancelActiveLoopForUserAction() {
         cancelBackgroundFetchIfRunning()
-        if (_uiState.value.activeLoopRuleId != null) {
+        if (sequenceJob != null || _uiState.value.activeLoopRuleId != null) {
             sequenceJob?.cancel()
             sequenceJob = null
             _uiState.value = _uiState.value.copy(activeLoopRuleId = null)
@@ -1077,6 +1078,35 @@ class BattleViewModel @Inject constructor(
     }
 
     /**
+     * 仅重新拉取小马验证图，绝不重新 GET 战斗页（否则 HV 服务端会直接判定放弃/跳过本次小马题）。
+     */
+    fun retryRiddleImage() {
+        val state = _uiState.value
+        val riddle = state.riddle ?: return
+        val imageUrl = riddle.imageUrl
+        if (!state.isRiddle || state.isRiddleImageLoading || state.isRiddleSubmitting || imageUrl.isBlank()) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isRiddleImageLoading = true)
+            try {
+                val bytes = httpClient.getBytesInWorld(
+                    url = imageUrl,
+                    isekai = currentBattleWorld(),
+                    referer = riddle.formAction.ifBlank { lastBattleUrl },
+                )
+                _uiState.value = _uiState.value.copy(
+                    riddleImageBytes = bytes ?: _uiState.value.riddleImageBytes,
+                    isRiddleImageLoading = false,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Retry riddle image failed")
+                _uiState.value = _uiState.value.copy(isRiddleImageLoading = false)
+            }
+        }
+    }
+
+    /**
      * 提交用户手动勾选的小马验证答案（支持多选 checkbox，绝不自动答题，仅在用户点击提交按钮后调用）。
      */
     fun submitRiddleAnswer(selectedValues: Set<String>) {
@@ -1213,8 +1243,8 @@ class BattleViewModel @Inject constructor(
         autoAdvanceAttempt: Int,
         isActionJsonFastPath: Boolean,
     ) {
-        // 首次识别出战斗页时锁定本场战斗的世界（遭遇战=主世界，塔/竞技场跟随当前世界）。
-        if (page.isInBattle) battleWorldSession.enter(page.isIsekaiWorld)
+        // 首次识别出战斗页或小马验证页时锁定本场战斗的世界（遭遇战=主世界，塔/竞技场跟随当前世界）。
+        if (page.isInBattle || page.riddle != null) battleWorldSession.enter(page.isIsekaiWorld)
         when {
             isActionJsonFastPath && actionSnapshot != null -> ledger.mergeAction(actionSnapshot)
             actionSnapshot != null -> ledger.mergeAction(actionSnapshot, snapshot)
@@ -1260,7 +1290,11 @@ class BattleViewModel @Inject constructor(
                 page.riddle ?: BattleRiddleData(formAction = finalUrl)
             } else null
             val riddleBytes = if (riddleData != null && riddleData.imageUrl.isNotBlank()) {
-                httpClient.getBytes(riddleData.imageUrl)
+                httpClient.getBytesInWorld(
+                    url = riddleData.imageUrl,
+                    isekai = currentBattleWorld(),
+                    referer = finalUrl,
+                )
             } else null
 
             val prevPage = _uiState.value.page

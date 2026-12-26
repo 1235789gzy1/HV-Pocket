@@ -105,11 +105,7 @@ fun CharacterInventoryScreen(navController: NavController) {
             }
 
             if (!state.isLoggedIn) {
-                TopAppBar(
-                    expandedHeight = 44.dp,
-                    title = { Text(stringResource(R.string.nav_character)) },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-                )
+                CharacterSharedTopAppBar(navController = navController)
                 CharacterSubTabRow(navController, selectedLogicalIndex = 4)
                 Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     Text(stringResource(R.string.sub_not_logged_in), color = MaterialTheme.colorScheme.error)
@@ -121,15 +117,11 @@ fun CharacterInventoryScreen(navController: NavController) {
             val inventoryTopChrome: LazyListScope.() -> Unit = {
                 item(key = "inv_top_chrome") {
                     Column(Modifier.fillMaxWidth()) {
-                        TopAppBar(
-                            expandedHeight = 44.dp,
-                            title = { Text(stringResource(R.string.nav_character)) },
-                            actions = {
-                                IconButton(onClick = { viewModel.refresh() }, enabled = !state.isLoading && !state.isSubmitting) {
-                                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sub_refresh))
-                                }
-                            },
-                            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                        CharacterSharedTopAppBar(
+                            navController = navController,
+                            onRefresh = { viewModel.refresh() },
+                            isRefreshing = state.isLoading,
+                            refreshEnabled = !state.isLoading && !state.isSubmitting,
                         )
                         CharacterSubTabRow(navController, selectedLogicalIndex = 4)
 

@@ -178,6 +178,7 @@ fun RiddlemasterDialog(
     isLoading: Boolean,
     isSubmitting: Boolean,
     onSubmit: (Set<String>) -> Unit,
+    onReloadImage: () -> Unit = {},
     onRefresh: () -> Unit,
 ) {
     Dialog(
@@ -202,7 +203,13 @@ fun RiddlemasterDialog(
                             modifier = Modifier.padding(end = 4.dp),
                         )
                         IconButton(
-                            onClick = onRefresh,
+                            onClick = {
+                                if (imageBytes == null && !riddle?.imageUrl.isNullOrBlank() && remainingSec != 0) {
+                                    onReloadImage()
+                                } else {
+                                    onRefresh()
+                                }
+                            },
                             enabled = !isLoading && !isSubmitting,
                         ) {
                             Icon(
@@ -223,6 +230,7 @@ fun RiddlemasterDialog(
                 isSubmitting = isSubmitting,
                 feedbackBanner = null,
                 onSubmit = onSubmit,
+                onRetryImage = onReloadImage,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(ip)
@@ -246,6 +254,7 @@ fun RiddlemasterContent(
     isSubmitting: Boolean = false,
     feedbackBanner: String? = null,
     onSubmit: (Set<String>) -> Unit,
+    onRetryImage: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val decodedBitmap: ImageBitmap? = remember(imageBytes) {
@@ -327,6 +336,7 @@ fun RiddlemasterContent(
                 offsetX = offsetX,
                 offsetY = offsetY,
                 contrastFilter = contrastFilter,
+                onRetryImage = onRetryImage,
             )
 
             // 右上角：全屏查看 + 重置视图
@@ -557,6 +567,7 @@ private fun RiddleImageLayer(
     offsetX: Float,
     offsetY: Float,
     contrastFilter: ColorFilter,
+    onRetryImage: (() -> Unit)? = null,
 ) {
     val imgModifier = Modifier
         .fillMaxSize()
@@ -580,6 +591,27 @@ private fun RiddleImageLayer(
                 colorFilter = contrastFilter,
                 modifier = imgModifier,
             )
+        }
+        !imageUrl.isNullOrBlank() && onRetryImage != null -> {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.battle_riddle_no_image),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.75f),
+                )
+                androidx.compose.material3.FilledTonalButton(onClick = onRetryImage) {
+                    Icon(
+                        imageVector = Icons.Outlined.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.common_refresh), style = MaterialTheme.typography.labelMedium)
+                }
+            }
         }
         !imageUrl.isNullOrBlank() -> {
             AsyncImage(

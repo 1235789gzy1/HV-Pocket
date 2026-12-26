@@ -32,6 +32,7 @@ class LotteryAutoRefresher @Inject constructor(
     private val parser: BazaarSubPagesParser,
     private val homeCacheStore: HomeCacheStore,
     private val preferencesRepository: AppPreferencesRepository,
+    private val betTracker: LotteryBetTracker,
 ) {
     private val mutex = Mutex()
 
@@ -74,8 +75,8 @@ class LotteryAutoRefresher @Inject constructor(
             try {
                 val (weaponPage, armorPage) = withContext(Dispatchers.IO) {
                     coroutineScope {
-                        val weaponDeferred = if (needWeapon) async { httpClient.get(WEAPON_LOTTERY_URL) } else null
-                        val armorDeferred = if (needArmor) async { httpClient.get(ARMOR_LOTTERY_URL) } else null
+                        val weaponDeferred = if (needWeapon) async { httpClient.getPersistent(WEAPON_LOTTERY_URL) } else null
+                        val armorDeferred = if (needArmor) async { httpClient.getPersistent(ARMOR_LOTTERY_URL) } else null
                         val wRes = weaponDeferred?.await()
                         val aRes = armorDeferred?.await()
                         val w = wRes?.takeIf { it.isSuccess }
@@ -90,9 +91,11 @@ class LotteryAutoRefresher @Inject constructor(
                 val fetchedAt = System.currentTimeMillis()
                 if (weaponPage != null) {
                     homeCacheStore.saveLottery(false, isWeapon = true, page = weaponPage, fetchedAtMillis = fetchedAt)
+                    betTracker.recordBetIfHolding(weaponPage, fetchedAt)
                 }
                 if (armorPage != null) {
                     homeCacheStore.saveLottery(false, isWeapon = false, page = armorPage, fetchedAtMillis = fetchedAt)
+                    betTracker.recordBetIfHolding(armorPage, fetchedAt)
                 }
                 if (weaponPage != null || armorPage != null) {
                     _revision.value += 1

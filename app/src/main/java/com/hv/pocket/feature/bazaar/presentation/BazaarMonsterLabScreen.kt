@@ -582,22 +582,22 @@ fun BazaarMonsterLabScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 FilledTonalButton(
-                                    onClick = { pendingLabAction = "feed_all" },
-                                    enabled = canFeedAllNow,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.mlc_feed_all_btn),
-                                        style = MaterialTheme.typography.labelMedium,
-                                    )
-                                }
-                                FilledTonalButton(
                                     onClick = { pendingLabAction = "drug_all" },
                                     enabled = canDrugAllNow,
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 ) {
                                     Text(
-                                        text = stringResource(R.string.mlc_drug_all_btn),
+                                        text = "💊 ${stringResource(R.string.mlc_drug_all_btn)}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                                FilledTonalButton(
+                                    onClick = { pendingLabAction = "feed_all" },
+                                    enabled = canFeedAllNow,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Text(
+                                        text = "🍖 ${stringResource(R.string.mlc_feed_all_btn)}",
                                         style = MaterialTheme.typography.labelMedium,
                                     )
                                 }
@@ -1441,11 +1441,11 @@ private fun MonsterDetailDialog(
                 }
                 HorizontalDivider()
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onFeed("food") }, modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.monsterlab_feed_food), style = MaterialTheme.typography.labelSmall)
-                    }
                     OutlinedButton(onClick = { onFeed("drugs") }, modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.monsterlab_feed_pills), style = MaterialTheme.typography.labelSmall)
+                        Text("💊 ${stringResource(R.string.monsterlab_feed_pills)}", style = MaterialTheme.typography.labelSmall)
+                    }
+                    OutlinedButton(onClick = { onFeed("food") }, modifier = Modifier.weight(1f)) {
+                        Text("🍖 ${stringResource(R.string.monsterlab_feed_food)}", style = MaterialTheme.typography.labelSmall)
                     }
                 }
                 Button(

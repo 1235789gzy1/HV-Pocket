@@ -143,26 +143,34 @@ class LotteryBetTracker @Inject constructor(
     @Synchronized
     fun getTrackedBets(): List<TrackedLotteryBet> = loadBetsInternal()
 
+    @Synchronized
+    fun hasPendingDue(nowMs: Long = System.currentTimeMillis()): Boolean =
+        loadBetsInternal().any { !it.notified && nowMs >= it.drawAtEpochMs + DRAW_GRACE_MS }
+
+    @Volatile
+    private var lastCheckAttemptMs: Long = 0L
+
     /**
      * 检查所有已到开奖时间且尚未推送通知的下注记录，拉取对应历史期数并推送开奖结果。
+     * 彩票仅存在于主世界，无论当前处于主世界还是异世界均强制走 [HvHttpClient.getPersistent]。
      */
-    suspend fun checkPendingResults(nowMs: Long = System.currentTimeMillis()) = withContext(Dispatchers.IO) {
-        if (preferencesRepository.prefs.first().isekaiMode) return@withContext
+    suspend fun checkPendingResults(nowMs: Long = System.currentTimeMillis(), force: Boolean = false) = withContext(Dispatchers.IO) {
         val pending = loadBetsInternal().filter { !it.notified && nowMs >= it.drawAtEpochMs + DRAW_GRACE_MS }
         if (pending.isEmpty()) return@withContext
+        if (!force && nowMs - lastCheckAttemptMs < MIN_RETRY_INTERVAL_MS) return@withContext
         if (!httpClient.cookieJar.hasValidSession()) return@withContext
+        lastCheckAttemptMs = nowMs
 
         val username = resolvePlayerUsername()
         if (username.isNullOrBlank()) {
-            Timber.d("LotteryBetTracker: unable to resolve player username yet")
+            Timber.w("LotteryBetTracker: unable to resolve player username yet")
             return@withContext
         }
 
         for (bet in pending) {
-            if (preferencesRepository.prefs.first().isekaiMode) return@withContext
             val ss = if (bet.isWeapon) "lt" else "la"
             val url = "https://hentaiverse.org/?s=Bazaar&ss=$ss&lottery=${bet.lotteryId}"
-            val res = httpClient.get(url)
+            val res = httpClient.getPersistent(url)
             if (!res.isSuccess) continue
 
             val page = parser.parseLottery(res.body, isWeapon = bet.isWeapon)
@@ -186,6 +194,16 @@ class LotteryBetTracker @Inject constructor(
     }
 
     private suspend fun resolvePlayerUsername(): String? {
+        val appPrefs = runCatching { preferencesRepository.prefs.first() }.getOrNull()
+        val fromProfile = appPrefs?.accountForumUsername?.trim()?.takeIf { it.isNotBlank() }
+            ?: appPrefs?.accountInferredUsername?.trim()?.takeIf { it.isNotBlank() }
+        if (!fromProfile.isNullOrBlank()) {
+            if (prefs.getString(KEY_PLAYER_USERNAME, null) != fromProfile) {
+                prefs.edit().putString(KEY_PLAYER_USERNAME, fromProfile).apply()
+            }
+            return fromProfile
+        }
+
         val cached = prefs.getString(KEY_PLAYER_USERNAME, null)?.trim()
         if (!cached.isNullOrBlank()) return cached
 
@@ -261,7 +279,8 @@ class LotteryBetTracker @Inject constructor(
         private const val PREFS_NAME = "hv_lottery_bets"
         private const val KEY_BETS_JSON = "tracked_bets_v1"
         private const val KEY_PLAYER_USERNAME = "player_username_v1"
-        private const val DRAW_GRACE_MS = 90_000L
+        private const val DRAW_GRACE_MS = 60_000L
+        private const val MIN_RETRY_INTERVAL_MS = 3 * 60_000L
 
         /** 格式化中奖结果通知正文（供 HvNotificationManager 与单元测试复用）。 */
         fun formatOutcomeText(

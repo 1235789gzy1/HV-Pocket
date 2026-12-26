@@ -141,6 +141,190 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+fun CharacterSharedTopAppBar(
+    navController: NavController,
+    onRefresh: (() -> Unit)? = null,
+    isRefreshing: Boolean = false,
+    refreshEnabled: Boolean = true,
+    sharedViewModel: CharacterStatsViewModel? = null,
+) {
+    val graphEntry = remember(navController, sharedViewModel) {
+        if (sharedViewModel != null) null
+        else runCatching { navController.getBackStackEntry(Screen.CharacterGraph.route) }.getOrNull()
+    }
+    val viewModel: CharacterStatsViewModel = sharedViewModel
+        ?: if (graphEntry != null) hiltViewModel(graphEntry) else hiltViewModel()
+
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val staminaDialog by viewModel.staminaDialog.collectAsStateWithLifecycle()
+    val difficultyDialog by viewModel.difficultyDialog.collectAsStateWithLifecycle()
+    val mailMonitorState by viewModel.mailMonitorState.collectAsStateWithLifecycle()
+    val isIsekaiMode = com.hv.pocket.core.data.preferences.LocalIsIsekai.current
+    val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
+    val page = uiState.page ?: CharacterOverviewPage.PLACEHOLDER
+
+    var showLevelDialog by remember { mutableStateOf(false) }
+    var showWorldSwitchDialog by remember { mutableStateOf(false) }
+
+    if (staminaDialog.isOpen) {
+        StaminaRecoveryDialog(
+            staminaText = page.stamina,
+            staminaStatusText = page.staminaStatusText,
+            staminaDrainWarning = page.staminaDrainWarning,
+            language = language,
+            dialogState = staminaDialog,
+            onUseRestorative = { viewModel.useStaminaRestorative() },
+            onDismiss = { viewModel.dismissStaminaDialog() },
+        )
+    }
+
+    if (difficultyDialog.isOpen) {
+        QuickDifficultyDialog(
+            dialogState = difficultyDialog,
+            language = language,
+            onSelect = { viewModel.applyDifficulty(it) },
+            onDismiss = { viewModel.dismissDifficultyDialog() },
+        )
+    }
+
+    if (showLevelDialog) {
+        LevelProgressDialog(
+            levelOnlyText = page.levelOnlyText,
+            progress = page.computeLevelProgress(),
+            onDismiss = { showLevelDialog = false },
+        )
+    }
+
+    if (showWorldSwitchDialog) {
+        WorldSwitchDialog(
+            isCurrentlyIsekai = isIsekaiMode,
+            seasonText = page.worldSeasonText,
+            onConfirm = {
+                showWorldSwitchDialog = false
+                viewModel.switchWorld(!isIsekaiMode)
+                if (navController.currentDestination?.route != Screen.CharacterStats.route) {
+                    navController.navigate(Screen.CharacterStats.route) {
+                        popUpTo(Screen.CharacterStats.route) { inclusive = false }
+                        launchSingleTop = true
+                    }
+                }
+            },
+            onDismiss = { showWorldSwitchDialog = false },
+        )
+    }
+
+    TopAppBar(
+        expandedHeight = 56.dp,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(stringResource(R.string.nav_character))
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (page.stamina.isNotBlank()) {
+                        StatusChip(
+                            label = "⚡ ${stringResource(R.string.status_stamina)}: ${page.stamina}",
+                            containerColor = if (page.hasStaminaAbnormal) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
+                            },
+                            contentColor = if (page.hasStaminaAbnormal) {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            } else {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            },
+                            border = if (page.hasStaminaAbnormal) {
+                                BorderStroke(1.5.dp, MaterialTheme.colorScheme.error)
+                            } else null,
+                            onClick = { viewModel.openStaminaDialog() },
+                        )
+                    }
+                    if (page.difficultyName.isNotBlank()) {
+                        val diffLabel = SettingsDictZh.challengeShortName(page.difficultyName, language)
+                        val diffMult = SettingsDictZh.challengeMultiplier(page.difficultyName)
+                        StatusChip(
+                            label = if (diffMult.isNotBlank()) "⚔️ $diffLabel $diffMult" else "⚔️ $diffLabel",
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                            onClick = { viewModel.openDifficultyDialog() },
+                        )
+                    }
+                    if (page.levelOnlyText.isNotBlank()) {
+                        StatusChip(
+                            label = page.levelOnlyText,
+                            onClick = { showLevelDialog = true },
+                        )
+                    }
+                    val worldLabel = if (isIsekaiMode) {
+                        "✨ ${stringResource(R.string.world_isekai)}"
+                    } else {
+                        "🌍 ${stringResource(R.string.world_persistent)}"
+                    }
+                    StatusChip(
+                        label = worldLabel,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        onClick = { showWorldSwitchDialog = true },
+                    )
+                }
+            }
+        },
+        actions = {
+            val unreadMailCount = mailMonitorState.unreadCount
+            if (page.hasUnreadMail || unreadMailCount > 0) {
+                IconButton(
+                    onClick = {
+                        navController.navigate(Screen.BazaarMoogleMail.route) {
+                            popUpTo(Screen.CharacterStats.route) { inclusive = false }
+                            launchSingleTop = true
+                        }
+                    },
+                ) {
+                    BadgedBox(
+                        badge = {
+                            Badge(containerColor = MaterialTheme.colorScheme.error) {
+                                if (unreadMailCount > 0) {
+                                    Text(unreadMailCount.toString())
+                                }
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Email,
+                            contentDescription = SettingsDictZh.navbarWarning("You Got Mail", language),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+            if (onRefresh != null) {
+                IconButton(
+                    onClick = onRefresh,
+                    enabled = refreshEnabled,
+                ) {
+                    if (isRefreshing) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(
+                            Icons.Default.Refresh,
+                            contentDescription = stringResource(R.string.common_refresh),
+                        )
+                    }
+                }
+            }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 fun CharacterStatsScreen(
     navController: NavController,
     viewModel: CharacterStatsViewModel = hiltViewModel(),
@@ -154,9 +338,6 @@ fun CharacterStatsScreen(
     val difficultyDialog by viewModel.difficultyDialog.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val language = LocalConfiguration.current.locales[0]?.language ?: "en"
-
-    var showLevelDialog by remember { mutableStateOf(false) }
-    var showWorldSwitchDialog by remember { mutableStateOf(false) }
 
     val statusText = uiState.statusMessageRes?.let { stringResource(it) }
     LaunchedEffect(statusText) {
@@ -205,151 +386,15 @@ fun CharacterStatsScreen(
         )
     }
 
-    if (staminaDialog.isOpen) {
-        StaminaRecoveryDialog(
-            staminaText = page.stamina,
-            staminaStatusText = page.staminaStatusText,
-            staminaDrainWarning = page.staminaDrainWarning,
-            language = language,
-            dialogState = staminaDialog,
-            onUseRestorative = { viewModel.useStaminaRestorative() },
-            onDismiss = { viewModel.dismissStaminaDialog() },
-        )
-    }
-
-    if (difficultyDialog.isOpen) {
-        QuickDifficultyDialog(
-            dialogState = difficultyDialog,
-            language = language,
-            onSelect = { viewModel.applyDifficulty(it) },
-            onDismiss = { viewModel.dismissDifficultyDialog() },
-        )
-    }
-
-    if (showLevelDialog) {
-        LevelProgressDialog(
-            levelOnlyText = page.levelOnlyText,
-            progress = page.computeLevelProgress(),
-            onDismiss = { showLevelDialog = false },
-        )
-    }
-
-    if (showWorldSwitchDialog) {
-        WorldSwitchDialog(
-            isCurrentlyIsekai = isIsekaiMode,
-            seasonText = page.worldSeasonText,
-            onConfirm = {
-                showWorldSwitchDialog = false
-                viewModel.switchWorld(!isIsekaiMode)
-            },
-            onDismiss = { showWorldSwitchDialog = false },
-        )
-    }
-
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                expandedHeight = 56.dp,
-                title = {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(stringResource(R.string.nav_character))
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            StatusChip(
-                                label = "⚡ ${stringResource(R.string.status_stamina)}: ${page.stamina}",
-                                containerColor = if (page.hasStaminaAbnormal) {
-                                    MaterialTheme.colorScheme.errorContainer
-                                } else {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                },
-                                contentColor = if (page.hasStaminaAbnormal) {
-                                    MaterialTheme.colorScheme.onErrorContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                },
-                                border = if (page.hasStaminaAbnormal) {
-                                    BorderStroke(1.5.dp, MaterialTheme.colorScheme.error)
-                                } else null,
-                                onClick = { viewModel.openStaminaDialog() },
-                            )
-                            if (page.difficultyName.isNotBlank()) {
-                                val diffLabel = SettingsDictZh.challengeShortName(page.difficultyName, language)
-                                val diffMult = SettingsDictZh.challengeMultiplier(page.difficultyName)
-                                StatusChip(
-                                    label = if (diffMult.isNotBlank()) "⚔️ $diffLabel $diffMult" else "⚔️ $diffLabel",
-                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    onClick = { viewModel.openDifficultyDialog() },
-                                )
-                            }
-                            StatusChip(
-                                label = page.levelOnlyText,
-                                onClick = { showLevelDialog = true },
-                            )
-                            val worldLabel = if (isIsekaiMode) {
-                                "✨ ${stringResource(R.string.world_isekai)}"
-                            } else {
-                                "🌍 ${stringResource(R.string.world_persistent)}"
-                            }
-                            StatusChip(
-                                label = worldLabel,
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                onClick = { showWorldSwitchDialog = true },
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    val unreadMailCount = mailMonitorState.unreadCount
-                    if (page.hasUnreadMail || unreadMailCount > 0) {
-                        IconButton(
-                            onClick = {
-                                navController.navigate(Screen.BazaarMoogleMail.route) {
-                                    popUpTo(Screen.CharacterStats.route) { inclusive = false }
-                                    launchSingleTop = true
-                                }
-                            },
-                        ) {
-                            BadgedBox(
-                                badge = {
-                                    Badge(containerColor = MaterialTheme.colorScheme.error) {
-                                        if (unreadMailCount > 0) {
-                                            Text(unreadMailCount.toString())
-                                        }
-                                    }
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Email,
-                                    contentDescription = SettingsDictZh.navbarWarning("You Got Mail", language),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                    }
-                    IconButton(
-                        onClick = onRefreshAll,
-                        enabled = !uiState.isLoadingCharacter && !uiState.isSubmittingAction,
-                    ) {
-                        if (uiState.isLoadingCharacter) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(
-                                Icons.Default.Refresh,
-                                contentDescription = stringResource(R.string.common_refresh),
-                            )
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                ),
+            CharacterSharedTopAppBar(
+                navController = navController,
+                onRefresh = onRefreshAll,
+                isRefreshing = uiState.isLoadingCharacter,
+                refreshEnabled = !uiState.isLoadingCharacter && !uiState.isSubmittingAction,
+                sharedViewModel = viewModel,
             )
         },
     ) { innerPadding ->

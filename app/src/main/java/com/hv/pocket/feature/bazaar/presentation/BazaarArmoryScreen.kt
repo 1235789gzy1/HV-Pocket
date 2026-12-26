@@ -81,14 +81,20 @@ import com.hv.pocket.core.ui.layout.LocalIsLandscape
 import com.hv.pocket.core.ui.layout.adaptiveItems
 import com.hv.pocket.core.ui.layout.rememberLandscapeHeaderCollapsible
 import com.hv.pocket.core.hv.HvDictionary
+import com.hv.pocket.core.hv.i18n.EquipmentTextTranslator
 import com.hv.pocket.core.ui.components.EquipFilterEmptyState
 import com.hv.pocket.core.ui.components.EquipmentFilterSortBar
+import com.hv.pocket.core.ui.components.ExcludeFilterConfig
+import com.hv.pocket.core.ui.components.ExcludeFilterOption
+import com.hv.pocket.core.ui.components.StandaloneQualityConfig
 import com.hv.pocket.core.ui.components.EquipmentStyledName
 import com.hv.pocket.core.ui.components.HvSubTabRow
 import com.hv.pocket.feature.bazaar.data.ArmoryStatusTranslator
 import com.hv.pocket.feature.battle.data.BattleLogTranslator
 import com.hv.pocket.feature.character.data.EquipmentStatScaler
 import com.hv.pocket.core.ui.components.rememberFilteredEquipment
+import com.hv.pocket.core.ui.components.rememberPersistentEquipFilterState
+import com.hv.pocket.core.ui.components.rememberPersistentStringSet
 import com.hv.pocket.navigation.Screen
 import com.hv.pocket.core.ui.theme.HvColors
 import com.hv.pocket.feature.bazaar.data.ArmoryCharmEditState
@@ -102,7 +108,9 @@ import com.hv.pocket.feature.bazaar.data.ArmoryScreenTab
 import com.hv.pocket.feature.bazaar.data.ArmoryStatFusePage
 import com.hv.pocket.feature.bazaar.data.StatFusionPlanner
 import com.hv.pocket.feature.character.data.EquipFilterState
+import com.hv.pocket.feature.character.data.EquipmentFilterSortEngine
 import com.hv.pocket.feature.character.data.EquipmentQuality
+import com.hv.pocket.feature.character.data.QualityFacet
 import com.hv.pocket.feature.character.presentation.EquipmentDetailSheet
 import java.text.NumberFormat
 import java.util.Locale
@@ -242,9 +250,13 @@ fun BazaarArmoryScreen(navController: NavController) {
     }
 
     var pendingConfirmAction by remember { mutableStateOf<Pair<String, ArmoryOrganizeAction?>?>(null) }
-    var equipFilterState by remember(state.selectedScreen) { mutableStateOf(EquipFilterState()) }
-    var excludedStatuses by remember(state.selectedScreen) { mutableStateOf<Set<ArmoryExcludeStatus>>(emptySet()) }
-    var showExcludeDialog by remember { mutableStateOf(false) }
+    var equipFilterState by rememberPersistentEquipFilterState("armory_${state.selectedScreen.name}")
+    var excludedStatusKeys by rememberPersistentStringSet("armory_exclude_${state.selectedScreen.name}")
+    val excludedStatuses = remember(excludedStatusKeys) {
+        excludedStatusKeys.mapNotNull { key ->
+            ArmoryExcludeStatus.entries.firstOrNull { it.name == key }
+        }.toSet()
+    }
 
     // 退出军械库页面时清空缓存窗口，保证下次重新进入军械库拉取最新数据
     DisposableEffect(Unit) {
@@ -260,18 +272,6 @@ fun BazaarArmoryScreen(navController: NavController) {
     // 返回：分类是筛选项，不参与层级回退，直接交给导航栈
     BackHandler(enabled = state.modifyPage == null && state.statFusePage == null) {
         navController.popBackStack()
-    }
-    LaunchedEffect(state.selectedFilter) {
-        if (equipFilterState.selectedMaterials.isNotEmpty() ||
-            equipFilterState.selectedPrefixes.isNotEmpty() ||
-            equipFilterState.selectedSuffixes.isNotEmpty()
-        ) {
-            equipFilterState = equipFilterState.copy(
-                selectedMaterials = emptySet(),
-                selectedPrefixes = emptySet(),
-                selectedSuffixes = emptySet(),
-            )
-        }
     }
 
     // 比较页：选中两件后点浮动按钮进入；返回时回到当前列表（不退出军械库）
@@ -395,26 +395,80 @@ fun BazaarArmoryScreen(navController: NavController) {
             }
 
             state.statusMessage?.let { msg ->
+                val translatedMsg = remember(msg, language) {
+                    ArmoryStatusTranslator.translate(msg, language)
+                }
+                val msgLines = remember(translatedMsg) {
+                    translatedMsg.lines().map { it.trimEnd() }.filter { it.isNotBlank() }
+                }
+                val isLong = msgLines.size > 2
+                var statusExpanded by remember(msg) { mutableStateOf(false) }
+
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                     shape = MaterialTheme.shapes.small,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            // 服务器返回的是多行英文（Salvaged … / Acquired 10x … / Sold …），按行就地翻译
-                            text = remember(msg, language) {
-                                ArmoryStatusTranslator.translate(msg, language)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = { viewModel.clearStatusMessage() }) {
-                            Text(stringResource(R.string.eqa_close))
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = if (isLong && !statusExpanded) {
+                                    msgLines.first().removeSuffix(":").removeSuffix("：")
+                                } else if (!isLong) {
+                                    translatedMsg
+                                } else {
+                                    msgLines.first()
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = if (isLong) FontWeight.SemiBold else FontWeight.Normal,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (isLong) {
+                                TextButton(
+                                    onClick = { statusExpanded = !statusExpanded },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                ) {
+                                    Text(
+                                        text = if (statusExpanded) {
+                                            if (isZh) "收起" else "Collapse"
+                                        } else {
+                                            if (isZh) "展开(${msgLines.size - 1})" else "Details(${msgLines.size - 1})"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                            }
+                            TextButton(
+                                onClick = { viewModel.clearStatusMessage() },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            ) {
+                                Text(stringResource(R.string.eqa_close), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        if (isLong && statusExpanded) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 4.dp),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.16f),
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 220.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                msgLines.drop(1).forEach { line ->
+                                    Text(
+                                        text = line,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -510,20 +564,26 @@ fun BazaarArmoryScreen(navController: NavController) {
                 language = language,
                 nameSelector = { it.name },
                 qualitySelector = { it.quality },
-                // 评分来自内联详情（Base Roll 均值百分制），没有详情时按 0 处理
+                // 评分来自后台异步计算的 ratingMap（O(1) 查表，零主线程遍历卡顿）
                 ratingSelector = { row ->
-                    row.inlineDetail
-                        ?.let { EquipmentStatScaler.computeExcellenceRating(it)?.scorePercent }
-                        ?: 0.0
+                    state.ratingMap[row.equipId]?.scorePercent ?: 0.0
+                },
+                levelSelector = { row ->
+                    EquipmentFilterSortEngine.parseEquipLevel(row.inlineDetail?.levelOrTier)
                 },
             )
-            val displayedItems = remember(filteredResult.items, excludedStatuses) {
-                if (excludedStatuses.isEmpty()) {
+            val displayedItems = remember(filteredResult.items, excludedStatuses, page.screen, state.shopAllowedQualities) {
+                val afterStatus = if (excludedStatuses.isEmpty()) {
                     filteredResult.items
                 } else {
                     filteredResult.items.filter { row ->
                         excludedStatuses.none { it.matches(row) }
                     }
+                }
+                if (page.screen == ArmoryScreenTab.PURCHASE && state.shopAllowedQualities.isNotEmpty()) {
+                    afterStatus.filter { it.quality in state.shopAllowedQualities }
+                } else {
+                    afterStatus
                 }
             }
             val displayedIds = remember(displayedItems) { displayedItems.map { it.equipId }.toSet() }
@@ -624,16 +684,71 @@ fun BazaarArmoryScreen(navController: NavController) {
                                 scrollable = true,
                             )
                             if (page.items.isNotEmpty()) {
+                                val shopQualityConfig = if (page.screen == ArmoryScreenTab.PURCHASE) {
+                                    val shopQualities = remember {
+                                        listOf(
+                                            EquipmentQuality.PEERLESS,
+                                            EquipmentQuality.LEGENDARY,
+                                            EquipmentQuality.MAGNIFICENT,
+                                            EquipmentQuality.EXQUISITE,
+                                            EquipmentQuality.SUPERIOR,
+                                            EquipmentQuality.AVERAGE,
+                                            EquipmentQuality.FAIR,
+                                            EquipmentQuality.CRUDE,
+                                        )
+                                    }
+                                    val shopFacets = remember(page.items, language) {
+                                        val counts = page.items.groupingBy { it.quality }.eachCount()
+                                        shopQualities.map { q ->
+                                            QualityFacet(
+                                                quality = q,
+                                                label = EquipmentTextTranslator.qualityLabel(q, language),
+                                                count = counts[q] ?: 0,
+                                            )
+                                        }
+                                    }
+                                    StandaloneQualityConfig(
+                                        facets = shopFacets,
+                                        selectedQualities = state.shopAllowedQualities,
+                                        onChange = { viewModel.setShopQualityFilter(it) },
+                                    )
+                                } else null
+
+                                val excludeConfig = if (page.screen != ArmoryScreenTab.PURCHASE) {
+                                    ExcludeFilterConfig(
+                                        title = stringResource(R.string.eqa_armory_exclude_status),
+                                        options = ArmoryExcludeStatus.entries.map { status ->
+                                            ExcludeFilterOption(
+                                                key = status.name,
+                                                label = stringResource(status.labelRes),
+                                                count = page.items.count { status.matches(it) },
+                                                selected = status in excludedStatuses,
+                                            )
+                                        },
+                                        onToggle = { key ->
+                                            excludedStatusKeys = if (key in excludedStatusKeys) {
+                                                excludedStatusKeys - key
+                                            } else {
+                                                excludedStatusKeys + key
+                                            }
+                                        },
+                                        onClear = { excludedStatusKeys = emptySet() },
+                                    )
+                                } else null
+
                                 EquipmentFilterSortBar(
                                     state = equipFilterState,
                                     facets = filteredResult.facets,
                                     matchedCount = displayedItems.size,
                                     totalCount = filteredResult.totalCount,
                                     onStateChange = { equipFilterState = it },
+                                    standaloneQualityConfig = shopQualityConfig,
+                                    excludeFilterConfig = excludeConfig,
+                                    showLevelFilter = true,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
                                 )
                             }
-                            if (page.items.isNotEmpty()) {
+                            if (page.items.isNotEmpty() && page.screen != ArmoryScreenTab.MODIFY) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -643,45 +758,118 @@ fun BazaarArmoryScreen(navController: NavController) {
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     FilterChip(
-                                        selected = excludedStatuses.isNotEmpty(),
-                                        onClick = { showExcludeDialog = true },
-                                        label = {
-                                            Text(
-                                                if (excludedStatuses.isEmpty()) {
-                                                    stringResource(R.string.eqa_armory_exclude_status)
-                                                } else {
-                                                    stringResource(R.string.eqa_armory_exclude_status_active, excludedStatuses.size)
-                                                },
-                                            )
-                                        },
+                                        selected = false,
+                                        onClick = { viewModel.selectAllUnprotected(displayedIds) },
+                                        label = { Text(stringResource(R.string.eqa_armory_select_unprotected)) },
                                     )
-                                    if (page.screen != ArmoryScreenTab.MODIFY) {
+                                    if (page.screen == ArmoryScreenTab.SELL || page.screen == ArmoryScreenTab.SALVAGE) {
                                         FilterChip(
                                             selected = false,
-                                            onClick = { viewModel.selectAllUnprotected(displayedIds) },
-                                            label = { Text(stringResource(R.string.eqa_armory_select_unprotected)) },
+                                            onClick = { viewModel.selectBetterToSell(displayedIds) },
+                                            label = { Text(stringResource(R.string.eqa_armory_select_better_sell)) },
                                         )
-                                        if (page.screen == ArmoryScreenTab.SELL || page.screen == ArmoryScreenTab.SALVAGE) {
-                                            FilterChip(
-                                                selected = false,
-                                                onClick = { viewModel.selectBetterToSell(displayedIds) },
-                                                label = { Text(stringResource(R.string.eqa_armory_select_better_sell)) },
-                                            )
-                                            FilterChip(
-                                                selected = false,
-                                                onClick = { viewModel.selectBetterToSalvage(displayedIds) },
-                                                label = { Text(stringResource(R.string.eqa_armory_select_better_salvage)) },
-                                            )
-                                        }
-                                        if (state.selectedIds.isNotEmpty()) {
-                                            FilterChip(
-                                                selected = false,
-                                                onClick = { viewModel.clearSelection() },
-                                                label = { Text(stringResource(R.string.eqa_armory_clear_selection)) },
-                                            )
-                                        }
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = { viewModel.selectBetterToSalvage(displayedIds) },
+                                            label = { Text(stringResource(R.string.eqa_armory_select_better_salvage)) },
+                                        )
+                                    }
+                                    if (state.selectedIds.isNotEmpty()) {
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = { viewModel.clearSelection() },
+                                            label = { Text(stringResource(R.string.eqa_armory_clear_selection)) },
+                                        )
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // 2. 分类流式加载进度条（首个分类返回后即呈现列表，其余分类边加载边追加）
+                if (state.categoryLoadTotal > 0 && state.categoryLoadDone < state.categoryLoadTotal) {
+                    item(key = "armory_category_progress") {
+                        val frac = (state.categoryLoadDone.toFloat() / state.categoryLoadTotal.coerceAtLeast(1))
+                            .coerceIn(0f, 1f)
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 2.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = if (isZh) "正在加载装备分类…" else "Loading equipment categories…",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = "${state.categoryLoadDone} / ${state.categoryLoadTotal}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                LinearProgressIndicator(
+                                    progress = { frac },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 2. 异步装备评分可视化加载条
+                if (state.isComputingRatings && state.ratingProgressTotal > 0) {
+                    item(key = "armory_rating_progress") {
+                        val frac = (state.ratingProgressDone.toFloat() / state.ratingProgressTotal.coerceAtLeast(1))
+                            .coerceIn(0f, 1f)
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 2.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = if (isZh) {
+                                            "正在异步计算装备评分…"
+                                        } else {
+                                            "Calculating equipment ratings…"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = "${state.ratingProgressDone} / ${state.ratingProgressTotal}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                LinearProgressIndicator(
+                                    progress = { frac },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                             }
                         }
                     }
@@ -747,7 +935,10 @@ fun BazaarArmoryScreen(navController: NavController) {
                         EquipFilterEmptyState(
                             onReset = {
                                 equipFilterState = equipFilterState.reset()
-                                excludedStatuses = emptySet()
+                                excludedStatusKeys = emptySet()
+                                if (page.screen == ArmoryScreenTab.PURCHASE) {
+                                    viewModel.clearShopQualityFilter()
+                                }
                             },
                         )
                     }
@@ -764,6 +955,8 @@ fun BazaarArmoryScreen(navController: NavController) {
                                 selected = row.equipId in state.selectedIds,
                                 sellPrice = sellVal,
                                 salvageValue = salvageVal,
+                                rating = state.ratingMap[row.equipId],
+                                isRatingPending = (state.isComputingRatings || state.categoryLoadTotal > 0) && row.equipId !in state.ratingMap,
                                 language = language,
                                 isZh = isZh,
                                 onRowClick = {
@@ -774,8 +967,7 @@ fun BazaarArmoryScreen(navController: NavController) {
                                     }
                                 },
                                 onInfoClick = {
-                                    viewModel.cacheInlineDetail(row.inlineDetail)
-                                    navController.navigate(Screen.EquipmentDetail.createRoute(row.equipId, row.equipKey))
+                                    viewModel.openEquipmentDetail(row)
                                 },
                             )
                         }
@@ -887,61 +1079,6 @@ fun BazaarArmoryScreen(navController: NavController) {
         }
     }
 
-    if (showExcludeDialog) {
-        val currentItems = state.page?.items.orEmpty()
-        AlertDialog(
-            onDismissRequest = { showExcludeDialog = false },
-            title = { Text(stringResource(R.string.eqa_armory_exclude_status)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    ArmoryExcludeStatus.entries.forEach { status ->
-                        val count = currentItems.count { status.matches(it) }
-                        val checked = status in excludedStatuses
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    excludedStatuses = if (checked) excludedStatuses - status else excludedStatuses + status
-                                }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(
-                                checked = checked,
-                                onCheckedChange = { isChecked ->
-                                    excludedStatuses = if (isChecked) excludedStatuses + status else excludedStatuses - status
-                                },
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(status.labelRes),
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = "($count)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            },
-            dismissButton = {
-                if (excludedStatuses.isNotEmpty()) {
-                    TextButton(onClick = { excludedStatuses = emptySet() }) {
-                        Text(stringResource(R.string.eqa_filter_clear))
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showExcludeDialog = false }) {
-                    Text(stringResource(R.string.eqa_filter_done))
-                }
-            },
-        )
-    }
-
     // Confirmation dialog for batch Armory actions
     pendingConfirmAction?.let { (actionLabel, organizeAction) ->
         val selectedRows = state.page?.items.orEmpty().filter { it.equipId in state.selectedIds }
@@ -1013,6 +1150,8 @@ private fun ArmoryEquipRowCard(
     selected: Boolean,
     sellPrice: Long?,
     salvageValue: Long,
+    rating: com.hv.pocket.feature.character.data.EquipExcellenceRating? = null,
+    isRatingPending: Boolean = false,
     language: String,
     isZh: Boolean,
     onRowClick: () -> Unit,
@@ -1070,6 +1209,9 @@ private fun ArmoryEquipRowCard(
                     quality = row.quality,
                     language = language,
                     detail = row.inlineDetail,
+                    excellenceRating = rating,
+                    deferRatingComputation = true,
+                    showPendingRatingDash = isRatingPending,
                     nameStyle = MaterialTheme.typography.bodyMedium,
                     maxLines = 2,
                     showEnglishSubtitle = isZh,

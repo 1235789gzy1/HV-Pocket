@@ -210,7 +210,7 @@ fun EquipmentDetailScreen(
 }
 
 @Composable
-private fun EquipmentDetailFullBody(
+internal fun EquipmentDetailFullBody(
     detail: EquipmentDetail,
     language: String,
     modifier: Modifier = Modifier,

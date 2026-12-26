@@ -46,6 +46,7 @@ import com.hv.pocket.core.ui.components.EquipmentFilterSortBar
 import com.hv.pocket.core.ui.components.EquipmentStyledName
 import com.hv.pocket.core.ui.components.HvSubTabRow
 import com.hv.pocket.core.ui.components.rememberFilteredEquipment
+import com.hv.pocket.core.ui.components.rememberPersistentEquipFilterState
 import com.hv.pocket.feature.bazaar.data.MailAttachableEquip
 import com.hv.pocket.feature.bazaar.data.MailAttachableItem
 import com.hv.pocket.feature.bazaar.data.MailAttachment
@@ -1207,7 +1208,7 @@ private fun AttachEquipDialog(
     onSelect: (MailAttachableEquip) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
-    var filterState by remember { mutableStateOf(EquipFilterState()) }
+    var filterState by rememberPersistentEquipFilterState("moogle_mail_equip")
     val textFiltered = remember(equips, query, language) {
         val q = query.trim().lowercase()
         if (q.isEmpty()) equips

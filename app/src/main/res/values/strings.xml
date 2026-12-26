@@ -424,6 +424,11 @@
     <string name="about_update_view_release">View Release</string>
     <string name="about_update_download_apk">Download APK</string>
     <string name="about_update_error">Update check failed: %1$s</string>
+    <string name="about_auto_check_update_title">Auto-Check Updates on Launch</string>
+    <string name="about_auto_check_update_subtitle">Silently check GitHub Releases on startup (6h cooldown, skipped in battle)</string>
+    <string name="about_update_dialog_current">Current version: v%1$s</string>
+    <string name="about_update_later">Later</string>
+    <string name="about_update_ignore_version">Ignore This Version</string>
 
     <!-- Background Keep-Alive -->
     <string name="notif_channel_keep_alive_name">Background Keep-Alive</string>
@@ -476,6 +481,8 @@
     <string name="battle_settings_show_monster_hp_hint">Parse max HP from spawn log and estimate current HP from bar width.</string>
     <string name="battle_settings_shorten_monster_hp_bars">Scale Monster HP Bars</string>
     <string name="battle_settings_shorten_monster_hp_bars_hint">Shorten HP bars relative to the round\'s baseline max HP (excluding elites).</string>
+    <string name="battle_settings_quick_bar_auto_compact">Auto-Compact Quick Bar</string>
+    <string name="battle_settings_quick_bar_auto_compact_hint">When enabled, quick skills, scrolls/infusions, and consumables collapse empty slots; when disabled, all bars keep fixed empty slots.</string>
     <string name="battle_settings_show_log_drawer">Battle Log</string>
     <string name="battle_settings_show_log_hint">Hiding only conceals the UI; raw logs remain active in background.</string>
     <string name="battle_settings_layout_title">Layout &amp; Modules</string>
@@ -483,6 +490,7 @@
     <string name="battle_settings_layout_reset">Reset</string>
     <string name="battle_slot_status_bar">Status &amp; Buffs</string>
     <string name="battle_slot_enemy_list">Enemy List</string>
+    <string name="battle_slot_log_drawer">Battle Log</string>
     <string name="battle_slot_custom_bar">Macro Bar</string>
     <string name="battle_slot_quick_bar">Quick Skills</string>
     <string name="battle_slot_action_bar">Action Bar</string>

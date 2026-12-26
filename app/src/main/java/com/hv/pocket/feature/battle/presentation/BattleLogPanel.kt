@@ -144,6 +144,7 @@ fun DraggableBattleLogDrawer(
     hiddenHeight: Dp,
     fullHeight: Dp,
     modifier: Modifier = Modifier,
+    expandDownward: Boolean = false,
 ) {
     val density = LocalDensity.current
     val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
@@ -196,8 +197,8 @@ fun DraggableBattleLogDrawer(
                             },
                             onVerticalDrag = { change, dragAmount ->
                                 change.consume()
-                                // 向上拖 dragAmount < 0 -> 高度增加
-                                dragHeightPx = (dragHeightPx - dragAmount).coerceIn(hiddenPx, fullPx)
+                                val delta = if (expandDownward) dragAmount else -dragAmount
+                                dragHeightPx = (dragHeightPx + delta).coerceIn(hiddenPx, fullPx)
                             },
                             onDragEnd = {
                                 val nextFraction = resolveBattleLogHeightFraction(
@@ -285,6 +286,84 @@ fun DraggableBattleLogDrawer(
                             .padding(end = 6.dp, bottom = 2.dp),
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * 横屏模式下的独立战斗日志侧栏槽位（可随布局自由拖拽排序，轻点顶栏可展开/收起）。
+ */
+@Composable
+fun VerticalBattleLogPanel(
+    log: List<BattleLogEntry>,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val panelWidth by animateDpAsState(
+        targetValue = if (expanded) 172.dp else 34.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "battle_log_vertical_width",
+    )
+    Surface(
+        modifier = modifier.width(panelWidth),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        tonalElevation = if (expanded) 3.dp else 1.dp,
+    ) {
+        if (!expanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(onClick = onToggleExpanded)
+                    .padding(vertical = 8.dp, horizontal = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(text = "📜", style = MaterialTheme.typography.labelMedium)
+                Text(
+                    text = "${log.size}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onToggleExpanded)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "📜 ${stringResource(R.string.battle_log_title)} (${log.size})",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                HorizontalDivider(thickness = 0.5.dp)
+                BattleLogFeed(
+                    log = log,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                )
             }
         }
     }

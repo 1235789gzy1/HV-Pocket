@@ -163,16 +163,20 @@ class HvKeepAliveService : Service() {
                         }
 
                         // 3. Lottery monitor: UTC 00:00 & UTC 12:00 (user configurable UTC hours)
-                        if (prefs.daemonLotteryEnabled && !prefs.isekaiMode) {
-                            if (DaemonScheduleHelper.isLotteryUtcCheckDue(
-                                    nowMillis = now,
-                                    lastCheckedAtMillis = lastLotteryCheckMs,
-                                    utcHoursCsv = prefs.daemonLotteryUtcHours,
-                                )
-                            ) {
-                                lastLotteryCheckMs = now
-                                lotteryBetTracker.checkPendingResults(now)
-                                runCatching { lotteryAutoRefresher.refreshIfDue(now) }
+                        // 彩票仅在主世界开奖，即使当前处于异世界也要按时检查开奖并推送通知
+                        if (prefs.daemonLotteryEnabled) {
+                            val utcDue = DaemonScheduleHelper.isLotteryUtcCheckDue(
+                                nowMillis = now,
+                                lastCheckedAtMillis = lastLotteryCheckMs,
+                                utcHoursCsv = prefs.daemonLotteryUtcHours,
+                            )
+                            val pendingResultDue = lotteryBetTracker.hasPendingDue(now)
+                            if (utcDue || pendingResultDue) {
+                                if (utcDue) lastLotteryCheckMs = now
+                                lotteryBetTracker.checkPendingResults(now, force = utcDue)
+                                if (utcDue) {
+                                    runCatching { lotteryAutoRefresher.refreshIfDue(now) }
+                                }
                             }
                         }
 

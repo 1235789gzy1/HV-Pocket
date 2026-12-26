@@ -478,6 +478,11 @@
     <string name="about_update_view_release">查看发行页</string>
     <string name="about_update_download_apk">下载 APK</string>
     <string name="about_update_error">检查更新失败：%1$s</string>
+    <string name="about_auto_check_update_title">启动时自动检测更新</string>
+    <string name="about_auto_check_update_subtitle">启动应用时静默检查 GitHub 新版本（6 小时冷却，战斗中不打扰）</string>
+    <string name="about_update_dialog_current">当前版本：v%1$s</string>
+    <string name="about_update_later">稍后再说</string>
+    <string name="about_update_ignore_version">忽略此版本</string>
 
     <!-- 后台保活 -->
     <string name="notif_channel_keep_alive_name">后台保活服务</string>
@@ -530,6 +535,8 @@
     <string name="battle_settings_show_monster_hp_hint">从开局日志提取最大血量，并按血条宽度估算当前剩余血量。</string>
     <string name="battle_settings_shorten_monster_hp_bars">按最大血量缩放怪物血条</string>
     <string name="battle_settings_shorten_monster_hp_bars_hint">参照 MB 算法，按本轮普通怪最大血量等比缩短低血量怪物血条。</string>
+    <string name="battle_settings_quick_bar_auto_compact">快捷栏自动缩进</string>
+    <string name="battle_settings_quick_bar_auto_compact_hint">开启后快捷技能、卷轴/注入与消耗品自动消除空位紧凑排列；关闭后所有栏位均保留空位。</string>
     <string name="battle_settings_show_log_drawer">战斗日志</string>
     <string name="battle_settings_show_log_hint">关闭仅隐藏日志界面，后台仍持续读取原始日志。</string>
     <string name="battle_settings_layout_title">布局与模块</string>
@@ -537,6 +544,7 @@
     <string name="battle_settings_layout_reset">重置</string>
     <string name="battle_slot_status_bar">玩家状态栏</string>
     <string name="battle_slot_enemy_list">怪物列表</string>
+    <string name="battle_slot_log_drawer">战斗日志</string>
     <string name="battle_slot_custom_bar">快捷宏栏</string>
     <string name="battle_slot_quick_bar">快捷技能栏</string>
     <string name="battle_slot_action_bar">底部动作栏</string>

@@ -136,7 +136,7 @@ class DaemonScheduleHelperTest {
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
         val afterNoon = Calendar.getInstance(utc).apply {
-            set(2026, Calendar.DECEMBER, 18, 12, 1, 0)
+            set(2026, Calendar.DECEMBER, 18, 12, 3, 0)
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
         val laterAfternoon = Calendar.getInstance(utc).apply {

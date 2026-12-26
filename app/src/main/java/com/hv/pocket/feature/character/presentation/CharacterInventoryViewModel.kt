@@ -190,8 +190,11 @@ class CharacterInventoryViewModel @Inject constructor(
                 if (!res.isSuccess) {
                     errorFlow.value = res.errorMessage ?: "HTTP ${res.statusCode}"
                 } else {
-                    val parsed = parser.parseInventory(res.body)
+                    val parsed = withContext(Dispatchers.Default) { parser.parseInventory(res.body) }
                     pageFlow.value = parsed
+                    if (parsed.isLoggedIn) {
+                        equippedBattleItemsCache.updateFromInventorySlots(parsed.battleSlots)
+                    }
                     statusFlow.value = parsed.serverMessage
                 }
             } finally {

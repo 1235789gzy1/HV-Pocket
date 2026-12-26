@@ -116,18 +116,11 @@ fun CharacterHathPerksScreen(
             }
 
             if (page == null) {
-                TopAppBar(
-                    expandedHeight = 44.dp,
-                    title = { Text(stringResource(R.string.nav_character)) },
-                    actions = {
-                        IconButton(
-                            onClick = { viewModel.refresh() },
-                            enabled = !state.isLoading && !state.isPurchasing,
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sub_refresh))
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                CharacterSharedTopAppBar(
+                    navController = navController,
+                    onRefresh = { viewModel.refresh() },
+                    isRefreshing = state.isLoading,
+                    refreshEnabled = !state.isLoading && !state.isPurchasing,
                 )
                 CharacterSubTabRow(navController, selectedLogicalIndex = 5)
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -143,11 +136,7 @@ fun CharacterHathPerksScreen(
             }
 
             if (!page.isLoggedIn) {
-                TopAppBar(
-                    expandedHeight = 44.dp,
-                    title = { Text(stringResource(R.string.nav_character)) },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-                )
+                CharacterSharedTopAppBar(navController = navController)
                 CharacterSubTabRow(navController, selectedLogicalIndex = 5)
                 Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     Text(
@@ -170,18 +159,11 @@ fun CharacterHathPerksScreen(
                 // 0. 顶栏与二级标签随列表自然滚出，仅保留下方筛选栏吸顶
                 item(key = "top_chrome") {
                     Column(Modifier.fillMaxWidth()) {
-                        TopAppBar(
-                            expandedHeight = 44.dp,
-                            title = { Text(stringResource(R.string.nav_character)) },
-                            actions = {
-                                IconButton(
-                                    onClick = { viewModel.refresh() },
-                                    enabled = !state.isLoading && !state.isPurchasing,
-                                ) {
-                                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sub_refresh))
-                                }
-                            },
-                            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                        CharacterSharedTopAppBar(
+                            navController = navController,
+                            onRefresh = { viewModel.refresh() },
+                            isRefreshing = state.isLoading,
+                            refreshEnabled = !state.isLoading && !state.isPurchasing,
                         )
                         CharacterSubTabRow(navController, selectedLogicalIndex = 5)
                         state.errorMessage?.let { err ->

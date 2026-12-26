@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Router
 import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -360,6 +361,14 @@ fun SettingsHomeScreen(
                 subtitle = "HV Pocket v${BuildConfig.VERSION_NAME}",
                 onClick = { navController.navigate(Screen.SettingsAbout.route) },
             )
+            SettingsCardDivider()
+            SettingsSwitchRow(
+                icon = Icons.Outlined.SystemUpdate,
+                title = stringResource(R.string.about_auto_check_update_title),
+                subtitle = stringResource(R.string.about_auto_check_update_subtitle),
+                checked = prefs.autoCheckUpdateEnabled,
+                onCheckedChange = { viewModel.setAutoCheckUpdateEnabled(it) },
+            )
         }
     }
 
@@ -443,11 +452,13 @@ fun SettingsHomeScreen(
         onSetShowSpikeHitEffects = { viewModel.setBattleShowSpikeHitEffects(it) },
         onSetShowMonsterHp = { viewModel.setBattleShowMonsterHp(it) },
         onSetShortenMonsterHpBars = { viewModel.setBattleShortenMonsterHpBars(it) },
+        onSetQuickBarAutoCompact = { viewModel.setBattleQuickBarAutoCompact(it) },
         onSetShowLogDrawer = { viewModel.setBattleShowLogDrawer(it) },
         onSetShowSlot = { slot, enabled ->
             when (slot) {
                 BattleModuleSlot.STATUS_BAR -> viewModel.setBattleShowStatusBar(enabled)
                 BattleModuleSlot.ENEMY_LIST -> viewModel.setBattleShowEnemyList(enabled)
+                BattleModuleSlot.LOG_DRAWER -> viewModel.setBattleShowLogDrawer(enabled)
                 BattleModuleSlot.CUSTOM_BAR -> viewModel.setBattleShowCustomBar(enabled)
                 BattleModuleSlot.QUICK_BAR -> viewModel.setBattleShowQuickBar(enabled)
                 BattleModuleSlot.ACTION_BAR -> viewModel.setBattleShowActionBar(enabled)

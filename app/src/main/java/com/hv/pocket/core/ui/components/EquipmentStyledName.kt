@@ -106,6 +106,8 @@ fun EquipmentStyledName(
     tradeStatus: String? = null,
     detail: EquipmentDetail? = null,
     excellenceRating: EquipExcellenceRating? = null,
+    deferRatingComputation: Boolean = false,
+    showPendingRatingDash: Boolean = false,
     nameStyle: TextStyle = MaterialTheme.typography.bodyMedium,
     maxLines: Int = 2,
     showEnglishSubtitle: Boolean = false,
@@ -117,13 +119,17 @@ fun EquipmentStyledName(
     val parts = remember(rawName, quality, language, affixDisplayMode) {
         EquipmentTextTranslator.parseStyledParts(rawName, quality, language, affixDisplayMode)
     }
+    val isCannotEquip = remember(rawName) {
+        val t = rawName.trimStart()
+        t.startsWith("▲") || t.startsWith("🔺") || t.startsWith("⚠")
+    }
     val resolvedLevelOrTier = levelOrTier ?: detail?.levelOrTier
     val resolvedTradeStatus = tradeStatus ?: detail?.tradeStatus
     val levelBadge = remember(resolvedLevelOrTier, resolvedTradeStatus, isZh) {
         formatCompactEquipLevel(resolvedLevelOrTier, resolvedTradeStatus, isZh)
     }
-    val resolvedRating = remember(excellenceRating, detail) {
-        excellenceRating ?: detail?.let { EquipmentStatScaler.computeExcellenceRating(it) }
+    val resolvedRating = remember(excellenceRating, detail, deferRatingComputation) {
+        excellenceRating ?: if (deferRatingComputation) null else detail?.let { EquipmentStatScaler.computeExcellenceRating(it) }
     }
     val ratingBadgeText = remember(resolvedRating) {
         resolvedRating?.let { "${it.grade}(${String.format(Locale.US, "%.1f%%", it.scorePercent)})" }
@@ -162,7 +168,7 @@ fun EquipmentStyledName(
     }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        if (parts.qualityLabel.isNotEmpty() || levelBadge != null || ratingBadgeText != null || categoryBadge != null) {
+        if (parts.qualityLabel.isNotEmpty() || levelBadge != null || ratingBadgeText != null || showPendingRatingDash || categoryBadge != null || isCannotEquip) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -173,6 +179,22 @@ fun EquipmentStyledName(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
+                    if (isCannotEquip) {
+                        val errColor = MaterialTheme.colorScheme.error
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = errColor.copy(alpha = 0.14f),
+                            border = BorderStroke(0.75.dp, errColor.copy(alpha = 0.55f)),
+                        ) {
+                            Text(
+                                text = if (isZh) "▲ 无法装备" else "▲ Cannot Equip",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = errColor,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
                     if (parts.qualityLabel.isNotEmpty() && parts.quality != EquipmentQuality.UNKNOWN) {
                         val qColor = parts.quality.color
                         Surface(
@@ -215,6 +237,20 @@ fun EquipmentStyledName(
                                 fontWeight = FontWeight.Bold,
                                 color = ratingBadgeColor,
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
+                    } else if (showPendingRatingDash) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Text(
+                                text = "-",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                             )
                         }
                     }

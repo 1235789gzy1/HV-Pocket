@@ -101,8 +101,8 @@ object DaemonScheduleHelper {
         val todayCandidates = hours.map { h ->
             (cal.clone() as Calendar).apply {
                 set(Calendar.HOUR_OF_DAY, h)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 10)
+                set(Calendar.MINUTE, 2)
+                set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
             }.timeInMillis
         }
@@ -111,8 +111,8 @@ object DaemonScheduleHelper {
         return (cal.clone() as Calendar).apply {
             add(Calendar.DAY_OF_YEAR, 1)
             set(Calendar.HOUR_OF_DAY, hours.first())
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 10)
+            set(Calendar.MINUTE, 2)
+            set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
     }
@@ -135,8 +135,8 @@ object DaemonScheduleHelper {
                 val trigger = (cal.clone() as Calendar).apply {
                     add(Calendar.DAY_OF_YEAR, dayOffset)
                     set(Calendar.HOUR_OF_DAY, h)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 10)
+                    set(Calendar.MINUTE, 2)
+                    set(Calendar.SECOND, 0)
                     set(Calendar.MILLISECOND, 0)
                 }.timeInMillis
                 if (trigger in (lastCheckedAtMillis + 1)..nowMillis) {

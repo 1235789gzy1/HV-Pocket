@@ -123,6 +123,7 @@ fun BattleSettingsFullScreenHost(
     onSetShowSpikeHitEffects: (Boolean) -> Unit = {},
     onSetShowMonsterHp: (Boolean) -> Unit,
     onSetShortenMonsterHpBars: (Boolean) -> Unit,
+    onSetQuickBarAutoCompact: (Boolean) -> Unit = {},
     onSetShowLogDrawer: (Boolean) -> Unit,
     onSetShowSlot: (BattleModuleSlot, Boolean) -> Unit,
     onSetLayoutOrder: (List<BattleModuleSlot>) -> Unit,
@@ -252,6 +253,7 @@ fun BattleSettingsFullScreenHost(
                     onSetShowSpikeHitEffects = onSetShowSpikeHitEffects,
                     onSetShowMonsterHp = onSetShowMonsterHp,
                     onSetShortenMonsterHpBars = onSetShortenMonsterHpBars,
+                    onSetQuickBarAutoCompact = onSetQuickBarAutoCompact,
                     onSetShowLogDrawer = onSetShowLogDrawer,
                     onSetShowSlot = onSetShowSlot,
                     onSetLayoutOrder = onSetLayoutOrder,
@@ -480,6 +482,7 @@ private fun BattleSettingsPage(
     onSetShowSpikeHitEffects: (Boolean) -> Unit = {},
     onSetShowMonsterHp: (Boolean) -> Unit,
     onSetShortenMonsterHpBars: (Boolean) -> Unit,
+    onSetQuickBarAutoCompact: (Boolean) -> Unit = {},
     onSetShowLogDrawer: (Boolean) -> Unit,
     onSetShowSlot: (BattleModuleSlot, Boolean) -> Unit,
     onSetLayoutOrder: (List<BattleModuleSlot>) -> Unit,
@@ -632,10 +635,10 @@ private fun BattleSettingsPage(
                         onCheckedChange = onSetShortenMonsterHpBars,
                     )
                     SettingSwitchRow(
-                        title = stringResource(R.string.battle_settings_show_log_drawer),
-                        subtitle = stringResource(R.string.battle_settings_show_log_hint),
-                        checked = prefs.battleShowLogDrawer,
-                        onCheckedChange = onSetShowLogDrawer,
+                        title = stringResource(R.string.battle_settings_quick_bar_auto_compact),
+                        subtitle = stringResource(R.string.battle_settings_quick_bar_auto_compact_hint),
+                        checked = prefs.battleQuickBarAutoCompact,
+                        onCheckedChange = onSetQuickBarAutoCompact,
                     )
                 }
             }
@@ -675,6 +678,7 @@ private fun BattleSettingsPage(
                         val enabled = when (slot) {
                             BattleModuleSlot.STATUS_BAR -> prefs.battleShowStatusBar
                             BattleModuleSlot.ENEMY_LIST -> prefs.battleShowEnemyList
+                            BattleModuleSlot.LOG_DRAWER -> prefs.battleShowLogDrawer
                             BattleModuleSlot.CUSTOM_BAR -> prefs.battleShowCustomBar
                             BattleModuleSlot.QUICK_BAR -> prefs.battleShowQuickBar
                             BattleModuleSlot.ACTION_BAR -> prefs.battleShowActionBar
@@ -782,7 +786,12 @@ private fun BattleSettingsPage(
                                 }
                                 Switch(
                                     checked = enabled,
-                                    onCheckedChange = { onSetShowSlot(slot, it) },
+                                    onCheckedChange = {
+                                        if (slot == BattleModuleSlot.LOG_DRAWER) {
+                                            onSetShowLogDrawer(it)
+                                        }
+                                        onSetShowSlot(slot, it)
+                                    },
                                 )
                             }
                         }
@@ -912,6 +921,7 @@ private fun SettingSwitchRow(
 private fun slotDisplayName(slot: BattleModuleSlot): String = when (slot) {
     BattleModuleSlot.STATUS_BAR -> stringResource(R.string.battle_slot_status_bar)
     BattleModuleSlot.ENEMY_LIST -> stringResource(R.string.battle_slot_enemy_list)
+    BattleModuleSlot.LOG_DRAWER -> stringResource(R.string.battle_slot_log_drawer)
     BattleModuleSlot.CUSTOM_BAR -> stringResource(R.string.battle_slot_custom_bar)
     BattleModuleSlot.QUICK_BAR -> stringResource(R.string.battle_slot_quick_bar)
     BattleModuleSlot.ACTION_BAR -> stringResource(R.string.battle_slot_action_bar)

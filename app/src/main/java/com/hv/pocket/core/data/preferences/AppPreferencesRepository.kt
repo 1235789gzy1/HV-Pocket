@@ -52,6 +52,7 @@ object PrefKeys {
     val BATTLE_SHOW_SPIKE_HIT_EFFECTS = booleanPreferencesKey("battle_show_spike_hit_effects")
     val BATTLE_SHOW_MONSTER_HP = booleanPreferencesKey("battle_show_monster_hp")
     val BATTLE_SHORTEN_MONSTER_HP_BARS = booleanPreferencesKey("battle_shorten_monster_hp_bars")
+    val BATTLE_QUICK_BAR_AUTO_COMPACT = booleanPreferencesKey("battle_quick_bar_auto_compact")
     val BATTLE_SHOW_STATUS_BAR = booleanPreferencesKey("battle_show_status_bar")
     val BATTLE_SHOW_ENEMY_LIST = booleanPreferencesKey("battle_show_enemy_list")
     val BATTLE_SHOW_QUICK_BAR = booleanPreferencesKey("battle_show_quick_bar")
@@ -64,6 +65,9 @@ object PrefKeys {
     val BATTLE_LAYOUT_ORDER = stringPreferencesKey("battle_layout_order")
     /** "name" | "effect" | "both" — 装备前/后缀展示方式（默认 both: 名称(效果)） */
     val EQUIP_AFFIX_DISPLAY = stringPreferencesKey("equip_affix_display")
+    /** 系统装备商店（PURCHASE）允许显示与评分的品质过滤 CSV（空=全部品质，主世界与异世界独立保存） */
+    val SHOP_QUALITY_FILTER = stringPreferencesKey("shop_quality_filter")
+    val SHOP_QUALITY_FILTER_ISEKAI = stringPreferencesKey("shop_quality_filter_isekai")
     /** 最近一次同步的主手与副手装备英文原名与分类提示，供战斗规则引擎跨重启持久化读取 */
     val LAST_MAIN_HAND_NAME = stringPreferencesKey("last_main_hand_name")
     val LAST_MAIN_HAND_CATEGORY = stringPreferencesKey("last_main_hand_category")
@@ -126,12 +130,18 @@ object PrefKeys {
     val ACCOUNT_INFERRED_USERNAME = stringPreferencesKey("account_inferred_username")
     val ACCOUNT_FORUM_USERNAME = stringPreferencesKey("account_forum_username")
     val ACCOUNT_FORUM_AVATAR_PATH = stringPreferencesKey("account_forum_avatar_path")
+
+    // ── App Update Check ─────────────────────────────────────────────────────
+    val AUTO_CHECK_UPDATE_ENABLED = booleanPreferencesKey("auto_check_update_enabled")
+    val IGNORED_UPDATE_TAG = stringPreferencesKey("ignored_update_tag")
+    val LAST_AUTO_UPDATE_CHECK_MILLIS = longPreferencesKey("last_auto_update_check_millis")
 }
 
-/** 战斗界面可自由排序的五大模块槽位。 */
+/** 战斗界面可自由排序的六大模块槽位。 */
 enum class BattleModuleSlot(val key: String) {
     STATUS_BAR("status_bar"),
     ENEMY_LIST("enemy_list"),
+    LOG_DRAWER("log_drawer"),
     CUSTOM_BAR("custom_bar"),
     QUICK_BAR("quick_bar"),
     ACTION_BAR("action_bar"),
@@ -139,7 +149,7 @@ enum class BattleModuleSlot(val key: String) {
 
     companion object {
         val DEFAULT_ORDER: List<BattleModuleSlot> = listOf(
-            STATUS_BAR, ENEMY_LIST, CUSTOM_BAR, QUICK_BAR, ACTION_BAR,
+            STATUS_BAR, ENEMY_LIST, LOG_DRAWER, CUSTOM_BAR, QUICK_BAR, ACTION_BAR,
         )
 
         fun parseOrder(raw: String?): List<BattleModuleSlot> {
@@ -147,8 +157,21 @@ enum class BattleModuleSlot(val key: String) {
             val parsed = raw.split(",")
                 .mapNotNull { token -> entries.firstOrNull { it.key == token.trim() } }
                 .distinct()
+                .toMutableList()
             val missing = DEFAULT_ORDER.filter { it !in parsed }
-            return parsed + missing
+            for (slot in missing) {
+                if (slot == LOG_DRAWER) {
+                    val enemyIdx = parsed.indexOf(ENEMY_LIST)
+                    if (enemyIdx >= 0) {
+                        parsed.add(enemyIdx + 1, slot)
+                    } else {
+                        parsed.add(slot)
+                    }
+                } else {
+                    parsed.add(slot)
+                }
+            }
+            return parsed
         }
 
         fun serializeOrder(order: List<BattleModuleSlot>): String =
@@ -172,18 +195,21 @@ data class AppPreferences(
     val battleShowSpikeHitEffects: Boolean = true,
     val battleShowMonsterHp: Boolean = true,
     val battleShortenMonsterHpBars: Boolean = true,
+    val battleQuickBarAutoCompact: Boolean = true,
     val battleShowStatusBar: Boolean = true,
     val battleShowEnemyList: Boolean = true,
     val battleShowQuickBar: Boolean = true,
     val battleShowActionBar: Boolean = true,
     val battleShowLogDrawer: Boolean = true,
-    val battleShowCustomBar: Boolean = false,
+    val battleShowCustomBar: Boolean = true,
     /** 战斗快捷按钮栏每行列数（0 = 自动按数量均分，1..4 = 固定列数）。 */
     val battleShortcutColumns: Int = 0,
     /** 战斗快捷按钮栏显示行数（1..3 = 固定行数，0 = 自动换行铺开）。 */
     val battleShortcutRows: Int = 1,
     val battleLayoutOrder: List<BattleModuleSlot> = BattleModuleSlot.DEFAULT_ORDER,
     val equipAffixDisplay: String = "both",
+    val shopQualityFilter: String = "",
+    val shopQualityFilterIsekai: String = "",
     val lastMainHandName: String = "",
     val lastMainHandCategory: String = "",
     val lastOffHandName: String = "",
@@ -238,6 +264,9 @@ data class AppPreferences(
     val accountInferredUsername: String = "",
     val accountForumUsername: String = "",
     val accountForumAvatarPath: String = "",
+    val autoCheckUpdateEnabled: Boolean = true,
+    val ignoredUpdateTag: String = "",
+    val lastAutoUpdateCheckMillis: Long = 0L,
 ) {
     /** 按 UTC 日期返回当日有效遭遇战计数（跨 UTC 0 点自动归零）。 */
     fun effectiveEncounterDailyCount(nowUtcDate: String = currentUtcDateString()): Int =
@@ -307,16 +336,19 @@ class AppPreferencesRepository @Inject constructor(
             battleShowSpikeHitEffects = p[PrefKeys.BATTLE_SHOW_SPIKE_HIT_EFFECTS] ?: true,
             battleShowMonsterHp = p[PrefKeys.BATTLE_SHOW_MONSTER_HP] ?: true,
             battleShortenMonsterHpBars = p[PrefKeys.BATTLE_SHORTEN_MONSTER_HP_BARS] ?: true,
+            battleQuickBarAutoCompact = p[PrefKeys.BATTLE_QUICK_BAR_AUTO_COMPACT] ?: true,
             battleShowStatusBar = p[PrefKeys.BATTLE_SHOW_STATUS_BAR] ?: true,
             battleShowEnemyList = p[PrefKeys.BATTLE_SHOW_ENEMY_LIST] ?: true,
             battleShowQuickBar = p[PrefKeys.BATTLE_SHOW_QUICK_BAR] ?: true,
             battleShowActionBar = p[PrefKeys.BATTLE_SHOW_ACTION_BAR] ?: true,
             battleShowLogDrawer = p[PrefKeys.BATTLE_SHOW_LOG_DRAWER] ?: true,
-            battleShowCustomBar = p[PrefKeys.BATTLE_SHOW_CUSTOM_BAR] ?: false,
+            battleShowCustomBar = p[PrefKeys.BATTLE_SHOW_CUSTOM_BAR] ?: true,
             battleShortcutColumns = (p[PrefKeys.BATTLE_SHORTCUT_COLUMNS] ?: 0).coerceIn(0, 5),
             battleShortcutRows = (p[PrefKeys.BATTLE_SHORTCUT_ROWS] ?: 1).coerceIn(0, 6),
             battleLayoutOrder = BattleModuleSlot.parseOrder(p[PrefKeys.BATTLE_LAYOUT_ORDER]),
             equipAffixDisplay = p[PrefKeys.EQUIP_AFFIX_DISPLAY] ?: "both",
+            shopQualityFilter = p[PrefKeys.SHOP_QUALITY_FILTER] ?: "",
+            shopQualityFilterIsekai = p[PrefKeys.SHOP_QUALITY_FILTER_ISEKAI] ?: "",
             lastMainHandName = p[PrefKeys.LAST_MAIN_HAND_NAME] ?: "",
             lastMainHandCategory = p[PrefKeys.LAST_MAIN_HAND_CATEGORY] ?: "",
             lastOffHandName = p[PrefKeys.LAST_OFF_HAND_NAME] ?: "",
@@ -369,11 +401,23 @@ class AppPreferencesRepository @Inject constructor(
             accountInferredUsername = p[PrefKeys.ACCOUNT_INFERRED_USERNAME] ?: "",
             accountForumUsername = p[PrefKeys.ACCOUNT_FORUM_USERNAME] ?: "",
             accountForumAvatarPath = p[PrefKeys.ACCOUNT_FORUM_AVATAR_PATH] ?: "",
+            autoCheckUpdateEnabled = p[PrefKeys.AUTO_CHECK_UPDATE_ENABLED] ?: true,
+            ignoredUpdateTag = p[PrefKeys.IGNORED_UPDATE_TAG] ?: "",
+            lastAutoUpdateCheckMillis = p[PrefKeys.LAST_AUTO_UPDATE_CHECK_MILLIS] ?: 0L,
         )
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean) =
         context.dataStore.edit { it[PrefKeys.ONBOARDING_COMPLETED] = completed }
+
+    suspend fun setAutoCheckUpdateEnabled(enabled: Boolean) =
+        context.dataStore.edit { it[PrefKeys.AUTO_CHECK_UPDATE_ENABLED] = enabled }
+
+    suspend fun setIgnoredUpdateTag(tag: String) =
+        context.dataStore.edit { it[PrefKeys.IGNORED_UPDATE_TAG] = tag.trim() }
+
+    suspend fun setLastAutoUpdateCheckMillis(tsMillis: Long) =
+        context.dataStore.edit { it[PrefKeys.LAST_AUTO_UPDATE_CHECK_MILLIS] = tsMillis }
 
     suspend fun setLanguage(lang: String) = context.dataStore.edit { it[PrefKeys.LANGUAGE] = lang }
     suspend fun setThemeMode(mode: String) = context.dataStore.edit { it[PrefKeys.THEME_MODE] = mode }
@@ -399,6 +443,8 @@ class AppPreferencesRepository @Inject constructor(
         context.dataStore.edit { it[PrefKeys.BATTLE_SHOW_MONSTER_HP] = enabled }
     suspend fun setBattleShortenMonsterHpBars(enabled: Boolean) =
         context.dataStore.edit { it[PrefKeys.BATTLE_SHORTEN_MONSTER_HP_BARS] = enabled }
+    suspend fun setBattleQuickBarAutoCompact(enabled: Boolean) =
+        context.dataStore.edit { it[PrefKeys.BATTLE_QUICK_BAR_AUTO_COMPACT] = enabled }
     suspend fun setBattleShowStatusBar(enabled: Boolean) =
         context.dataStore.edit { it[PrefKeys.BATTLE_SHOW_STATUS_BAR] = enabled }
     suspend fun setBattleShowEnemyList(enabled: Boolean) =
@@ -419,6 +465,10 @@ class AppPreferencesRepository @Inject constructor(
     suspend fun setBattleLayoutOrder(order: List<BattleModuleSlot>) =
         context.dataStore.edit { it[PrefKeys.BATTLE_LAYOUT_ORDER] = BattleModuleSlot.serializeOrder(order) }
     suspend fun setEquipAffixDisplay(mode: String) = context.dataStore.edit { it[PrefKeys.EQUIP_AFFIX_DISPLAY] = mode }
+    suspend fun setShopQualityFilter(csv: String, isekai: Boolean = false) = context.dataStore.edit {
+        val key = if (isekai) PrefKeys.SHOP_QUALITY_FILTER_ISEKAI else PrefKeys.SHOP_QUALITY_FILTER
+        it[key] = csv.trim()
+    }
     suspend fun saveLastMainHand(rawName: String, categoryHint: String, isekai: Boolean = false) =
         context.dataStore.edit {
             if (isekai) {
@@ -552,11 +602,14 @@ class AppPreferencesRepository @Inject constructor(
         battleShowStatusBar: Boolean,
         battleShowEnemyList: Boolean,
         battleShowQuickBar: Boolean,
+        battleQuickBarAutoCompact: Boolean = true,
         battleShowActionBar: Boolean,
         battleShowLogDrawer: Boolean,
         battleShowCustomBar: Boolean,
         battleLayoutOrder: List<BattleModuleSlot>,
         equipAffixDisplay: String,
+        shopQualityFilter: String = "",
+        shopQualityFilterIsekai: String = "",
         hvBaseUrl: String,
         ehBaseUrl: String = AppPreferences.DEFAULT_EH_BASE_URL,
         proxyEnabled: Boolean,
@@ -582,11 +635,14 @@ class AppPreferencesRepository @Inject constructor(
         p[PrefKeys.BATTLE_SHOW_STATUS_BAR] = battleShowStatusBar
         p[PrefKeys.BATTLE_SHOW_ENEMY_LIST] = battleShowEnemyList
         p[PrefKeys.BATTLE_SHOW_QUICK_BAR] = battleShowQuickBar
+        p[PrefKeys.BATTLE_QUICK_BAR_AUTO_COMPACT] = battleQuickBarAutoCompact
         p[PrefKeys.BATTLE_SHOW_ACTION_BAR] = battleShowActionBar
         p[PrefKeys.BATTLE_SHOW_LOG_DRAWER] = battleShowLogDrawer
         p[PrefKeys.BATTLE_SHOW_CUSTOM_BAR] = battleShowCustomBar
         p[PrefKeys.BATTLE_LAYOUT_ORDER] = BattleModuleSlot.serializeOrder(battleLayoutOrder)
         p[PrefKeys.EQUIP_AFFIX_DISPLAY] = equipAffixDisplay
+        p[PrefKeys.SHOP_QUALITY_FILTER] = shopQualityFilter.trim()
+        p[PrefKeys.SHOP_QUALITY_FILTER_ISEKAI] = shopQualityFilterIsekai.trim()
         p[PrefKeys.HV_BASE_URL] = AppPreferences.normalizeHvBaseUrl(hvBaseUrl)
         p[PrefKeys.EH_BASE_URL] = AppPreferences.normalizeEhBaseUrl(ehBaseUrl)
         p[PrefKeys.PROXY_ENABLED] = proxyEnabled

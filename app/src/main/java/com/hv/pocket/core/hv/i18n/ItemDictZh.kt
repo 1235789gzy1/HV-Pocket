@@ -25,6 +25,41 @@ internal object ItemDictZh {
         items.keys.associateBy { it.lowercase().replace(" ", "") }
     }
 
+    /** 奖杯与等级礼券的祭坛献祭等级（T2~T10），key 为小写英文原名。 */
+    val trophyTiers: Map<String, Int> = mapOf(
+        // T2 奖杯
+        "manbearpig tail" to 2,
+        "holy hand grenade of antioch" to 2,
+        "mithra's flower" to 2,
+        "dalek voicebox" to 2,
+        "lock of blue hair" to 2,
+        // T3 奖杯 & 铜礼券
+        "bunny-girl costume" to 3,
+        "hinamatsuri doll" to 3,
+        "broken glasses" to 3,
+        "bronze coupon" to 3,
+        // T4 奖杯
+        "sapling" to 4,
+        "black t-shirt" to 4,
+        // T5 奖杯 & 银礼券
+        "unicorn horn" to 5,
+        "silver coupon" to 5,
+        // T6 奖杯
+        "noodly appendage" to 6,
+        // T7 礼券 & 灵签
+        "gold coupon" to 7,
+        "festival coupon" to 7,
+        "shrine fortune" to 7,
+        // T8 白金礼券
+        "platinum coupon" to 8,
+        // T10 无双凭证
+        "peerless voucher" to 10,
+    )
+
+    val trophyTiersNoSpace: Map<String, Int> by lazy {
+        trophyTiers.entries.associate { (k, v) -> k.replace(" ", "") to v }
+    }
+
     val descriptions: Map<String, Pair<String, String>> = mapOf(
         // 消耗品（恢复类）
         "health draught" to (

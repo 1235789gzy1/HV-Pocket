@@ -32,11 +32,16 @@ object BattleNameTranslator {
 
     fun displayItem(raw: String, language: String): String = HvDictionary.item(raw, language)
 
-    /** Translate a battle loot entry — either a regular item or a dropped equipment piece. */
+    /** Translate a battle loot entry — either a regular item (with trophy tier if applicable) or a dropped equipment piece. */
     fun displayLoot(raw: String, language: String): String {
-        if (!HvDictionary.isZh(language)) return raw
+        val tier = HvDictionary.trophyTier(raw)
+        if (!HvDictionary.isZh(language)) {
+            return if (tier != null) "$raw [T$tier]" else raw
+        }
         val asItem = displayItem(raw, language)
-        if (asItem != raw) return asItem
+        if (asItem != raw) {
+            return if (tier != null) "$asItem [T$tier]" else asItem
+        }
         return HvDictionary.equipment(raw, language)
     }
 

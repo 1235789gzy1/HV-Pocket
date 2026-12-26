@@ -134,12 +134,54 @@ class HvHttpClient @Inject constructor(
     /** 以当前会话 Cookie 与代理设置拉取二进制资源（例如小马验证图）。 */
     suspend fun getBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {
         val target = resolveWorldUrl(url)
-        try {
+        fetchBytesInternal(target, referer = null)
+    }
+
+    /**
+     * 按指定世界（主世界 / 异世界）拉取二进制资源（例如小马验证图），附带 Referer 并内置一次瞬断重试。
+     * 若目标返回 HTML 错误页而非图片内容，会返回 null 以便 UI 展示重试按钮。
+     */
+    suspend fun getBytesInWorld(
+        url: String,
+        isekai: Boolean,
+        referer: String? = null,
+    ): ByteArray? = withContext(Dispatchers.IO) {
+        val target = resolveUrlInWorld(url, isekai)
+        val ref = referer?.takeIf { it.isNotBlank() }?.let { resolveUrlInWorld(it, isekai) }
+        val candidates = buildList {
+            add(target)
+            // 若带/不带 /isekai 前缀的路径 404，自动尝试另一套路径兜底（兼容 /riddlemaster 与 /isekai/riddlemaster）
+            val alt = resolveUrlInWorld(url, !isekai)
+            if (alt != target) add(alt)
+        }
+        for (candidate in candidates) {
+            repeat(2) { attempt ->
+                val bytes = fetchBytesInternal(candidate, referer = ref)
+                if (bytes != null) return@withContext bytes
+                if (attempt == 0) kotlinx.coroutines.delay(250L)
+            }
+        }
+        null
+    }
+
+    private suspend fun fetchBytesInternal(target: String, referer: String?): ByteArray? {
+        return try {
             val client = getClient()
-            val request = Request.Builder().url(target).get().build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext null
-                response.body?.bytes()
+            val reqBuilder = Request.Builder().url(target).get()
+            if (!referer.isNullOrBlank()) {
+                reqBuilder.header("Referer", referer)
+            }
+            client.newCall(reqBuilder.build()).execute().use { response ->
+                if (!response.isSuccessful) {
+                    Timber.w("HTTP binary fetch failed (%d) for %s", response.code, target)
+                    return null
+                }
+                val contentType = response.header("Content-Type").orEmpty()
+                if (contentType.startsWith("text/html", ignoreCase = true)) {
+                    Timber.w("HTTP binary fetch returned HTML instead of binary for %s", target)
+                    return null
+                }
+                response.body?.bytes()?.takeIf { it.isNotEmpty() }
             }
         } catch (e: Exception) {
             Timber.e(e, "HTTP binary fetch failed for $target")

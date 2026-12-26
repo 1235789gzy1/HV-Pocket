@@ -76,15 +76,11 @@ fun CharacterSettingsScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                expandedHeight = 44.dp,
-                title = { Text(stringResource(R.string.nav_character)) },
-                actions = {
-                    IconButton(onClick = { viewModel.refresh() }, enabled = !state.isLoading && !state.isSaving) {
-                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sub_refresh))
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+            CharacterSharedTopAppBar(
+                navController = navController,
+                onRefresh = { viewModel.refresh() },
+                isRefreshing = state.isLoading,
+                refreshEnabled = !state.isLoading && !state.isSaving,
             )
         },
         bottomBar = {

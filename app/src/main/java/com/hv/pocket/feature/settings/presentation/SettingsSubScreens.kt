@@ -669,9 +669,26 @@ data class AboutUiState(
 @HiltViewModel
 class AboutViewModel @Inject constructor(
     private val updateChecker: AppUpdateChecker,
+    private val preferencesRepository: AppPreferencesRepository,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(AboutUiState())
     val uiState: StateFlow<AboutUiState> = _uiState.asStateFlow()
+
+    val autoCheckUpdateEnabled: StateFlow<Boolean> = preferencesRepository.prefs
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppPreferences())
+        .let { prefsFlow ->
+            MutableStateFlow(true).also { out ->
+                viewModelScope.launch {
+                    prefsFlow.collect { out.value = it.autoCheckUpdateEnabled }
+                }
+            }.asStateFlow()
+        }
+
+    fun setAutoCheckUpdateEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setAutoCheckUpdateEnabled(enabled)
+        }
+    }
 
     fun checkForUpdates() {
         if (_uiState.value.isCheckingUpdate) return
@@ -691,6 +708,7 @@ fun AboutSettingsScreen(
 ) {
     var versionTapCount by remember { mutableIntStateOf(0) }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val autoCheckUpdateEnabled by viewModel.autoCheckUpdateEnabled.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val copiedMsg = stringResource(R.string.about_link_copied)
@@ -1027,6 +1045,29 @@ fun AboutSettingsScreen(
                             text = stringResource(R.string.about_check_update_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = stringResource(R.string.about_auto_check_update_title),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = stringResource(R.string.about_auto_check_update_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = autoCheckUpdateEnabled,
+                            onCheckedChange = viewModel::setAutoCheckUpdateEnabled,
                         )
                     }
 

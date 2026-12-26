@@ -105,6 +105,7 @@ internal object BattleSettlementStats {
                 if (useName == null || !zeroTurn.containsMatchIn(useName)) turns++
                 if (action != null) basic.add(action)
             }
+            var groupHasRiddle = false
             for (line in group.lines) {
                 val raw = line.text
                 if (battleName == null) battleName = init.find(raw)?.groupValues?.get(1)
@@ -118,7 +119,12 @@ internal object BattleSettlementStats {
                     }
                 }
                 if (raw.startsWith("You counter ", true)) basic.add("counter")
-                if (raw.contains("You gain the effect Blessing of the RiddleMaster.", true)) riddles++
+                if (raw.contains("The Riddlemaster listens to your answer", true) ||
+                    raw.contains("You gain the effect Blessing of the RiddleMaster.", true) ||
+                    raw.contains("You have been blessed by the RiddleMaster", true)
+                ) {
+                    groupHasRiddle = true
+                }
                 if (raw.contains("You gain the effect Cloak of the Fallen.", true)) sparks++
                 if (raw.contains("Spirit Shield", true)) {
                     spirit += rx("""\babsorbs ($amount)""").find(raw)?.groupValues?.get(1).number()
@@ -173,6 +179,7 @@ internal object BattleSettlementStats {
                     }
                 }
             }
+            if (groupHasRiddle) riddles++
         }
         return BattleSettlement(
             outcome = outcome,

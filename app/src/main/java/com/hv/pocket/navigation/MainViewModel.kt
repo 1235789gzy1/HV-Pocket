@@ -2,6 +2,8 @@ package com.hv.pocket.navigation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.hv.pocket.BuildConfig
+import com.hv.pocket.core.data.preferences.AppPreferencesRepository
 import com.hv.pocket.feature.battle.data.BattleWorldSession
 import com.hv.pocket.feature.battle.data.PreBattleCheckRepository
 import com.hv.pocket.feature.battle.data.PreBattleCheckState
@@ -12,10 +14,15 @@ import com.hv.pocket.feature.bazaar.domain.MailMonitorManager
 import com.hv.pocket.feature.bazaar.domain.MailMonitorState
 import com.hv.pocket.feature.news.domain.EncounterEnterResult
 import com.hv.pocket.feature.news.domain.NewsMonitorManager
+import com.hv.pocket.feature.settings.data.AppReleaseInfo
+import com.hv.pocket.feature.settings.data.AppUpdateChecker
+import com.hv.pocket.feature.settings.data.UpdateCheckResult
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -29,6 +36,8 @@ class MainViewModel @Inject constructor(
     private val newsMonitorManager: NewsMonitorManager,
     private val mailMonitorManager: MailMonitorManager,
     private val preBattleCheckRepository: PreBattleCheckRepository,
+    private val appUpdateChecker: AppUpdateChecker,
+    private val preferencesRepository: AppPreferencesRepository,
 ) : ViewModel() {
 
     val inBattle: StateFlow<Boolean> = battleStateManager.inBattle
@@ -36,6 +45,51 @@ class MainViewModel @Inject constructor(
     val battleWorldIsIsekai: StateFlow<Boolean?> = battleWorldSession.isekaiFlow
     val preBattleCheck: StateFlow<PreBattleCheckState> = preBattleCheckRepository.state
     val mailMonitorState: StateFlow<MailMonitorState> = mailMonitorManager.state
+
+    private val _autoUpdateRelease = MutableStateFlow<AppReleaseInfo?>(null)
+    val autoUpdateRelease: StateFlow<AppReleaseInfo?> = _autoUpdateRelease.asStateFlow()
+
+    fun maybeAutoCheckUpdate() {
+        if (hasAutoCheckedThisProcess) return
+        hasAutoCheckedThisProcess = true
+        viewModelScope.launch {
+            val prefs = preferencesRepository.prefs.first()
+            if (!prefs.autoCheckUpdateEnabled) return@launch
+            val now = System.currentTimeMillis()
+            if (now - prefs.lastAutoUpdateCheckMillis < AUTO_UPDATE_COOLDOWN_MS) return@launch
+            delay(1_500L)
+            when (val res = appUpdateChecker.checkLatestRelease(BuildConfig.VERSION_NAME)) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    preferencesRepository.setLastAutoUpdateCheckMillis(System.currentTimeMillis())
+                    if (res.release.tagName != prefs.ignoredUpdateTag) {
+                        _autoUpdateRelease.value = res.release
+                    }
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    preferencesRepository.setLastAutoUpdateCheckMillis(System.currentTimeMillis())
+                }
+                is UpdateCheckResult.Error -> Unit
+            }
+        }
+    }
+
+    fun dismissAutoUpdateDialog() {
+        _autoUpdateRelease.value = null
+    }
+
+    fun ignoreAutoUpdateRelease(tagName: String) {
+        _autoUpdateRelease.value = null
+        viewModelScope.launch {
+            preferencesRepository.setIgnoredUpdateTag(tagName)
+        }
+    }
+
+    companion object {
+        private const val AUTO_UPDATE_COOLDOWN_MS = 6L * 60L * 60L * 1_000L
+
+        @Volatile
+        private var hasAutoCheckedThisProcess: Boolean = false
+    }
 
     fun loadMailPopupPreview(mail: MoogleMailSummary) = mailMonitorManager.loadPreviewForPopup(mail)
     fun closeMailPopupPreview() = mailMonitorManager.closePreviewInPopup()

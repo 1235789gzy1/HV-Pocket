@@ -1,6 +1,7 @@
 package com.hv.pocket.core.ui.components
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.ui.unit.dp
@@ -64,7 +65,17 @@ fun HvItemIcon(name: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** 选择器共用模板：保留原始名称用于图标匹配，显示名称可携带槽位、数量等信息。 */
+private fun trophyTierBadgeColor(tier: Int): androidx.compose.ui.graphics.Color = when (tier) {
+    2 -> androidx.compose.ui.graphics.Color(0xFF607D8B)
+    3 -> androidx.compose.ui.graphics.Color(0xFF43A047)
+    4 -> androidx.compose.ui.graphics.Color(0xFF1E88E5)
+    5 -> androidx.compose.ui.graphics.Color(0xFF8E24AA)
+    6 -> androidx.compose.ui.graphics.Color(0xFFFB8C00)
+    7, 8 -> androidx.compose.ui.graphics.Color(0xFFF4511E)
+    else -> androidx.compose.ui.graphics.Color(0xFFD81B60)
+}
+
+/** 选择器共用模板：保留原始名称用于图标匹配，显示名称可携带槽位、数量等信息；奖杯自动附带 T2~T10 等级徽章。 */
 @Composable
 fun HvItemLabel(
     name: String,
@@ -73,6 +84,9 @@ fun HvItemLabel(
     iconSize: androidx.compose.ui.unit.Dp = 24.dp,
     style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyMedium,
 ) {
+    val trophyTier = androidx.compose.runtime.remember(name) {
+        com.hv.pocket.core.hv.HvDictionary.trophyTier(name)
+    }
     androidx.compose.foundation.layout.Row(
         modifier = modifier,
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
@@ -80,5 +94,20 @@ fun HvItemLabel(
     ) {
         HvItemIcon(name, Modifier.size(iconSize))
         Text(label, style = style, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (trophyTier != null && !label.contains("[T$trophyTier]", ignoreCase = true)) {
+            val badgeColor = trophyTierBadgeColor(trophyTier)
+            androidx.compose.material3.Surface(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+                color = badgeColor.copy(alpha = 0.16f),
+            ) {
+                Text(
+                    text = "T$trophyTier",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    color = badgeColor,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                )
+            }
+        }
     }
 }

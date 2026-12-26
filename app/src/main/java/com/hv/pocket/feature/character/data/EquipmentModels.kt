@@ -36,9 +36,15 @@ enum class EquipmentQuality(
 
         /** Detect quality from an English equipment name (e.g. "Legendary Radiant Phase Cap of Freyr"). */
         fun fromName(name: String): EquipmentQuality {
-            val cleaned = name.trim()
-                .removePrefix("📌").removePrefix("🛡️").removePrefix("🔒")
-                .removePrefix("📦").removePrefix("🗡️").trim()
+            var cleaned = name.trim()
+            while (true) {
+                val next = cleaned
+                    .removePrefix("▲").removePrefix("🔺").removePrefix("⚠").removePrefix("⚠️")
+                    .removePrefix("📌").removePrefix("🛡️").removePrefix("🔒")
+                    .removePrefix("📦").removePrefix("🗡️").trimStart()
+                if (next == cleaned) break
+                cleaned = next
+            }
             val firstWord = cleaned.substringBefore(' ').trim()
             return ORDERED_PREFIXES.firstOrNull { it.label.equals(firstWord, ignoreCase = true) }
                 ?: ORDERED_PREFIXES.firstOrNull { cleaned.startsWith(it.label + " ", ignoreCase = true) }

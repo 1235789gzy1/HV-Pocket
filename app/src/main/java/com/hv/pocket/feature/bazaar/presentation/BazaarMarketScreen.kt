@@ -562,7 +562,8 @@ private fun MarketBrowseContent(
             if (onlyInStock && item.yourStock <= 0L) return@filter false
             if (q.isEmpty()) return@filter true
             val translated = HvDictionary.item(item.name, language).lowercase()
-            item.name.lowercase().contains(q) || translated.contains(q)
+            val tierTag = HvDictionary.trophyTier(item.name)?.let { "t$it" }.orEmpty()
+            item.name.lowercase().contains(q) || translated.contains(q) || (tierTag.isNotEmpty() && tierTag == q)
         }
     }
 
@@ -785,7 +786,7 @@ private fun MarketOrdersContent(
             }
         } else {
             items(orders) { order ->
-                val displayName = HvDictionary.item(order.itemName, language)
+                val displayName = HvDictionary.itemWithTrophyTier(order.itemName, language)
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1040,12 +1041,24 @@ private val MARKET_INFO_INDIVIDUAL_REGEX = Regex(
     """This item is traded (?:individually|in single units)(?:\s*;\s*all prices are per unit)?\.?""",
     RegexOption.IGNORE_CASE,
 )
+private val MARKET_INFO_MIN_PRICE_BOTH_REGEX = Regex(
+    """Min(?:imum)? price is ([\d,]+)\s*C(?:redits?)? for market orders\s*,?\s*and ([\d,]+)\s*C(?:redits?)? for backorders\.?""",
+    RegexOption.IGNORE_CASE,
+)
+private val MARKET_INFO_MAX_PRICE_BOTH_REGEX = Regex(
+    """Max(?:imum)? price is ([\d,]+)\s*C(?:redits?)? for market orders\s*,?\s*and ([\d,]+)\s*C(?:redits?)? for backorders\.?""",
+    RegexOption.IGNORE_CASE,
+)
 private val MARKET_INFO_MIN_PRICE_REGEX = Regex(
     """Min(?:imum)? price is ([\d,]+)\s*C(?:redits?)? for market orders\.?""",
     RegexOption.IGNORE_CASE,
 )
 private val MARKET_INFO_MAX_PRICE_REGEX = Regex(
     """Max(?:imum)? price is ([\d,]+)\s*C(?:redits?)? for market orders\.?""",
+    RegexOption.IGNORE_CASE,
+)
+private val MARKET_INFO_AND_BACKORDER_REGEX = Regex(
+    """,?\s*and ([\d,]+)\s*C(?:redits?)? for backorders\.?""",
     RegexOption.IGNORE_CASE,
 )
 private val MARKET_INFO_ALWAYS_BUY_REGEX = Regex(
@@ -1068,8 +1081,15 @@ internal fun translateMarketItemInfoText(infoText: String, language: String): St
     }
     result = MARKET_INFO_BATCH_ONLY_REGEX.replace(result) { "该物品以每组 ${it.groupValues[1]} 个交易。" }
     result = MARKET_INFO_INDIVIDUAL_REGEX.replace(result, "该物品按单个交易。")
+    result = MARKET_INFO_MIN_PRICE_BOTH_REGEX.replace(result) {
+        "市场挂单最低价为 ${it.groupValues[1]} C，求购单最低价为 ${it.groupValues[2]} C。"
+    }
+    result = MARKET_INFO_MAX_PRICE_BOTH_REGEX.replace(result) {
+        "市场挂单最高价为 ${it.groupValues[1]} C，求购单最高价为 ${it.groupValues[2]} C。"
+    }
     result = MARKET_INFO_MIN_PRICE_REGEX.replace(result) { "市场挂单最低价为 ${it.groupValues[1]} C。" }
     result = MARKET_INFO_MAX_PRICE_REGEX.replace(result) { "市场挂单最高价为 ${it.groupValues[1]} C。" }
+    result = MARKET_INFO_AND_BACKORDER_REGEX.replace(result) { "求购单为 ${it.groupValues[1]} C。" }
     result = MARKET_INFO_ALWAYS_BUY_REGEX.replace(result) { "随时可以 ${it.groupValues[1]} C 直接购买。" }
     result = MARKET_INFO_ALWAYS_SELL_REGEX.replace(result) { "随时可以 ${it.groupValues[1]} C 直接出售。" }
     result = result.replace(Regex("""。\s+"""), "。")
@@ -1254,7 +1274,7 @@ private fun MarketItemDetailSheetContent(
     }
     if (detail == null) return
 
-    val displayName = HvDictionary.item(detail.itemName, language)
+    val displayName = HvDictionary.itemWithTrophyTier(detail.itemName, language)
     var orderTab by remember(detail.itemId) { mutableIntStateOf(0) } // 0 = Buy, 1 = Sell
     var buyCountText by remember(detail.itemId, detailRevision) {
         mutableStateOf(detail.buyForm?.currentBatchCount?.takeIf { it > 0 }?.toString().orEmpty())
@@ -1784,7 +1804,8 @@ private fun ReferencePriceEditorDialog(
         val q = search.trim().lowercase()
         if (q.isEmpty()) allKnownItems
         else allKnownItems.filter { name ->
-            name.lowercase().contains(q) || HvDictionary.item(name, language).lowercase().contains(q)
+            val tierTag = HvDictionary.trophyTier(name)?.let { "t$it" }.orEmpty()
+            name.lowercase().contains(q) || HvDictionary.item(name, language).lowercase().contains(q) || (tierTag.isNotEmpty() && tierTag == q)
         }
     }
 
@@ -1824,7 +1845,7 @@ private fun ReferencePriceEditorDialog(
                             .heightIn(max = 320.dp),
                     ) {
                         items(filteredListItems, key = { it }) { name ->
-                            val displayName = HvDictionary.item(name, language)
+                            val displayName = HvDictionary.itemWithTrophyTier(name, language)
                             val price = snapshot.prices[name]?.takeIf { it > 0.0 }
                             val quote = snapshot.marketQuotes[name]
                             Row(

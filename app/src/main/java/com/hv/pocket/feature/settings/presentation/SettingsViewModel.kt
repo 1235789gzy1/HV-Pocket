@@ -173,6 +173,7 @@ class SettingsViewModel @Inject constructor(
     fun setBattleShowSpikeHitEffects(enabled: Boolean) = viewModelScope.launch { repo.setBattleShowSpikeHitEffects(enabled) }
     fun setBattleShowMonsterHp(enabled: Boolean) = viewModelScope.launch { repo.setBattleShowMonsterHp(enabled) }
     fun setBattleShortenMonsterHpBars(enabled: Boolean) = viewModelScope.launch { repo.setBattleShortenMonsterHpBars(enabled) }
+    fun setBattleQuickBarAutoCompact(enabled: Boolean) = viewModelScope.launch { repo.setBattleQuickBarAutoCompact(enabled) }
     fun setBattleShowStatusBar(enabled: Boolean) = viewModelScope.launch { repo.setBattleShowStatusBar(enabled) }
     fun setBattleShowEnemyList(enabled: Boolean) = viewModelScope.launch { repo.setBattleShowEnemyList(enabled) }
     fun setBattleShowQuickBar(enabled: Boolean) = viewModelScope.launch { repo.setBattleShowQuickBar(enabled) }
@@ -184,6 +185,7 @@ class SettingsViewModel @Inject constructor(
     }
     fun setBattleLayoutOrder(order: List<BattleModuleSlot>) = viewModelScope.launch { repo.setBattleLayoutOrder(order) }
     fun setEquipAffixDisplay(mode: String) = viewModelScope.launch { repo.setEquipAffixDisplay(mode) }
+    fun setAutoCheckUpdateEnabled(enabled: Boolean) = viewModelScope.launch { repo.setAutoCheckUpdateEnabled(enabled) }
     fun setKeepAliveEnabled(enabled: Boolean) = viewModelScope.launch {
         repo.setKeepAliveEnabled(enabled)
         if (enabled) {

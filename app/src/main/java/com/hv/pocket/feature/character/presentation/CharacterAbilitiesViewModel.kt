@@ -122,6 +122,64 @@ class CharacterAbilitiesViewModel @Inject constructor(
         submitPost(mapOf("unlock_slot" to slotId))
     }
 
+    /** 先解锁目标槽位，解锁成功后自动将指定技能填入该槽位。 */
+    fun unlockAndEquipSlot(slotId: String, abilityId: String) {
+        if (_uiState.value.isSubmitting || slotId.isBlank() || abilityId.isBlank()) return
+        val url = _uiState.value.currentUrl
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmitting = true, errorMessage = null, statusMessage = null) }
+            val unlockRes = httpClient.postForm(url, mapOf("unlock_slot" to slotId))
+            if (!unlockRes.isSuccess) {
+                _uiState.update {
+                    it.copy(isSubmitting = false, errorMessage = unlockRes.errorMessage ?: "HTTP ${unlockRes.statusCode}")
+                }
+                return@launch
+            }
+            val afterUnlock = withContext(Dispatchers.Default) { parser.parseAbilities(unlockRes.body, url) }
+            recordObservedAbilityIds(afterUnlock)
+            val unlockedOk = afterUnlock.slots.firstOrNull { it.slotId == slotId }?.isLocked == false
+            if (!unlockedOk) {
+                _uiState.update {
+                    it.copy(
+                        isSubmitting = false,
+                        page = afterUnlock,
+                        spriteSheets = spriteCache.toMap(),
+                        statusMessage = afterUnlock.serverMessage,
+                    )
+                }
+                loadMissingSpriteSheets(afterUnlock)
+                return@launch
+            }
+            val equipRes = httpClient.postForm(
+                url,
+                mapOf("equip_slot" to slotId, "equip_ability" to abilityId),
+            )
+            if (!equipRes.isSuccess) {
+                _uiState.update {
+                    it.copy(
+                        isSubmitting = false,
+                        page = afterUnlock,
+                        spriteSheets = spriteCache.toMap(),
+                        errorMessage = equipRes.errorMessage ?: "HTTP ${equipRes.statusCode}",
+                    )
+                }
+                loadMissingSpriteSheets(afterUnlock)
+                return@launch
+            }
+            val afterEquip = withContext(Dispatchers.Default) { parser.parseAbilities(equipRes.body, url) }
+            recordObservedAbilityIds(afterEquip)
+            _uiState.update {
+                it.copy(
+                    isSubmitting = false,
+                    page = afterEquip,
+                    spriteSheets = spriteCache.toMap(),
+                    statusMessage = afterEquip.serverMessage,
+                )
+            }
+            loadMissingSpriteSheets(afterEquip)
+        }
+    }
+
     /** 装备技能到指定同色槽位（#form_equipslot -> equip_slot + equip_ability） */
     fun equipAbility(abilityId: String, slotId: String) {
         if (_uiState.value.isSubmitting || abilityId.isBlank() || slotId.isBlank()) return

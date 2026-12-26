@@ -84,10 +84,12 @@ import com.hv.pocket.core.ui.components.EquipmentFilterSortBar
 import com.hv.pocket.core.ui.components.EquipmentStyledName
 import com.hv.pocket.core.ui.components.HvSubTabRow
 import com.hv.pocket.core.ui.components.rememberFilteredEquipment
+import com.hv.pocket.core.ui.components.rememberPersistentEquipFilterState
 import com.hv.pocket.navigation.Screen
 import com.hv.pocket.feature.character.data.CandidateEquipItem
 import com.hv.pocket.feature.character.data.CharacterStatSection
 import com.hv.pocket.feature.character.data.EquipFilterState
+import com.hv.pocket.feature.character.data.EquipmentFilterSortEngine
 import com.hv.pocket.feature.character.data.EquipSlotSelectionPage
 import com.hv.pocket.feature.character.data.EquipStatDisplayMode
 import com.hv.pocket.feature.character.data.EquipmentDetail
@@ -118,21 +120,11 @@ fun CharacterEquipmentScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                expandedHeight = 44.dp,
-                title = { Text(stringResource(R.string.nav_character)) },
-                actions = {
-                    IconButton(onClick = { viewModel.refresh() }, enabled = !state.isLoading) {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = stringResource(R.string.eqa_refresh),
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                ),
+            CharacterSharedTopAppBar(
+                navController = navController,
+                onRefresh = { viewModel.refresh() },
+                isRefreshing = state.isLoading,
+                refreshEnabled = !state.isLoading,
             )
         },
     ) { innerPadding ->
@@ -243,17 +235,11 @@ fun CharacterEquipmentScreen(navController: NavController) {
                         onChangeClick = { viewModel.openSlotPicker(slot) },
                         onInfoClick = {
                             if (!slot.isUnavailable && !slot.isEmpty) {
-                                val eid = slot.equipId
-                                if (eid != null) {
-                                    viewModel.cacheInlineDetail(slot.inlineDetail)
-                                    navController.navigate(Screen.EquipmentDetail.createRoute(eid, slot.equipKey))
-                                } else {
-                                    viewModel.openEquipmentDetail(
-                                        equipId = slot.equipId,
-                                        equipKey = slot.equipKey,
-                                        inlineDetail = slot.inlineDetail,
-                                    )
-                                }
+                                viewModel.openEquipmentDetail(
+                                    equipId = slot.equipId,
+                                    equipKey = slot.equipKey,
+                                    inlineDetail = slot.inlineDetail,
+                                )
                             }
                         },
                     )
@@ -293,18 +279,19 @@ fun CharacterEquipmentScreen(navController: NavController) {
             onEquip = { viewModel.equipCandidate(it.equipId) },
             onUnequip = { viewModel.unequipCurrentSlot() },
             onInspect = { candidate ->
-                viewModel.dismissSlotPicker()
-                viewModel.cacheInlineDetail(candidate.inlineDetail)
-                navController.navigate(Screen.EquipmentDetail.createRoute(candidate.equipId, candidate.equipKey))
+                // 保留装备备选弹窗在底层，在上方叠加打开大尺寸详情弹窗，返回时回到备选列表
+                viewModel.openEquipmentDetail(
+                    equipId = candidate.equipId,
+                    equipKey = candidate.equipKey,
+                    inlineDetail = candidate.inlineDetail,
+                )
             },
             onInspectCurrent = { eqId, eqKey, inline ->
-                viewModel.dismissSlotPicker()
-                viewModel.cacheInlineDetail(inline)
-                if (eqId != null) {
-                    navController.navigate(Screen.EquipmentDetail.createRoute(eqId, eqKey))
-                } else {
-                    viewModel.openEquipmentDetail(eqId, eqKey, inline)
-                }
+                viewModel.openEquipmentDetail(
+                    equipId = eqId,
+                    equipKey = eqKey,
+                    inlineDetail = inline,
+                )
             },
         )
     }
@@ -476,13 +463,14 @@ private fun SlotCandidatePickerDialog(
         }
     }
 
-    var filterState by remember(picker.slotId) { mutableStateOf(EquipFilterState()) }
+    var filterState by rememberPersistentEquipFilterState("char_equip_picker")
     val filteredResult = rememberFilteredEquipment(
         items = swapCandidates,
         filterState = filterState,
         language = language,
         nameSelector = { it.name },
         qualitySelector = { it.quality },
+        levelSelector = { EquipmentFilterSortEngine.parseEquipLevel(it.inlineDetail?.levelOrTier) },
     )
     val displayedCandidates = filteredResult.items
     val isLandscape = LocalIsLandscape.current
@@ -669,6 +657,7 @@ private fun SlotCandidatePickerDialog(
                         matchedCount = displayedCandidates.size,
                         totalCount = filteredResult.totalCount,
                         onStateChange = { filterState = it },
+                        showLevelFilter = true,
                     )
                     if (displayedCandidates.isEmpty()) {
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -744,7 +733,7 @@ private fun EquipmentCompareDialog(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
                 .widthIn(max = 760.dp)
-                .fillMaxHeight(0.86f),
+                .fillMaxHeight(0.88f),
         ) {
             Column(
                 modifier = Modifier
@@ -948,7 +937,8 @@ private fun EquipmentCompareDialog(
 }
 
 /**
- * Reusable Equipment Detail Bottom Sheet used by both Character Equipment and Armory.
+ * Reusable large Equipment Detail Dialog used by both Character Equipment (over Slot Picker) and Armory.
+ * 直接复用 [EquipmentDetailFullBody]，确保完整汉化、品质/词缀分色、优秀度评分卡与横屏双列排版完全一致。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -959,360 +949,144 @@ fun EquipmentDetailSheet(
     language: String,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val isZh = HvDictionary.isZh(language)
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val equipUrl = detail?.let { d ->
+        if (d.equipId != null && !d.equipKey.isNullOrBlank()) {
+            "https://hentaiverse.org/equip/${d.equipId}/${d.equipKey}"
+        } else {
+            null
+        }
+    }
+    var copied by remember(equipUrl) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(2000)
+            copied = false
+        }
+    }
 
-    ModalBottomSheet(
+    Dialog(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Column(
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 8.dp,
             modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 760.dp)
+                .fillMaxHeight(0.88f),
         ) {
-            if (isLoading && detail == null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Text(stringResource(R.string.eqa_detail_loading))
-                }
-            } else if (detail == null) {
-                Text(
-                    text = if (errorMessage == "no_key") {
-                        stringResource(R.string.eqa_detail_unavailable)
-                    } else {
-                        stringResource(R.string.eqa_load_failed, errorMessage.orEmpty())
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(vertical = 16.dp),
-                )
-            } else {
-                val context = LocalContext.current
-                val clipboardManager = LocalClipboardManager.current
-                val translatedName = HvDictionary.equipment(detail.name, language)
-                val equipUrl = if (detail.equipId != null && !detail.equipKey.isNullOrBlank()) {
-                    "https://hentaiverse.org/equip/${detail.equipId}/${detail.equipKey}"
-                } else {
-                    null
-                }
-                var copied by remember(equipUrl) { mutableStateOf(false) }
-                LaunchedEffect(copied) {
-                    if (copied) {
-                        delay(2000)
-                        copied = false
-                    }
-                }
-
-                val avgRoll = remember(detail) { EquipmentStatScaler.computeAverageRollPercent(detail) }
-                val canMaxPotency = remember(detail) { EquipmentStatScaler.canMaxPotency(detail) }
-                val canLv500 = remember(detail) { EquipmentStatScaler.canScaleToLevel500(detail) }
-                var displayMode by remember(detail.equipId, detail.name) {
-                    mutableStateOf(EquipStatDisplayMode.RAW)
-                }
-                LaunchedEffect(canMaxPotency, canLv500) {
-                    if (displayMode == EquipStatDisplayMode.MAX_POTENCY && !canMaxPotency) {
-                        displayMode = EquipStatDisplayMode.RAW
-                    } else if (displayMode == EquipStatDisplayMode.LEVEL_500 && !canLv500) {
-                        displayMode = EquipStatDisplayMode.RAW
-                    }
-                }
-
-                Text(
-                    text = translatedName.ifBlank { stringResource(R.string.eqa_detail_title) },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (detail.quality != EquipmentQuality.UNKNOWN) detail.quality.color else MaterialTheme.colorScheme.onSurface,
-                )
-                if (isZh && translatedName != detail.name && detail.name.isNotBlank()) {
                     Text(
-                        text = detail.name,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = stringResource(R.string.eqa_detail_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
                     )
-                }
-
-                // Copy / Share URL + Average Roll % badge row
-                if (equipUrl != null || avgRoll != null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (avgRoll != null) {
-                            val avgColor = statToneColor(EquipmentStatScaler.averageRollTone(avgRoll))
-                            Surface(
-                                color = avgColor.copy(alpha = 0.14f),
-                                shape = MaterialTheme.shapes.small,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.eqa_avg_roll, avgRoll),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = avgColor,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                )
-                            }
-                        }
-                        if (equipUrl != null) {
-                            AssistChip(
-                                onClick = {
-                                    clipboardManager.setText(AnnotatedString(equipUrl))
-                                    copied = true
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        stringResource(if (copied) R.string.eqa_copied else R.string.eqa_copy_url),
-                                    )
-                                },
+                    if (equipUrl != null) {
+                        IconButton(
+                            onClick = {
+                                clipboardManager.setText(AnnotatedString(equipUrl))
+                                copied = true
+                            },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                contentDescription = stringResource(if (copied) R.string.eqa_copied else R.string.eqa_copy_url),
+                                modifier = Modifier.size(18.dp),
                             )
-                            val shareChooserTitle = stringResource(R.string.eqa_share_url)
-                            AssistChip(
-                                onClick = {
-                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_SUBJECT, detail.name)
-                                        putExtra(Intent.EXTRA_TEXT, equipUrl)
-                                    }
-                                    context.startActivity(Intent.createChooser(sendIntent, shareChooserTitle))
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Share,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                },
-                                label = { Text(stringResource(R.string.eqa_share_url)) },
+                        }
+                        val shareChooserTitle = stringResource(R.string.eqa_share_url)
+                        IconButton(
+                            onClick = {
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, detail?.name.orEmpty())
+                                    putExtra(Intent.EXTRA_TEXT, equipUrl)
+                                }
+                                context.startActivity(Intent.createChooser(sendIntent, shareChooserTitle))
+                            },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Share,
+                                contentDescription = shareChooserTitle,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.eqa_close))
+                    }
                 }
+                HorizontalDivider()
 
-                if (isLoading) {
+                if (isLoading && detail != null) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
 
-                // Header meta chips (Category, Tier/Level, Trade Status)
-                val formattedLevelOrTier = remember(detail, displayMode, language) {
-                    EquipmentStatScaler.formatLevelOrTier(detail, displayMode, language)
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (detail.category.isNotBlank()) {
-                        AssistChip(
-                            onClick = {},
-                            label = { Text(HvDictionary.equipTerm(detail.category, language)) },
-                        )
-                    }
-                    if (formattedLevelOrTier.isNotBlank()) {
-                        AssistChip(
-                            onClick = {},
-                            label = { Text(formattedLevelOrTier) },
-                        )
-                    }
-                    if (detail.tradeStatus.isNotBlank()) {
-                        AssistChip(
-                            onClick = {},
-                            label = { Text(HvDictionary.equipTerm(detail.tradeStatus, language)) },
-                        )
-                    }
-                }
-
-                // Stat Display Mode FilterChip Row
-                if (avgRoll != null || canMaxPotency || canLv500) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        FilterChip(
-                            selected = displayMode == EquipStatDisplayMode.RAW,
-                            onClick = { displayMode = EquipStatDisplayMode.RAW },
-                            label = { Text(stringResource(R.string.eqa_mode_raw)) },
-                        )
-                        FilterChip(
-                            selected = displayMode == EquipStatDisplayMode.PERCENTAGE,
-                            onClick = { displayMode = EquipStatDisplayMode.PERCENTAGE },
-                            enabled = avgRoll != null,
-                            label = { Text(stringResource(R.string.eqa_mode_percent)) },
-                        )
-                        FilterChip(
-                            selected = displayMode == EquipStatDisplayMode.MAX_POTENCY,
-                            onClick = { displayMode = EquipStatDisplayMode.MAX_POTENCY },
-                            enabled = canMaxPotency,
-                            label = { Text(stringResource(R.string.eqa_mode_max_potency)) },
-                        )
-                        FilterChip(
-                            selected = displayMode == EquipStatDisplayMode.LEVEL_500,
-                            onClick = { displayMode = EquipStatDisplayMode.LEVEL_500 },
-                            enabled = canLv500,
-                            label = { Text(stringResource(R.string.eqa_mode_lv500)) },
-                        )
-                    }
-                }
-
-                // Condition / Energy / Burden / Interference
-                val metaLines = listOfNotNull(
-                    detail.condition,
-                    detail.energy,
-                    detail.burden,
-                    detail.interference,
-                )
-                if (metaLines.isNotEmpty()) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                when {
+                    isLoading && detail == null -> {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            metaLines.chunked(2).forEach { pair ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    pair.forEach { entry ->
-                                        Text(
-                                            text = translateMetaLine(entry, language),
-                                            style = MaterialTheme.typography.bodySmall,
-                                        )
-                                    }
-                                }
+                            Row(
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                                Spacer(Modifier.width(12.dp))
+                                Text(stringResource(R.string.eqa_detail_loading))
                             }
                         }
                     }
-                }
-
-                // Highlights (Damage, Strike, Ether Tap, etc.)
-                if (detail.highlights.isNotEmpty()) {
-                    Text(
-                        text = stringResource(R.string.eqa_detail_highlights),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    detail.highlights.forEach { line ->
-                        val scaled = EquipmentStatScaler.formatHighlight(line, detail, displayMode)
-                        val toneColor = statToneColor(scaled.tone)
-                        val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        Text(
-                            text = buildAnnotatedString {
-                                append("• ")
-                                if (displayMode == EquipStatDisplayMode.PERCENTAGE && scaled.deltaText == null && scaled.tone != StatHighlightTone.NEUTRAL) {
-                                    withStyle(SpanStyle(color = toneColor, fontWeight = FontWeight.Bold)) {
-                                        append(scaled.primaryText)
-                                    }
+                    detail == null -> {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (errorMessage == "no_key") {
+                                    stringResource(R.string.eqa_detail_unavailable)
                                 } else {
-                                    append(scaled.primaryText)
-                                }
-                                scaled.deltaText?.let { delta ->
-                                    withStyle(SpanStyle(color = toneColor, fontWeight = FontWeight.Bold)) {
-                                        append(delta)
-                                    }
-                                }
-                                if (scaled.suffixText.isNotEmpty()) {
-                                    append(scaled.suffixText)
-                                }
-                                scaled.trailingNote?.let { note ->
-                                    withStyle(SpanStyle(color = mutedColor, fontWeight = FontWeight.Normal)) {
-                                        append("  ")
-                                        append(note)
-                                    }
-                                }
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                }
-
-                // Combat Stats (.ex)
-                if (detail.combatStats.isNotEmpty()) {
-                    HorizontalDivider()
-                    Text(
-                        text = stringResource(R.string.eqa_detail_combat),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    detail.combatStats.forEach { stat ->
-                        val scaled = EquipmentStatScaler.formatStat(stat, detail, displayMode)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = HvDictionary.equipTerm(stat.label, language),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    stringResource(R.string.eqa_load_failed, errorMessage.orEmpty())
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
                             )
-                            ScaledStatValueText(scaled = scaled, mode = displayMode)
                         }
                     }
-                }
-
-                // Grouped stats (.ep: Spell Damage, Proficiency, Primary Attributes, Mitigations, Upgrades)
-                detail.statGroups.forEach { group ->
-                    HorizontalDivider()
-                    Text(
-                        text = HvDictionary.equipTerm(group.title, language),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    group.entries.forEach { entry ->
-                        val scaled = EquipmentStatScaler.formatStat(
-                            entry = entry,
+                    else -> {
+                        EquipmentDetailFullBody(
                             detail = detail,
-                            mode = displayMode,
-                            groupTitle = group.title,
+                            language = language,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = HvDictionary.equipTerm(entry.label, language),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            ScaledStatValueText(scaled = scaled, mode = displayMode)
-                        }
                     }
-                }
-
-                // Owner / Drop Info
-                detail.ownerOrDropInfo?.let { owner ->
-                    HorizontalDivider()
-                    Text(
-                        text = owner,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
-
-            Spacer(Modifier.height(16.dp))
         }
     }
 }

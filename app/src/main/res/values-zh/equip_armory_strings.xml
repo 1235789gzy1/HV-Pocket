@@ -112,6 +112,19 @@
     <string name="eqa_filter_search_affix">搜索词缀…</string>
     <string name="eqa_filter_empty">当前筛选条件下无匹配装备。</string>
     <string name="eqa_filter_count_badge">%1$d / %2$d</string>
+    <string name="eqa_filter_button">筛选</string>
+    <string name="eqa_filter_all">全部</string>
+    <string name="eqa_filter_level_range">等级范围</string>
+    <string name="eqa_filter_level_min">最低等级</string>
+    <string name="eqa_filter_level_max">最高等级</string>
+    <string name="eqa_filter_sort_toggle_hint">再次点击当前排序项可切换降序 / 升序</string>
+    <string name="eqa_filter_sort_desc">降序 ↓</string>
+    <string name="eqa_filter_sort_asc">升序 ↑</string>
+    <string name="eqa_filter_sort_default_hint">按装备材料</string>
+    <string name="eqa_filter_sort_name_hint">同一名称按品质从高到低</string>
+    <string name="eqa_filter_sort_rating_hint">按 Base Roll 均值</string>
+    <string name="eqa_filter_sort_rating_label">按评分</string>
+    <string name="eqa_filter_sort_name_label">按名称</string>
 
     <!-- 灵魂绑定与强化改造对齐 -->
     <string name="eqa_armory_soul_fragment_stock">灵魂碎片库存：%1$s</string>

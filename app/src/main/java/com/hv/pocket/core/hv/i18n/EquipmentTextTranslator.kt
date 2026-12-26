@@ -232,6 +232,15 @@ object EquipmentTextTranslator {
     }
 
     // ── 结构化装备名称拆解（品质标签 + 词缀分色） ────────────────────────────
+    fun qualityLabel(quality: EquipmentQuality, language: String): String {
+        if (quality == EquipmentQuality.UNKNOWN) return ""
+        return if (HvDictionary.isZh(language)) {
+            EquipmentDictZh.qualities[quality.name.lowercase(Locale.ROOT)] ?: quality.label
+        } else {
+            quality.label
+        }
+    }
+
     fun parseStyledParts(
         rawName: String,
         qualityHint: EquipmentQuality,
@@ -239,13 +248,17 @@ object EquipmentTextTranslator {
         affixDisplayMode: EquipAffixDisplayMode = EquipAffixDisplayMode.NAME_AND_EFFECT,
     ): StyledEquipNameParts {
         val isZh = HvDictionary.isZh(language)
-        val trimmed = rawName.trim()
+        var trimmed = rawName.trim()
+        while (true) {
+            val next = trimmed
+                .removePrefix("▲").removePrefix("🔺").removePrefix("⚠").removePrefix("⚠️")
+                .trimStart()
+            if (next == trimmed) break
+            trimmed = next
+        }
         val resolvedQuality = if (qualityHint != EquipmentQuality.UNKNOWN) qualityHint else EquipmentQuality.fromName(trimmed)
 
-        val qualityLabel = if (resolvedQuality != EquipmentQuality.UNKNOWN) {
-            if (isZh) EquipmentDictZh.qualities[resolvedQuality.name.lowercase(Locale.ROOT)] ?: resolvedQuality.label
-            else resolvedQuality.label
-        } else ""
+        val qualityLabel = qualityLabel(resolvedQuality, language)
 
         if (trimmed.isEmpty()) {
             return StyledEquipNameParts(

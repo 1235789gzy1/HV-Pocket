@@ -94,6 +94,7 @@ fun CharacterAbilitiesScreen(navController: NavController) {
     var pendingResetAbility by remember { mutableStateOf<AbilityEntry?>(null) }
     var pendingResetAll by remember { mutableStateOf(false) }
     var pendingUnlockSlot by remember { mutableStateOf<AbilitySlotEntry?>(null) }
+    var pendingUnlockEquipAbility by remember { mutableStateOf<AbilityEntry?>(null) }
     var pendingUnequipSlot by remember { mutableStateOf<AbilitySlotEntry?>(null) }
     var pendingEquipAbility by remember { mutableStateOf<AbilityEntry?>(null) }
 
@@ -114,11 +115,7 @@ fun CharacterAbilitiesScreen(navController: NavController) {
             }
 
             if (!page.isLoggedIn) {
-                TopAppBar(
-                    expandedHeight = 44.dp,
-                    title = { Text(stringResource(R.string.nav_character)) },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-                )
+                CharacterSharedTopAppBar(navController = navController)
                 CharacterSubTabRow(navController, selectedLogicalIndex = 2)
                 Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     Text(stringResource(R.string.sub_not_logged_in), color = MaterialTheme.colorScheme.error)
@@ -134,15 +131,11 @@ fun CharacterAbilitiesScreen(navController: NavController) {
                 // ── 0. 顶栏与二级标签随列表自然滚出，最终顶部仅保留技能分类筛选栏 ──
                 item(key = "top_chrome") {
                     Column(Modifier.fillMaxWidth()) {
-                        TopAppBar(
-                            expandedHeight = 44.dp,
-                            title = { Text(stringResource(R.string.nav_character)) },
-                            actions = {
-                                IconButton(onClick = { viewModel.refresh() }, enabled = !state.isLoading && !state.isSubmitting) {
-                                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sub_refresh))
-                                }
-                            },
-                            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                        CharacterSharedTopAppBar(
+                            navController = navController,
+                            onRefresh = { viewModel.refresh() },
+                            isRefreshing = state.isLoading,
+                            refreshEnabled = !state.isLoading && !state.isSubmitting,
                         )
                         CharacterSubTabRow(navController, selectedLogicalIndex = 2)
                         state.errorMessage?.let { err ->
@@ -497,21 +490,39 @@ fun CharacterAbilitiesScreen(navController: NavController) {
         )
     }
 
-    // 确认解锁槽位弹窗
+    // 确认解锁槽位弹窗（若从「装备技能」入口进入，解锁后自动填入该技能）
     pendingUnlockSlot?.let { slot ->
-        val costNote = slot.unlockCostMasteryPoints?.let { "\n（消耗 $it 精通点）" }.orEmpty()
+        val autoEquipAb = pendingUnlockEquipAbility
+        val costNote = slot.unlockCostMasteryPoints?.let {
+            if (isZh) "\n（消耗 $it 精通点）" else "\n(Costs $it Mastery Points)"
+        }.orEmpty()
+        val autoEquipNote = autoEquipAb?.let { ab ->
+            val abDisplay = AbilityDictZh.displayName(ab.name, language)
+            if (isZh) "\n解锁后将自动装备「$abDisplay」" else "\nWill automatically equip \"$abDisplay\" after unlocking"
+        }.orEmpty()
         AlertDialog(
-            onDismissRequest = { pendingUnlockSlot = null },
+            onDismissRequest = {
+                pendingUnlockSlot = null
+                pendingUnlockEquipAbility = null
+            },
             title = { Text(stringResource(R.string.sub_ab_unlock_slot)) },
-            text = { Text(stringResource(R.string.sub_ab_confirm_unlock_slot, slot.slotId) + costNote) },
+            text = { Text(stringResource(R.string.sub_ab_confirm_unlock_slot, slot.slotId) + costNote + autoEquipNote) },
             confirmButton = {
                 Button(onClick = {
-                    viewModel.unlockSlot(slot.slotId)
+                    if (autoEquipAb != null) {
+                        viewModel.unlockAndEquipSlot(slot.slotId, autoEquipAb.id)
+                    } else {
+                        viewModel.unlockSlot(slot.slotId)
+                    }
                     pendingUnlockSlot = null
+                    pendingUnlockEquipAbility = null
                 }) { Text(stringResource(R.string.sub_confirm)) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingUnlockSlot = null }) { Text(stringResource(R.string.sub_cancel)) }
+                TextButton(onClick = {
+                    pendingUnlockSlot = null
+                    pendingUnlockEquipAbility = null
+                }) { Text(stringResource(R.string.sub_cancel)) }
             },
         )
     }
@@ -571,6 +582,7 @@ fun CharacterAbilitiesScreen(navController: NavController) {
                                 .fillMaxWidth()
                                 .clickable(enabled = rowEnabled) {
                                     if (slot.isLocked) {
+                                        pendingUnlockEquipAbility = ab
                                         pendingEquipAbility = null
                                         pendingUnlockSlot = slot
                                     } else {

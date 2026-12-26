@@ -938,8 +938,18 @@ fun BattleScreen(
 
     BackHandler(enabled = !isDebugTest) { /* 真实战斗中不可退出 */ }
 
-    androidx.compose.runtime.DisposableEffect(Unit) {
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE ||
+                event == androidx.lifecycle.Lifecycle.Event.ON_STOP
+            ) {
+                viewModel.cancelActiveLoopForUserAction()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             // 离开战斗页面或跳转到其他页面时，立即停止正在运行的本轮循环
             viewModel.cancelActiveLoopForUserAction()
         }
@@ -1393,9 +1403,10 @@ fun BattleScreen(
             uiState.isRiddle -> RiddlemasterDialog(
                 riddle = uiState.riddle,
                 imageBytes = uiState.riddleImageBytes,
-                isLoading = uiState.isLoading,
+                isLoading = uiState.isLoading || uiState.isRiddleImageLoading,
                 isSubmitting = uiState.isRiddleSubmitting,
                 onSubmit = viewModel::submitRiddleAnswer,
+                onReloadImage = viewModel::retryRiddleImage,
                 onRefresh = viewModel::refreshAfterRiddle,
             )
         }
@@ -1498,10 +1509,16 @@ private fun BattleLayout(
             when (slot) {
                 BattleModuleSlot.STATUS_BAR -> prefs.battleShowStatusBar
                 BattleModuleSlot.ENEMY_LIST -> prefs.battleShowEnemyList
+                BattleModuleSlot.LOG_DRAWER -> prefs.battleShowLogDrawer
                 BattleModuleSlot.CUSTOM_BAR -> prefs.battleShowCustomBar
                 BattleModuleSlot.QUICK_BAR -> prefs.battleShowQuickBar
                 BattleModuleSlot.ACTION_BAR -> prefs.battleShowActionBar
             }
+        }
+    }
+    val renderedSlots = remember(visibleSlots, buttonRules) {
+        visibleSlots.filter { slot ->
+            slot != BattleModuleSlot.CUSTOM_BAR || buttonRules.isNotEmpty()
         }
     }
     val activeGem = remember(page.items) {
@@ -1511,18 +1528,16 @@ private fun BattleLayout(
         kotlin.math.abs(com.hv.pocket.core.ui.rotation.LocalUiRotationTarget.current) != 90
 
     if (isNativeLandscape) {
-        // 原生横屏战斗布局：严格按用户自定义模块顺序从左到右排列，与相机式横屏视觉结构完全一致：
-        // 例如 [动作栏(1列) | 玩家状态与Buff | 怪物双列列表+日志 | 快捷宏(1列) | 快捷技能(2×8)]
-        val renderedSlots = visibleSlots.filter { slot ->
-            slot != BattleModuleSlot.CUSTOM_BAR || buttonRules.isNotEmpty()
-        }
+        // 原生横屏战斗布局：严格按用户自定义模块顺序从左到右排列，战斗日志固定收在怪物列表底部抽屉中（不额外占水平列宽）：
+        // 例如 [动作栏(1列) | 玩家状态与Buff | 怪物双列列表+底部日志 | 快捷宏(1列) | 快捷技能(2×8)]
+        val landscapeSlots = renderedSlots.filter { it != BattleModuleSlot.LOG_DRAWER }
         Row(
             modifier = modifier
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .displayCutoutPadding(),
         ) {
-            renderedSlots.forEachIndexed { idx, slot ->
+            landscapeSlots.forEachIndexed { idx, slot ->
                 if (idx > 0) {
                     VerticalDivider()
                 }
@@ -1642,6 +1657,8 @@ private fun BattleLayout(
                         }
                     }
 
+                    BattleModuleSlot.LOG_DRAWER -> Unit
+
                     BattleModuleSlot.CUSTOM_BAR -> {
                         VerticalCustomShortcutBar(
                             macros = macros,
@@ -1659,6 +1676,7 @@ private fun BattleLayout(
                         VerticalSwipeableQuickAndItemsBar(
                             items = page.items,
                             onUseItem = onUseGem,
+                            autoCompact = prefs.battleQuickBarAutoCompact,
                             modifier = Modifier
                                 .width(114.dp)
                                 .fillMaxHeight(),
@@ -1667,6 +1685,7 @@ private fun BattleLayout(
                                 skills = page.quickSkills,
                                 selectedSkillId = selectedSkill?.skillId,
                                 onSkillSelect = onSkillSelect,
+                                autoCompact = prefs.battleQuickBarAutoCompact,
                                 modifier = contentModifier,
                             )
                         }
@@ -1678,7 +1697,7 @@ private fun BattleLayout(
     }
 
     Column(modifier) {
-        visibleSlots.forEachIndexed { idx, slot ->
+        renderedSlots.forEachIndexed { idx, slot ->
             val isFirst = idx == 0
             when (slot) {
                 BattleModuleSlot.STATUS_BAR -> {
@@ -1709,72 +1728,53 @@ private fun BattleLayout(
                         .fillMaxWidth()
                         .then(if (isFirst) Modifier.statusBarsPadding() else Modifier)
                         .rotateViewportWithDevice()
-                    if (prefs.battleShowLogDrawer) {
-                        BattleLogHost(
+                    Box(modifier = slotModifier) {
+                        BattleEnemyListHost(
+                            page = page,
+                            buffDisplay = buffDisplay,
+                            aiming = aiming,
+                            selectedTargetIndex = selectedTargetIndex,
+                            hitPopups = hitPopups,
+                            friendshipCannonEvent = friendshipCannonEvent,
+                            onFriendshipCannonConsumed = onFriendshipCannonConsumed,
+                            showHitEffects = prefs.battleShowHitEffects,
+                            showMonsterHp = prefs.battleShowMonsterHp,
+                            shortenMonsterHpBars = prefs.battleShortenMonsterHpBars,
+                            isActionBusy = isRefreshing,
+                            pauseHoldSignal = pauseHoldSignal,
+                            showFriendlySelfAction = selectedSkill?.isFriendly == true,
+                            onCastFriendlySelf = onCastFriendlySelf,
+                            onEnemyClick = onEnemyClick,
+                            onEffectClick = onEffectClick,
+                            layoutStyle = EnemyListLayoutStyle.COMPACT_CARDS,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        BattleWorldBadge(
+                            isIsekai = page.isIsekaiWorld,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 8.dp, bottom = 4.dp),
+                        )
+                    }
+                }
+
+                BattleModuleSlot.LOG_DRAWER -> {
+                    val enemyIdx = renderedSlots.indexOf(BattleModuleSlot.ENEMY_LIST)
+                    val expandDownward = enemyIdx >= 0 && idx < enemyIdx
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (isFirst) Modifier.statusBarsPadding() else Modifier),
+                    ) {
+                        DraggableBattleLogDrawer(
                             log = log,
                             heightFraction = logHeightFraction,
                             onHeightFractionChange = onLogHeightFractionChange,
-                            layoutStyle = BattleLogLayoutStyle.BOTTOM_DRAWER,
-                            modifier = slotModifier,
-                        ) { bottomOverlayPadding ->
-                            Box(Modifier.fillMaxSize().padding(bottom = bottomOverlayPadding)) {
-                                BattleEnemyListHost(
-                                    page = page,
-                                    buffDisplay = buffDisplay,
-                                    aiming = aiming,
-                                    selectedTargetIndex = selectedTargetIndex,
-                                    hitPopups = hitPopups,
-                                    friendshipCannonEvent = friendshipCannonEvent,
-                                    onFriendshipCannonConsumed = onFriendshipCannonConsumed,
-                                    showHitEffects = prefs.battleShowHitEffects,
-                                    showMonsterHp = prefs.battleShowMonsterHp,
-                                    shortenMonsterHpBars = prefs.battleShortenMonsterHpBars,
-                                    isActionBusy = isRefreshing,
-                                    pauseHoldSignal = pauseHoldSignal,
-                                    showFriendlySelfAction = selectedSkill?.isFriendly == true,
-                                    onCastFriendlySelf = onCastFriendlySelf,
-                                    onEnemyClick = onEnemyClick,
-                                    onEffectClick = onEffectClick,
-                                    layoutStyle = EnemyListLayoutStyle.COMPACT_CARDS,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                                BattleWorldBadge(
-                                    isIsekai = page.isIsekaiWorld,
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(end = 8.dp, bottom = 4.dp),
-                                )
-                            }
-                        }
-                    } else {
-                        Box(modifier = slotModifier) {
-                            BattleEnemyListHost(
-                                page = page,
-                                buffDisplay = buffDisplay,
-                                aiming = aiming,
-                                selectedTargetIndex = selectedTargetIndex,
-                                hitPopups = hitPopups,
-                                friendshipCannonEvent = friendshipCannonEvent,
-                                onFriendshipCannonConsumed = onFriendshipCannonConsumed,
-                                showHitEffects = prefs.battleShowHitEffects,
-                                showMonsterHp = prefs.battleShowMonsterHp,
-                                shortenMonsterHpBars = prefs.battleShortenMonsterHpBars,
-                                isActionBusy = isRefreshing,
-                                pauseHoldSignal = pauseHoldSignal,
-                                showFriendlySelfAction = selectedSkill?.isFriendly == true,
-                                onCastFriendlySelf = onCastFriendlySelf,
-                                onEnemyClick = onEnemyClick,
-                                onEffectClick = onEffectClick,
-                                layoutStyle = EnemyListLayoutStyle.COMPACT_CARDS,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                            BattleWorldBadge(
-                                isIsekai = page.isIsekaiWorld,
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(end = 8.dp, bottom = 4.dp),
-                            )
-                        }
+                            hiddenHeight = 36.dp,
+                            fullHeight = 260.dp,
+                            expandDownward = expandDownward,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
 
@@ -1805,11 +1805,13 @@ private fun BattleLayout(
                         SwipeableQuickAndItemsBar(
                             items = page.items,
                             onUseItem = onUseGem,
+                            autoCompact = prefs.battleQuickBarAutoCompact,
                         ) {
                             QuickSkillBar(
                                 skills = page.quickSkills,
                                 selectedSkillId = selectedSkill?.skillId,
                                 onSkillSelect = onSkillSelect,
+                                autoCompact = prefs.battleQuickBarAutoCompact,
                             )
                         }
                     }
@@ -2888,6 +2890,7 @@ private fun VerticalQuickSkillBar(
     skills: List<QuickSkill>,
     selectedSkillId: Int?,
     onSkillSelect: (QuickSkill) -> Unit,
+    autoCompact: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
@@ -2901,6 +2904,83 @@ private fun VerticalQuickSkillBar(
             language = language,
             onDismiss = { inspectingSkill = null },
         )
+    }
+    if (!autoCompact) {
+        val bySlot = remember(skills) {
+            val map = HashMap<Int, QuickSkill>(skills.size)
+            skills.forEachIndexed { idx, sk ->
+                val target = if (sk.slotIndex in 0..15) sk.slotIndex else idx
+                if (target in 0..15 && !map.containsKey(target)) map[target] = sk
+            }
+            map
+        }
+        Column(
+            modifier = modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            for (rowIdx in 0 until 8) {
+                Row(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    val leftSlot = rowIdx
+                    val rightSlot = rowIdx + 8
+                    val leftSkill = bySlot[leftSlot]
+                    if (leftSkill != null) {
+                        CompactLandscapeQuickSkillCell(
+                            skill = leftSkill,
+                            selected = leftSkill.isAvailable && leftSkill.skillId == selectedSkillId,
+                            language = language,
+                            onClick = { onSkillSelect(leftSkill) },
+                            onLongClick = { inspectingSkill = leftSkill },
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        )
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(7.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+                            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "${leftSlot + 1}",
+                                    fontSize = 8.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f),
+                                )
+                            }
+                        }
+                    }
+                    val rightSkill = bySlot[rightSlot]
+                    if (rightSkill != null) {
+                        CompactLandscapeQuickSkillCell(
+                            skill = rightSkill,
+                            selected = rightSkill.isAvailable && rightSkill.skillId == selectedSkillId,
+                            language = language,
+                            onClick = { onSkillSelect(rightSkill) },
+                            onLongClick = { inspectingSkill = rightSkill },
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        )
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(7.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+                            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "${rightSlot + 1}",
+                                    fontSize = 8.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
     }
     if (skills.isEmpty()) {
         Box(modifier = modifier.padding(6.dp), contentAlignment = Alignment.Center) {
@@ -3477,6 +3557,7 @@ private fun QuickSkillBar(
     skills: List<QuickSkill>,
     selectedSkillId: Int?,
     onSkillSelect: (QuickSkill) -> Unit,
+    autoCompact: Boolean = true,
     fixedColumns: Int? = null,
 ) {
     val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
@@ -3495,6 +3576,53 @@ private fun QuickSkillBar(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        if (!autoCompact) {
+            val bySlot = remember(skills) {
+                val map = HashMap<Int, QuickSkill>(skills.size)
+                skills.forEachIndexed { idx, sk ->
+                    val target = if (sk.slotIndex in 0..15) sk.slotIndex else idx
+                    if (target in 0..15 && !map.containsKey(target)) map[target] = sk
+                }
+                map
+            }
+            for (rowStart in listOf(0, 8)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    for (slot in rowStart until rowStart + 8) {
+                        val sk = bySlot[slot]
+                        if (sk != null) {
+                            QuickSkillCell(
+                                skill = sk,
+                                selected = sk.isAvailable && sk.skillId == selectedSkillId,
+                                language = language,
+                                onClick = { onSkillSelect(sk) },
+                                onLongClick = { inspectingSkill = sk },
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                                modifier = Modifier.weight(1f).height(50.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    RotatableGlyphText(
+                                        text = "${slot + 1}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 10.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f),
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return
+        }
         if (skills.isEmpty()) {
             Text(
                 stringResource(R.string.battle_quick_skills_empty),

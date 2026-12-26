@@ -566,7 +566,7 @@ private fun ShrineOfferFullScreen(
 ) {
     BackHandler(enabled = !state.isSubmitting, onBack = onBack)
     val isZh = language.startsWith("zh", ignoreCase = true)
-    val titleText = item?.let { HvDictionary.item(it.name, language) } ?: stringResource(R.string.shrine_title)
+    val titleText = item?.let { HvDictionary.itemWithTrophyTier(it.name, language) } ?: stringResource(R.string.shrine_title)
 
     val selectorAndDonateBlock: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -771,7 +771,7 @@ private fun ShrineOfferFullScreen(
 
                         // 4. Live Batch Progress
                         if (state.isSubmitting && state.batchTotal > 0) {
-                            val batchLabel = HvDictionary.item(state.batchItemName, language)
+                            val batchLabel = HvDictionary.itemWithTrophyTier(state.batchItemName, language)
                             Surface(
                                 color = MaterialTheme.colorScheme.primaryContainer,
                                 shape = MaterialTheme.shapes.small,
@@ -1322,7 +1322,7 @@ private fun ShrineSummaryTableCard(
     summary: ShrineItemSummary,
     language: String,
 ) {
-    val translatedItem = HvDictionary.item(summary.itemName, language)
+    val translatedItem = HvDictionary.itemWithTrophyTier(summary.itemName, language)
     val isZh = language.startsWith("zh", ignoreCase = true)
 
     Card(
@@ -1655,7 +1655,7 @@ private fun ShrineSessionCard(
     language: String,
     onDelete: () -> Unit,
 ) {
-    val translatedItem = HvDictionary.item(session.itemName, language)
+    val translatedItem = HvDictionary.itemWithTrophyTier(session.itemName, language)
 
     Card(
         modifier = Modifier.fillMaxWidth(),

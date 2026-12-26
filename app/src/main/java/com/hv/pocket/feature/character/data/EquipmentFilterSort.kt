@@ -126,14 +126,39 @@ enum class EquipSortOption {
     QUALITY_DESC,
     QUALITY_ASC,
     PREFIX_ASC,
+    PREFIX_DESC,
     SUFFIX_ASC,
+    SUFFIX_DESC,
     NAME_ASC,
+    NAME_DESC,
     /** 按装备评分（Base Roll 均值的百分制）从高到低。 */
     RATING_DESC,
+    /** 按装备评分从低到高。 */
+    RATING_ASC,
     ;
 
     /** 是否有可比较的排序键（用于 UI 显示当前排序）。 */
-    val isNameSort: Boolean get() = this == NAME_ASC
+    val isNameSort: Boolean get() = this == NAME_ASC || this == NAME_DESC
+
+    val isDescending: Boolean
+        get() = when (this) {
+            QUALITY_DESC, PREFIX_DESC, SUFFIX_DESC, NAME_DESC, RATING_DESC -> true
+            else -> false
+        }
+
+    fun toggleDirection(): EquipSortOption = when (this) {
+        DEFAULT -> DEFAULT
+        QUALITY_DESC -> QUALITY_ASC
+        QUALITY_ASC -> QUALITY_DESC
+        PREFIX_ASC -> PREFIX_DESC
+        PREFIX_DESC -> PREFIX_ASC
+        SUFFIX_ASC -> SUFFIX_DESC
+        SUFFIX_DESC -> SUFFIX_ASC
+        NAME_ASC -> NAME_DESC
+        NAME_DESC -> NAME_ASC
+        RATING_DESC -> RATING_ASC
+        RATING_ASC -> RATING_DESC
+    }
 }
 
 /**
@@ -149,6 +174,10 @@ data class EquipFilterState(
     val selectedSuffixes: Set<String> = emptySet(),
     /** 名称关键词（逗号分隔，需全部命中；支持中英文，例如 "相位, 弗瑞尔" 或 "cotton, phase"）。 */
     val nameKeywords: String = "",
+    /** 等级范围下限（含，null 表示不限）。 */
+    val minLevel: Int? = null,
+    /** 等级范围上限（含，null 表示不限）。 */
+    val maxLevel: Int? = null,
 ) {
     /** 拆分后的关键词列表（小写、去重、去空）。 */
     val keywordList: List<String>
@@ -157,13 +186,17 @@ data class EquipFilterState(
             .filter { it.isNotEmpty() }
             .distinct()
 
+    val hasLevelFilter: Boolean
+        get() = minLevel != null || maxLevel != null
+
     val hasActiveFilters: Boolean
         get() = selectedTypes.isNotEmpty() ||
             selectedMaterials.isNotEmpty() ||
             selectedQualities.isNotEmpty() ||
             selectedPrefixes.isNotEmpty() ||
             selectedSuffixes.isNotEmpty() ||
-            keywordList.isNotEmpty()
+            keywordList.isNotEmpty() ||
+            hasLevelFilter
 
     val isModified: Boolean
         get() = hasActiveFilters || sort != EquipSortOption.DEFAULT
@@ -208,6 +241,8 @@ data class EquipFilterFacets(
     val qualities: List<QualityFacet> = emptyList(),
     val prefixes: List<AffixFacet> = emptyList(),
     val suffixes: List<AffixFacet> = emptyList(),
+    val minLevel: Int? = null,
+    val maxLevel: Int? = null,
 )
 
 /**
@@ -232,6 +267,8 @@ data class ParsedEquipEntry<T>(
     val searchTextLower: String = "",
     /** 装备评分（0..100），用于「按评分」排序。 */
     val ratingScore: Double = 0.0,
+    /** 装备等级（null 表示无等级/未加载详情）。 */
+    val level: Int? = null,
 )
 
 /**
@@ -240,6 +277,12 @@ data class ParsedEquipEntry<T>(
  * recognition matches the UI rendering 100%.
  */
 object EquipmentFilterSortEngine {
+
+    private val REGEX_EQUIP_LEVEL = Regex("""Level\s+(\d+)""", RegexOption.IGNORE_CASE)
+
+    /** 从 `EquipmentDetail.levelOrTier` 中提取数字等级（如 `"Level 500"` -> `500`；`"Level Unassigned"` -> `null`）。 */
+    fun parseEquipLevel(levelOrTier: String?): Int? =
+        levelOrTier?.let { REGEX_EQUIP_LEVEL.find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
 
     /**
      * Pre-parse a list of equipment items into [ParsedEquipEntry] records.
@@ -254,6 +297,8 @@ object EquipmentFilterSortEngine {
         ratingSelector: (T) -> Double = { 0.0 },
         /** 装备类型提示（来自详情的 category 字段，可选）。 */
         categorySelector: (T) -> String? = { null },
+        /** 装备等级取值器（可选，null 表示无等级或未加载详情）。 */
+        levelSelector: (T) -> Int? = { null },
     ): List<ParsedEquipEntry<T>> {
         val isZh = HvDictionary.isZh(language)
         return items.mapIndexed { index, item ->
@@ -289,6 +334,7 @@ object EquipmentFilterSortEngine {
                 nameLower = rawName.lowercase(Locale.ROOT),
                 searchTextLower = searchText,
                 ratingScore = runCatching { ratingSelector(item) }.getOrDefault(0.0),
+                level = runCatching { levelSelector(item) }.getOrNull(),
             )
         }
     }
@@ -309,7 +355,14 @@ object EquipmentFilterSortEngine {
         val prefixMap = linkedMapOf<String, Pair<AffixColorCategory, Int>>()
         val suffixMap = linkedMapOf<String, Pair<AffixColorCategory, Int>>()
 
+        var minLv: Int? = null
+        var maxLv: Int? = null
+
         for (e in entries) {
+            e.level?.let { lv ->
+                minLv = if (minLv == null) lv else minOf(minLv!!, lv)
+                maxLv = if (maxLv == null) lv else maxOf(maxLv!!, lv)
+            }
             if (e.equipType != EquipCategoryType.OTHER) {
                 val prevT = typeMap[e.equipType]
                 typeMap[e.equipType] = (prevT?.first ?: e.equipTypeLabel.ifBlank { e.equipType.zhLabel }) to ((prevT?.second ?: 0) + 1)
@@ -388,6 +441,8 @@ object EquipmentFilterSortEngine {
             qualities = qualities,
             prefixes = prefixes,
             suffixes = suffixes,
+            minLevel = minLv,
+            maxLevel = maxLv,
         )
     }
 
@@ -410,7 +465,12 @@ object EquipmentFilterSortEngine {
                     (state.selectedQualities.isEmpty() || e.quality in state.selectedQualities) &&
                     (state.selectedPrefixes.isEmpty() || e.prefixKey in state.selectedPrefixes) &&
                     (state.selectedSuffixes.isEmpty() || e.suffixKey in state.selectedSuffixes) &&
-                    (keywords.isEmpty() || keywords.all { (e.searchTextLower.ifEmpty { e.nameLower }).contains(it) })
+                    (keywords.isEmpty() || keywords.all { (e.searchTextLower.ifEmpty { e.nameLower }).contains(it) }) &&
+                    (!state.hasLevelFilter || (
+                        e.level != null &&
+                            (state.minLevel == null || e.level >= state.minLevel) &&
+                            (state.maxLevel == null || e.level <= state.maxLevel)
+                        ))
             }
         }
 
@@ -432,9 +492,21 @@ object EquipmentFilterSortEngine {
                     .thenByDescending { it.quality.grade }
                     .thenBy { it.originalIndex },
             )
+            EquipSortOption.PREFIX_DESC -> filtered.sortedWith(
+                compareBy<ParsedEquipEntry<T>> { it.prefixKey == EquipFilterState.NO_AFFIX }
+                    .thenByDescending { it.prefixKey.lowercase(Locale.ROOT) }
+                    .thenByDescending { it.quality.grade }
+                    .thenBy { it.originalIndex },
+            )
             EquipSortOption.SUFFIX_ASC -> filtered.sortedWith(
                 compareBy<ParsedEquipEntry<T>> { it.suffixKey == EquipFilterState.NO_AFFIX }
                     .thenBy { it.suffixKey.lowercase(Locale.ROOT) }
+                    .thenByDescending { it.quality.grade }
+                    .thenBy { it.originalIndex },
+            )
+            EquipSortOption.SUFFIX_DESC -> filtered.sortedWith(
+                compareBy<ParsedEquipEntry<T>> { it.suffixKey == EquipFilterState.NO_AFFIX }
+                    .thenByDescending { it.suffixKey.lowercase(Locale.ROOT) }
                     .thenByDescending { it.quality.grade }
                     .thenBy { it.originalIndex },
             )
@@ -443,8 +515,18 @@ object EquipmentFilterSortEngine {
                     .thenByDescending { it.quality.grade }
                     .thenBy { it.originalIndex },
             )
+            EquipSortOption.NAME_DESC -> filtered.sortedWith(
+                compareByDescending<ParsedEquipEntry<T>> { it.nameLower }
+                    .thenByDescending { it.quality.grade }
+                    .thenBy { it.originalIndex },
+            )
             EquipSortOption.RATING_DESC -> filtered.sortedWith(
                 compareByDescending<ParsedEquipEntry<T>> { it.ratingScore }
+                    .thenByDescending { it.quality.grade }
+                    .thenBy { it.originalIndex },
+            )
+            EquipSortOption.RATING_ASC -> filtered.sortedWith(
+                compareBy<ParsedEquipEntry<T>> { it.ratingScore }
                     .thenByDescending { it.quality.grade }
                     .thenBy { it.originalIndex },
             )

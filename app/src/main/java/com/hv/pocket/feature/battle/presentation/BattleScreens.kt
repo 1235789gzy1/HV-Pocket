@@ -37,6 +37,7 @@ import com.hv.pocket.core.ui.components.EquipmentFilterSortBar
 import com.hv.pocket.core.ui.components.EquipmentStyledName
 import com.hv.pocket.core.ui.components.HvSubTabRow
 import com.hv.pocket.core.ui.components.rememberFilteredEquipment
+import com.hv.pocket.core.ui.components.rememberPersistentEquipFilterState
 import com.hv.pocket.feature.battle.data.ArenaChallenge
 import com.hv.pocket.feature.battle.data.BattleEntryAction
 import com.hv.pocket.feature.battle.data.ItemWorldEquipItem
@@ -927,16 +928,7 @@ fun BattleItemWorldScreen(
                 }
 
                 val iwItems = iwPage?.items.orEmpty()
-                val activeIwFilterKey = iwPage?.filters?.firstOrNull { it.isSelected }?.url.orEmpty()
-                var iwFilterState by remember { mutableStateOf(EquipFilterState()) }
-                LaunchedEffect(activeIwFilterKey) {
-                    if (iwFilterState.selectedPrefixes.isNotEmpty() || iwFilterState.selectedSuffixes.isNotEmpty()) {
-                        iwFilterState = iwFilterState.copy(
-                            selectedPrefixes = emptySet(),
-                            selectedSuffixes = emptySet(),
-                        )
-                    }
-                }
+                var iwFilterState by rememberPersistentEquipFilterState("battle_item_world")
                 val filteredIw = rememberFilteredEquipment(
                     items = iwItems,
                     filterState = iwFilterState,

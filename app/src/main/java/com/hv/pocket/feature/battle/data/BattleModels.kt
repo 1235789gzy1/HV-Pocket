@@ -54,6 +54,8 @@ data class QuickSkill(
     val cooldownTurns: Int? = null,
     val maxCooldownTurns: Int? = null,
     val actionMode: String = "magic",
+    /** 在网页 `#quickbar` 中的原始槽位索引（0..15），用于关闭「快捷栏自动缩进」时保留空位。 */
+    val slotIndex: Int = -1,
 )
 
 /**

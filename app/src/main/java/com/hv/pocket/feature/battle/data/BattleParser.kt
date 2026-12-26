@@ -219,16 +219,17 @@ class BattleParser @Inject constructor() {
         baseUri: String = "https://hentaiverse.org/",
     ): BattlePage {
         val riddle = parseRiddle(doc, baseUri)
+        // 战斗所属世界：以实际页面为准（异世界爬塔时也可能通过通知进入主世界遭遇战）。
+        val isIsekaiWorld = baseUri.contains("/isekai", ignoreCase = true) ||
+            doc.selectFirst("#world_readout")?.text()?.contains("Isekai", ignoreCase = true) == true ||
+            doc.selectFirst("form[action*=/isekai]") != null
         val isInBattle = doc.selectFirst("#textlog") != null || doc.selectFirst("#pane_vitals") != null
-        if (!isInBattle) return BattlePage(isInBattle = false, riddle = riddle)
+        if (!isInBattle) return BattlePage(isInBattle = false, isIsekaiWorld = isIsekaiWorld, riddle = riddle)
 
         val quickSkills = parseQuickSkills(doc, BattleCooldowns.fromLog(doc))
         val playerEffects = parseEffectsFromImgs(doc.select("#pane_effects img"))
         val logEntries = parseLog(doc)
         val sparkTriggered = detectSparkTriggered(doc, logEntries)
-        // 战斗所属世界：以实际页面为准（异世界爬塔时也可能通过通知进入主世界遭遇战）。
-        val isIsekaiWorld = baseUri.contains("/isekai/", ignoreCase = true) ||
-            doc.selectFirst("#world_readout")?.text()?.contains("Isekai", ignoreCase = true) == true
         val spawnMap = parseSpawnedMonstersFromLog(logEntries)
         val enemies = parseEnemies(doc).map { enemy ->
             val spawned = spawnMap[enemy.targetIndex]
@@ -425,7 +426,7 @@ class BattleParser @Inject constructor() {
                     ?: return@mapNotNull null
                 name to id
             }.toMap()
-        return doc.select("#quickbar .btqs").mapNotNull { el ->
+        return doc.select("#quickbar .btqs").mapIndexedNotNull { slotIdx, el ->
             val onclick = el.attr("onclick")
             val onmouseover = el.attr("onmouseover")
             // 快捷栏可以放物品/卷轴/注射剂，它们的 tooltip 是 set_infopane_item(...)，
@@ -435,18 +436,18 @@ class BattleParser @Inject constructor() {
                 onmouseover.contains("set_infopane_powerup", true) ||
                 onmouseover.contains("set_infopane_gem", true) ||
                 el.selectFirst("[id^=ikey_]") != null
-            ) return@mapNotNull null
+            ) return@mapIndexedNotNull null
             val modeAndIdMatch = quickSkillId.find(onclick)
             val fallbackId = if (modeAndIdMatch == null) {
                 quickSkillFallbackId.find(onclick)?.groupValues?.get(1)?.toIntOrNull()
             } else null
             val activeId = modeAndIdMatch?.groupValues?.get(2)?.toIntOrNull() ?: fallbackId
-            if (activeId != null && activeId in ITEM_SLOT_SKILL_IDS) return@mapNotNull null
+            if (activeId != null && activeId in ITEM_SLOT_SKILL_IDS) return@mapIndexedNotNull null
             val actionMode = modeAndIdMatch?.groupValues?.get(1)?.lowercase()
                 ?: if (onclick.contains("'skill'") || onclick.contains("\"skill\"")) "skill" else "magic"
             val tooltipName = spellTooltip.find(onmouseover)?.groupValues?.get(2)
             val name = tooltipName ?: activeId?.let { SKILL_NAMES[it] ?: it.toString() }
-                ?: return@mapNotNull null // 没有技能信息的是空槽
+                ?: return@mapIndexedNotNull null // 没有技能信息的是空槽
             val skillId = activeId ?: knownIds[name] ?: SKILL_NAMES.entries.firstOrNull { it.value == name }?.key ?: 0
             val hotkeyImg = el.selectFirst("img.btqb")?.attr("src").orEmpty()
             val maxCooldown = if (tooltipName != null) {
@@ -475,6 +476,7 @@ class BattleParser @Inject constructor() {
                 cooldownTurns = cooldown,
                 maxCooldownTurns = maxCooldown,
                 actionMode = actionMode,
+                slotIndex = slotIdx,
             )
         }
     }

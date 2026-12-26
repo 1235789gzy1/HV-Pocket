@@ -89,17 +89,29 @@ jobs:
 
             专为 [HentaiVerse](https://hentaiverse.org) 打造的原生 Android 客户端（Kotlin + Jetpack Compose + Material 3），支持 **Android 8.0+（arm64-v8a）**。
 
-            ### ✨ 更新内容
-            - **主世界 ↔ 异世界自动刷新**：统一监听世界切换事件，无论是主页切换还是桌面长按快捷方式进入异世界，都会自动清空旧世界残影、拉取异世界最新角色与货币数据，并自动刷新当前停留的二级页面。
-            - **怪物实验室守护监控**：守护设置新增「怪物实验室收礼监控」（默认开启，默认每 8 小时巡检一次主世界实验室，支持 `4 / 8 / 12 / 24 小时` 切换），展示上次收礼时间与预计下次刷新时间（约 +24h），收到新礼物自动记录并推送系统通知。
-            - **军械库体验升级**：
-              - 整理与提交操作按钮统一加上对应 Emoji（`📌 置顶`、`📦 存仓`、`📤 取仓`、`🛡️ 保护`、`🔒 锁定`、`🔓 解除保护/锁定` 等），并补齐「装备整理已完成」等中文状态提示。
-              - 新增 **「排除」状态多选筛选**，可一键排除 `🗡️ 装备中`、`🔒 已锁定`、`🛡️ 已保护`、`📌 已置顶`、`📦 已存仓` 装备，列表展示与批量选择同步生效。
-              - 新增军械库分类缓存窗口：页内切换分类命中缓存秒开；访问「全部」时同步缓存所有子分类，后续切单类目零请求秒开；退出军械库、手动刷新或任何状态变更操作时自动失效更新。
-            - **战斗跳字与积木编辑器优化**：
-              - 新增「刺盾反伤跳字」开关（默认开启），尖刺护盾反弹伤害默认计入伤害跳字显示，可在战斗设置中随时关闭。
-              - 修复条件与动作积木编辑器输入框未避让软键盘而被遮挡的问题；调整「状态效果 → 剩余回合」布局，将剩余回合输入移至状态备选下方。
-            - **Telegram 发布推送排版优化**：CI 推送到 Telegram 频道的更新说明现自动将 Markdown 渲染为标准 HTML 格式并安全按行截断。
+            ### ✨ 新功能与体验升级
+            - **启动自动检测更新**：新增「启动时自动检测更新」开关（默认开启，6 小时冷却、战斗中不打扰），发现新版本时弹窗展示更新说明，支持直接下载 APK、查看 Release 或忽略此版本。
+            - **军械库与装备筛选全面重构**：
+              - **流式加载 + 异步评分**：军械库与系统商店「全部」分类改为逐类流式加载（首个分类返回即刻呈现列表），装备评分在后台分批异步计算并可视化进度；玩家装备列表/评分缓存 10 分钟，系统商店详情长效缓存。
+              - **统一排序与筛选栏**：默认页面顶部精简为「排序」与「筛选」两项（状态排除并入筛选弹窗），新增固定 `1～500` **等级范围**（数字输入 + 精致双端滑块）与 **筛选/排序持久化记忆**；排序弹窗精简为单条目，再次点击当前项即时切换升/降序；排序与筛选弹窗均已适配横屏双列布局。
+              - **系统商店持久化品质过滤**：购买页顶部保留独立「品质」按钮，按 **主世界 / 异世界独立持久化**（同步纳入备份），被排除的品质直接跳过详情拉取与评分计算。
+              - **军械库交互细节**：超长操作结果提示默认折叠为单行摘要并支持展开滚动查看；带 `▲` 警告标记的装备新增红色 `▲ 无法装备` 徽章并正常识别品质与中文译名。
+            - **战斗界面与快捷栏优化**：
+              - **快捷栏自动缩进开关**：战斗设置新增「快捷栏自动缩进」（默认开启），开启后卷轴/注入、消耗品与快捷技能统一消除空位紧凑排列；关闭后所有栏位（含快捷技能 1～16 槽）保留原始空位。
+              - **战斗布局与快捷按钮**：将「战斗日志」纳入竖屏可排序/开关模块（横屏固定在怪物列表下方）；快捷按钮栏默认开启且无按钮时自动隐藏，支持单个快捷按钮规则导出。
+            - **装备、技能与日常完善**：
+              - **装备详情大弹窗**：点击装备详情改为居中大弹窗展示并完整保留中文翻译，从换装备选页查看详情返回时不再关闭备选列表。
+              - **奖杯等级标注（`T2`～`T10`）**：雪花祭坛、交易市场（支持按 `t2`～`t10` 搜索）及战后掉落统计统一标注奖杯等级徽章。
+              - **技能槽位解锁自动填入**：在装备技能界面解锁未解锁槽位后，自动将所选技能填入该槽位。
+              - **角色顶栏与切换世界**：将体力 / 难度 / 等级 / 世界切换顶栏扩展至整个「角色」标签页，切换世界统一回到角色属性页。
+              - **怪物实验室**：喂养与安抚按钮对调位置并加上 Emoji，与下方饥饿度/心情进度条对齐。
+
+            ### 🐛 问题修复
+            - **小马题加载与统计**：修复主世界遭遇战小马题图片加载失败后点刷新导致题目消失的问题（改为原地重试拉图），并补全战后结算的小马题次数统计。
+            - **战斗循环中断**：修复进入设置或切后台时半自动循环未自动停止的问题。
+            - **彩票中奖通知**：修复守护进程彩票开奖检测时间窗冲突、异世界模式跳过及用户名解析问题，确保中奖/未中奖通知正常推送。
+            - **交易市场翻译**：补全市场求购单价格（`and X C for backorders`）中文翻译。
+            - **Telegram 发布推送**：修复 Release 通知格式解析问题并精简为标题 + 详细更新日志链接。
 
             ### 安装说明
             - 推荐直接下载已签名的 **arm64-v8a Release APK** 安装（支持 Android 8.0 及以上设备）。
@@ -123,7 +135,7 @@ jobs:
           GITHUB_SHA: ${{ github.sha }}
         run: |
           python3 - <<'PY'
-          import glob, html, json, os, re, subprocess, sys, urllib.request
+          import glob, html, os, subprocess, sys
 
           if not os.environ.get("TELEGRAM_BOT_TOKEN") or not os.environ.get("TELEGRAM_CHAT_ID"):
               print("Telegram secrets not configured; skipping Telegram upload.")
@@ -145,129 +157,41 @@ jobs:
 
           version_label = ref_name if is_tag else f"{ref_name}-{short_sha}"
           upload_name = f"HVPocket-{version_label}-arm64-v8a-release.apk"
-
-          release_body = ""
-          release_url = f"https://github.com/{repo}/commit/{short_sha}"
-          if is_tag:
-              release_url = f"https://github.com/{repo}/releases/tag/{ref_name}"
-              try:
-                  req = urllib.request.Request(
-                      f"https://api.github.com/repos/{repo}/releases/tags/{ref_name}",
-                      headers={
-                          "Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}",
-                          "Accept": "application/vnd.github+json",
-                          "User-Agent": "HVPocket-CI",
-                      },
-                  )
-                  with urllib.request.urlopen(req, timeout=20) as resp:
-                      data = json.loads(resp.read().decode("utf-8"))
-                      release_body = (data.get("body") or "").strip()
-              except Exception as exc:
-                  print(f"Warn: failed to fetch release body: {exc}")
-
-          if not release_body:
-              release_body = subprocess.check_output(
-                  ["git", "log", "-1", "--pretty=%B"], text=True
-              ).strip()
-
-          TOKEN_RE = re.compile(
-              r"`([^`]+)`|\[([^\]]+)\]\((https?://[^)\s]+)\)|\*\*([^*]+)\*\*"
+          release_url = (
+              f"https://github.com/{repo}/releases/tag/{ref_name}"
+              if is_tag
+              else f"https://github.com/{repo}/commit/{short_sha}"
           )
-
-          def inline_md_to_html(text: str) -> tuple[str, int]:
-              out = []
-              vis_len = 0
-              pos = 0
-              for m in TOKEN_RE.finditer(text):
-                  if m.start() > pos:
-                      plain = text[pos:m.start()]
-                      out.append(html.escape(plain, quote=False))
-                      vis_len += len(plain)
-                  if m.group(1) is not None:
-                      code = m.group(1)
-                      out.append(f"<code>{html.escape(code, quote=False)}</code>")
-                      vis_len += len(code)
-                  elif m.group(2) is not None:
-                      label, href = m.group(2), m.group(3)
-                      out.append(f'<a href="{html.escape(href, quote=True)}">{html.escape(label, quote=False)}</a>')
-                      vis_len += len(label)
-                  elif m.group(4) is not None:
-                      bold = m.group(4)
-                      out.append(f"<b>{html.escape(bold, quote=False)}</b>")
-                      vis_len += len(bold)
-                  pos = m.end()
-              if pos < len(text):
-                  tail = text[pos:]
-                  out.append(html.escape(tail, quote=False))
-                  vis_len += len(tail)
-              return "".join(out), vis_len
-
-          def md_line_to_html(raw_line: str) -> tuple[str, int]:
-              stripped = raw_line.strip()
-              if not stripped:
-                  return "", 0
-              m_head = re.match(r"^#{1,6}\s+(.*)$", stripped)
-              if m_head:
-                  inner_html, inner_len = inline_md_to_html(m_head.group(1).strip())
-                  return f"<b>{inner_html}</b>", inner_len
-              m_sub = re.match(r"^(\s{2,})[-*]\s+(.*)$", raw_line)
-              if m_sub:
-                  inner_html, inner_len = inline_md_to_html(m_sub.group(2).strip())
-                  return f"  ◦ {inner_html}", inner_len + 4
-              m_li = re.match(r"^[-*]\s+(.*)$", stripped)
-              if m_li:
-                  inner_html, inner_len = inline_md_to_html(m_li.group(1).strip())
-                  return f"• {inner_html}", inner_len + 2
-              return inline_md_to_html(stripped)
 
           size_mb = os.path.getsize(apk_path) / (1024 * 1024)
           header_plain = f"HV Pocket {version_label} (arm64-v8a, {size_mb:.2f} MB)"
           header_html = f"<b>{html.escape(header_plain, quote=False)}</b>"
-          footer_label = "查看完整发布说明 / GitHub Release" if is_tag else f"查看提交 {short_sha}"
-          footer_html = f'<a href="{html.escape(release_url, quote=True)}">{html.escape(footer_label, quote=False)}</a>'
-
-          # Telegram sendDocument caption limit is 1024 visible characters (excluding HTML tags)
-          max_body_vis = 1020 - len(header_plain) - 2 - 2 - len(footer_label)
-          body_lines_html = []
-          used_vis = 0
-          truncated = False
-          for line in release_body.splitlines():
-              line_html, line_vis = md_line_to_html(line)
-              sep = 1 if body_lines_html else 0
-              if used_vis + sep + line_vis > max_body_vis - 4:
-                  truncated = True
-                  break
-              body_lines_html.append(line_html)
-              used_vis += sep + line_vis
-
-          if truncated:
-              while body_lines_html and body_lines_html[-1] == "":
-                  body_lines_html.pop()
-              body_lines_html.append("…")
-
-          body_html = "\n".join(body_lines_html).strip()
-          caption_html = f"{header_html}\n\n{body_html}\n\n{footer_html}" if body_html else f"{header_html}\n\n{footer_html}"
+          link_label = "查看详细更新日志" if is_tag else f"查看提交 {short_sha}"
+          link_html = f'<a href="{html.escape(release_url, quote=True)}">{html.escape(link_label, quote=False)}</a>'
+          caption_html = f"{header_html}\n\n{link_html}"
 
           url = f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}/sendDocument"
           res = subprocess.run(
               [
                   "curl", "--silent", "--show-error", "--fail-with-body",
-                  "-F", f"chat_id={os.environ['TELEGRAM_CHAT_ID']}",
+                  "--form-string", f"chat_id={os.environ['TELEGRAM_CHAT_ID']}",
                   "-F", f"document=@{apk_path};filename={upload_name}",
-                  "-F", "parse_mode=HTML",
-                  "-F", f"caption={caption_html}",
+                  "--form-string", "parse_mode=HTML",
+                  "--form-string", f"caption={caption_html}",
                   url,
               ],
+              capture_output=True,
+              text=True,
           )
           if res.returncode != 0:
-              print("Warn: HTML caption failed, falling back to plain text caption.")
-              plain_caption = f"{header_plain}\n\n{release_body[:800]}\n\n{release_url}"
+              print(f"Warn: HTML caption failed (rc={res.returncode}): {res.stderr} {res.stdout}")
+              plain_caption = f"{header_plain}\n\n{release_url}"
               subprocess.run(
                   [
                       "curl", "--silent", "--show-error", "--fail-with-body",
-                      "-F", f"chat_id={os.environ['TELEGRAM_CHAT_ID']}",
+                      "--form-string", f"chat_id={os.environ['TELEGRAM_CHAT_ID']}",
                       "-F", f"document=@{apk_path};filename={upload_name}",
-                      "-F", f"caption={plain_caption[:1020]}",
+                      "--form-string", f"caption={plain_caption}",
                       url,
                   ],
                   check=True,

@@ -2406,17 +2406,32 @@ fun BattleShortcutButtonsPage(
                                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                     TextButton(
                                         onClick = { editingStyleRule = rule },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                     ) {
-                                        Text(tr(isZh, "🎨 外观/文字", "🎨 Style"), style = MaterialTheme.typography.labelMedium)
+                                        Text(tr(isZh, "🎨 外观", "🎨 Style"), style = MaterialTheme.typography.labelMedium, maxLines = 1)
                                     }
                                     TextButton(
                                         onClick = { onEditRule(rule) },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                     ) {
-                                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(tr(isZh, "编辑积木", "Edit Blocks"), style = MaterialTheme.typography.labelMedium)
+                                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(3.dp))
+                                        Text(tr(isZh, "编辑", "Edit"), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            writeClipboardText(context, rule.effectiveButtonLabel, BattleRuleCodec.encodeRule(rule))
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.battle_rule_copied),
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                    ) {
+                                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(3.dp))
+                                        Text(tr(isZh, "导出", "Export"), style = MaterialTheme.typography.labelMedium, maxLines = 1)
                                     }
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {

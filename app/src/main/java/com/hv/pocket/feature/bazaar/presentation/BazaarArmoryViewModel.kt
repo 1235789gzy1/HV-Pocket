@@ -2,6 +2,7 @@ package com.hv.pocket.feature.bazaar.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.hv.pocket.core.data.preferences.AppPreferencesRepository
 import com.hv.pocket.core.hv.ItemPriceRepository
 import com.hv.pocket.core.network.HvHttpClient
 import com.hv.pocket.feature.bazaar.data.ArmoryCharmEditState
@@ -17,22 +18,29 @@ import com.hv.pocket.feature.bazaar.data.ArmoryScreenTab
 import com.hv.pocket.feature.bazaar.data.ArmoryStatFusePage
 import com.hv.pocket.feature.bazaar.data.StatFusionPlanner
 import com.hv.pocket.feature.character.data.DynEquipData
+import com.hv.pocket.feature.character.data.EquipExcellenceRating
 import com.hv.pocket.feature.character.data.EquipmentDetail
 import com.hv.pocket.feature.character.data.EquipmentDetailCache
 import com.hv.pocket.feature.character.data.EquipmentParser
+import com.hv.pocket.feature.character.data.EquipmentQuality
+import com.hv.pocket.feature.character.data.EquipmentStatScaler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.FormBody
-import okhttp3.Request
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
 data class ArmoryUiState(
@@ -48,6 +56,16 @@ data class ArmoryUiState(
     val sellPriceMap: Map<Long, Long> = emptyMap(),
     /** Cross-tab exact salvage value cache (equipId -> credits). */
     val salvageValueMap: Map<Long, Long> = emptyMap(),
+    /** 异步计算好的装备优秀度评分缓存（equipId -> EquipExcellenceRating），避免主线程遍历卡顿。 */
+    val ratingMap: Map<Long, EquipExcellenceRating> = emptyMap(),
+    val isComputingRatings: Boolean = false,
+    val ratingProgressDone: Int = 0,
+    val ratingProgressTotal: Int = 0,
+    /** 正在流式拉取「全部」分类列表时的分类进度（done < total 时在顶部展示进度条，首个分类回来即立刻渲染列表）。 */
+    val categoryLoadDone: Int = 0,
+    val categoryLoadTotal: Int = 0,
+    /** 系统装备商店（PURCHASE）持久化品质过滤（空集 = 显示全部品质；非空 = 仅显示并计算选中品质的评分）。 */
+    val shopAllowedQualities: Set<EquipmentQuality> = emptySet(),
     val errorMessage: String? = null,
     val statusMessage: String? = null,
     // Single-item Modify mode
@@ -75,6 +93,7 @@ class BazaarArmoryViewModel @Inject constructor(
     private val equipmentParser: EquipmentParser,
     private val itemPriceRepository: ItemPriceRepository,
     private val detailCache: EquipmentDetailCache,
+    private val preferencesRepository: AppPreferencesRepository,
 ) : ViewModel() {
 
     fun cacheInlineDetail(detail: EquipmentDetail?) {
@@ -99,13 +118,87 @@ class BazaarArmoryViewModel @Inject constructor(
         val cachedAtMillis: Long,
     )
 
-    private val pageCache = mutableMapOf<Pair<ArmoryScreenTab, ArmoryFilter>, CachedArmoryPage>()
     private var modifyDirty: Boolean = false
+    private var loadJob: Job? = null
+    private var ratingJob: Job? = null
+    private var currentIsIsekai: Boolean = false
+    private var lastPendingDynUrls: List<String> = emptyList()
+
+    init {
+        viewModelScope.launch {
+            preferencesRepository.prefs
+                .map { p ->
+                    p.isekaiMode to parseShopQualityFilter(
+                        if (p.isekaiMode) p.shopQualityFilterIsekai else p.shopQualityFilter,
+                    )
+                }
+                .distinctUntilChanged()
+                .collect { (isekai, allowed) ->
+                    currentIsIsekai = isekai
+                    val prev = _uiState.value.shopAllowedQualities
+                    _uiState.update { it.copy(shopAllowedQualities = allowed) }
+                    val curPage = _uiState.value.page
+                    if (prev != allowed && curPage != null && curPage.screen == ArmoryScreenTab.PURCHASE) {
+                        scheduleAsyncDetailsAndRatings(
+                            screen = curPage.screen,
+                            filter = curPage.filter,
+                            allItems = curPage.items,
+                            pendingDynUrls = lastPendingDynUrls,
+                            allowedQualities = allowed,
+                        )
+                    }
+                }
+        }
+    }
+
+    fun setShopQualityFilter(qualities: Set<EquipmentQuality>) {
+        val prev = _uiState.value.shopAllowedQualities
+        if (qualities == prev) return
+        _uiState.update { it.copy(shopAllowedQualities = qualities) }
+        val curPage = _uiState.value.page
+        if (curPage != null && curPage.screen == ArmoryScreenTab.PURCHASE) {
+            scheduleAsyncDetailsAndRatings(
+                screen = curPage.screen,
+                filter = curPage.filter,
+                allItems = curPage.items,
+                pendingDynUrls = lastPendingDynUrls,
+                allowedQualities = qualities,
+            )
+        }
+        val isekaiSnapshot = currentIsIsekai
+        viewModelScope.launch {
+            preferencesRepository.setShopQualityFilter(
+                csv = serializeShopQualityFilter(qualities),
+                isekai = isekaiSnapshot,
+            )
+        }
+    }
+
+    fun toggleShopQualityFilter(quality: EquipmentQuality) {
+        val current = _uiState.value.shopAllowedQualities
+        val next = if (quality in current) current - quality else current + quality
+        setShopQualityFilter(next)
+    }
+
+    fun clearShopQualityFilter() {
+        setShopQualityFilter(emptySet())
+    }
 
     private fun getCachedPage(screen: ArmoryScreenTab, filter: ArmoryFilter): ArmoryListPage? {
-        val entry = pageCache[screen to filter] ?: return null
+        if (screen == ArmoryScreenTab.PURCHASE) {
+            val shopEntry = sharedShopPageCache[currentIsIsekai to filter]
+            if (shopEntry != null) {
+                if (System.currentTimeMillis() - shopEntry.cachedAtMillis <= SHOP_CACHE_WINDOW_MS) {
+                    return shopEntry.page
+                }
+                sharedShopPageCache.remove(currentIsIsekai to filter)
+            }
+            return null
+        }
+        val key = Triple(currentIsIsekai, screen, filter)
+        val entry = sharedArmoryPageCache[key] ?: return null
         if (System.currentTimeMillis() - entry.cachedAtMillis > CACHE_WINDOW_MS) {
-            pageCache.remove(screen to filter)
+            sharedArmoryPageCache.remove(key)
             return null
         }
         return entry.page
@@ -113,32 +206,51 @@ class BazaarArmoryViewModel @Inject constructor(
 
     private fun putCachedPage(screen: ArmoryScreenTab, filter: ArmoryFilter, page: ArmoryListPage) {
         if (!page.isLoggedIn) return
-        pageCache[screen to filter] = CachedArmoryPage(
+        val cached = CachedArmoryPage(
             page = page.copy(filter = filter),
             cachedAtMillis = System.currentTimeMillis(),
         )
+        if (screen == ArmoryScreenTab.PURCHASE) {
+            sharedShopPageCache[currentIsIsekai to filter] = cached
+        } else {
+            sharedArmoryPageCache[Triple(currentIsIsekai, screen, filter)] = cached
+        }
     }
 
     private fun invalidatePageCache(screenOnly: ArmoryScreenTab? = null) {
-        if (screenOnly == null) {
-            pageCache.clear()
-        } else {
-            val iter = pageCache.keys.iterator()
+        if (screenOnly == null || screenOnly == ArmoryScreenTab.PURCHASE) {
+            val iter = sharedShopPageCache.keys.iterator()
             while (iter.hasNext()) {
-                if (iter.next().first == screenOnly) iter.remove()
+                if (iter.next().first == currentIsIsekai) iter.remove()
+            }
+        }
+        if (screenOnly == null) {
+            val iter = sharedArmoryPageCache.keys.iterator()
+            while (iter.hasNext()) {
+                if (iter.next().first == currentIsIsekai) iter.remove()
+            }
+        } else if (screenOnly != ArmoryScreenTab.PURCHASE) {
+            val iter = sharedArmoryPageCache.keys.iterator()
+            while (iter.hasNext()) {
+                val k = iter.next()
+                if (k.first == currentIsIsekai && k.second == screenOnly) iter.remove()
             }
         }
     }
 
-    /** 退出军械库页面时清空缓存窗口，下次重新进入自动拉取最新数据。 */
+    /** 退出军械库页面时仅停止进行中的评分与加载协程（玩家装备列表与评分缓存按 10 分钟 / 商店 15 分钟跨进出保留，手动刷新或操作变更时即时失效）。 */
     fun clearCacheOnExit() {
-        pageCache.clear()
+        loadJob?.cancel()
+        loadJob = null
+        ratingJob?.cancel()
+        ratingJob = null
         hasLoadedOnce = false
         modifyDirty = false
     }
 
     override fun onCleared() {
-        pageCache.clear()
+        loadJob?.cancel()
+        ratingJob?.cancel()
         super.onCleared()
     }
 
@@ -206,45 +318,81 @@ class BazaarArmoryViewModel @Inject constructor(
         }
     }
 
+    private data class FetchedArmoryResult(
+        val page: ArmoryListPage,
+        val pendingDynUrls: List<String> = emptyList(),
+    )
+
     private fun loadPage(
         screen: ArmoryScreenTab,
         filter: ArmoryFilter,
         forceRefresh: Boolean = false,
     ) {
-        if (!forceRefresh) {
-            getCachedPage(screen, filter)?.let { cached ->
-                applyLoadedPage(cached, filter)
-                return
+        loadJob?.cancel()
+        ratingJob?.cancel()
+        loadJob = viewModelScope.launch {
+            currentIsIsekai = runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)
+            if (!forceRefresh) {
+                getCachedPage(screen, filter)?.let { cached ->
+                    _uiState.update { it.copy(categoryLoadDone = 0, categoryLoadTotal = 0) }
+                    applyLoadedPage(cached, filter, pendingDynUrls = emptyList())
+                    return@launch
+                }
             }
-        }
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            val parsed = if (filter == ArmoryFilter.ALL) {
-                fetchAllCategories(screen, forceRefresh = forceRefresh)
-            } else {
-                fetchListPage(screen, filter)?.also { putCachedPage(screen, filter, it) }
+            _uiState.update {
+                it.copy(
+                    isLoading = true,
+                    errorMessage = null,
+                    categoryLoadDone = 0,
+                    categoryLoadTotal = 0,
+                )
             }
-            if (parsed == null) {
+            if (filter == ArmoryFilter.ALL) {
+                loadAllCategoriesStreaming(screen, forceRefresh = forceRefresh)
+                return@launch
+            }
+            val result = fetchListPageFast(screen, filter)?.also { putCachedPage(screen, filter, it.page) }
+            if (result == null) {
                 _uiState.update {
                     it.copy(isLoading = false, errorMessage = "加载军械库失败")
                 }
                 return@launch
             }
-            applyLoadedPage(parsed, filter)
+            applyLoadedPage(result.page, filter, pendingDynUrls = result.pendingDynUrls)
         }
     }
 
-    private fun applyLoadedPage(parsed: ArmoryListPage, requestedFilter: ArmoryFilter) {
+    private fun applyLoadedPage(
+        parsed: ArmoryListPage,
+        requestedFilter: ArmoryFilter,
+        pendingDynUrls: List<String> = emptyList(),
+    ) {
         updatePriceCaches(parsed)
-        // 从其他页面发起「分解」时，切页后要把原来的选中项带过来
         val carriedSelection = if (pendingSalvageIds.isNotEmpty() && parsed.isLoggedIn) {
             parsed.items.map { it.equipId }.filter { it in pendingSalvageIds }.toSet()
         } else {
             emptySet()
         }
-        // 「全部」在服务器上没有对应的 filter 链接（它由本地聚合多个分类得到），
-        // 不能被解析结果覆盖，否则会立刻弹回第二个标签。
         val resolvedFilter = if (requestedFilter == ArmoryFilter.ALL) ArmoryFilter.ALL else parsed.filter
+        lastPendingDynUrls = pendingDynUrls
+        val allowedQualities = if (parsed.screen == ArmoryScreenTab.PURCHASE) {
+            _uiState.value.shopAllowedQualities
+        } else {
+            emptySet()
+        }
+        val targetItems = if (allowedQualities.isNotEmpty()) {
+            parsed.items.filter { it.quality in allowedQualities }
+        } else {
+            parsed.items
+        }
+        val cachedRatings = buildMap<Long, EquipExcellenceRating>(targetItems.size) {
+            targetItems.forEach { row ->
+                sharedRatingCache[row.equipId]?.let { put(row.equipId, it) }
+            }
+        }
+        val unratedCount = targetItems.count { row ->
+            !cachedRatings.containsKey(row.equipId) && (row.inlineDetail != null || pendingDynUrls.isNotEmpty())
+        }
         _uiState.update {
             it.copy(
                 isLoading = false,
@@ -254,8 +402,19 @@ class BazaarArmoryViewModel @Inject constructor(
                 page = if (parsed.isLoggedIn) parsed.copy(filter = resolvedFilter) else it.page,
                 selectedIds = carriedSelection,
                 statusMessage = parsed.message ?: it.statusMessage,
+                ratingMap = it.ratingMap + cachedRatings,
+                isComputingRatings = unratedCount > 0,
+                ratingProgressDone = targetItems.size - unratedCount,
+                ratingProgressTotal = targetItems.size,
             )
         }
+        scheduleAsyncDetailsAndRatings(
+            screen = parsed.screen,
+            filter = resolvedFilter,
+            allItems = parsed.items,
+            pendingDynUrls = pendingDynUrls,
+            allowedQualities = allowedQualities,
+        )
         if (pendingSalvageIds.isNotEmpty()) {
             pendingSalvageIds = emptySet()
             if (parsed.screen == ArmoryScreenTab.SALVAGE && carriedSelection.isNotEmpty()) {
@@ -264,55 +423,315 @@ class BazaarArmoryViewModel @Inject constructor(
         }
     }
 
-    /** 单次请求某个分类的列表页。 */
-    private suspend fun fetchListPage(screen: ArmoryScreenTab, filter: ArmoryFilter): ArmoryListPage? {
-        val res = httpClient.get(buildListUrl(screen, filter))
-        if (!res.isSuccess) return null
-        val extraDyn = fetchDynEquipMap(res.body)
-        return armoryParser.parseArmoryListPage(res.body, screen, filter, extraDyn)
+    /**
+     * 第二阶段后台异步加载：
+     * 1) 先为已有内联详情但尚未评分的装备逐批计算评分；
+     * 2) 再按需逐个拉取 dynjs 详情脚本，解析出每个装备的详情与评分并增量替换列表里的 `-` 占位符，
+     *    同时写回缓存，确保列表首屏毫秒级呈现、评分流式就位。
+     */
+    private fun scheduleAsyncDetailsAndRatings(
+        screen: ArmoryScreenTab,
+        filter: ArmoryFilter,
+        allItems: List<ArmoryEquipRow>,
+        pendingDynUrls: List<String>,
+        allowedQualities: Set<EquipmentQuality> = emptySet(),
+    ) {
+        ratingJob?.cancel()
+        val targetItems = if (screen == ArmoryScreenTab.PURCHASE && allowedQualities.isNotEmpty()) {
+            allItems.filter { it.quality in allowedQualities }
+        } else {
+            allItems
+        }
+        if (targetItems.isEmpty()) {
+            _uiState.update {
+                it.copy(isComputingRatings = false, ratingProgressDone = 0, ratingProgressTotal = 0)
+            }
+            return
+        }
+        val total = targetItems.size
+        ratingJob = viewModelScope.launch(Dispatchers.Default) {
+            val rowById = targetItems.associateBy { it.equipId }
+            val resolvedDetails = HashMap<Long, EquipmentDetail>()
+            val resolvedKeys = HashMap<Long, String>()
+            val newRatings = HashMap<Long, EquipExcellenceRating>()
+            var done = targetItems.count { sharedRatingCache.containsKey(it.equipId) }
+
+            fun publishProgress(isDone: Boolean) {
+                val ratingSnap = newRatings.toMap()
+                val detailSnap = resolvedDetails.toMap()
+                val keySnap = resolvedKeys.toMap()
+                val progress = done.coerceAtMost(total)
+                _uiState.update { cur ->
+                    val updatedPage = cur.page?.let { p ->
+                        if (detailSnap.isEmpty() && keySnap.isEmpty()) p
+                        else p.copy(
+                            items = p.items.map { r ->
+                                val d = detailSnap[r.equipId]
+                                val k = keySnap[r.equipId]
+                                if (d != null || (k != null && r.equipKey == null)) {
+                                    r.copy(
+                                        inlineDetail = d ?: r.inlineDetail,
+                                        equipKey = k ?: r.equipKey,
+                                    )
+                                } else r
+                            },
+                        )
+                    }
+                    if (updatedPage != null && updatedPage.screen == screen && updatedPage.filter == filter) {
+                        putCachedPage(screen, filter, updatedPage)
+                    }
+                    cur.copy(
+                        page = updatedPage ?: cur.page,
+                        ratingMap = cur.ratingMap + ratingSnap,
+                        ratingProgressDone = if (isDone) total else progress,
+                        ratingProgressTotal = total,
+                        isComputingRatings = !isDone && progress < total,
+                    )
+                }
+            }
+
+            // 1. 先处理已有 inlineDetail 但无评分的条目（仅限目标品质）
+            val readyDetails = targetItems.filter { it.inlineDetail != null && !sharedRatingCache.containsKey(it.equipId) }
+            for (chunk in readyDetails.chunked(16)) {
+                chunk.forEach { row ->
+                    val detail = row.inlineDetail ?: return@forEach
+                    val rating = EquipmentStatScaler.computeExcellenceRating(detail)
+                    if (rating != null) {
+                        sharedRatingCache[row.equipId] = rating
+                        newRatings[row.equipId] = rating
+                    }
+                    done++
+                }
+                publishProgress(isDone = false)
+            }
+
+            // 2. 仅对目标品质中仍缺 inlineDetail 的装备逐个拉取 dynjs 脚本并增量解析与评分（被排除的垃圾装备完全跳过）
+            val stillMissingDetail = targetItems.any { it.inlineDetail == null && !sharedShopDetailCache.containsKey(it.equipId) }
+            if (stillMissingDetail && pendingDynUrls.isNotEmpty()) {
+                for (url in pendingDynUrls) {
+                    val jsRes = withContext(Dispatchers.IO) {
+                        runCatching { httpClient.get(url) }.getOrNull()
+                    }
+                    if (jsRes == null || !jsRes.isSuccess || jsRes.body.isBlank()) continue
+                    val dynMap = equipmentParser.parseDynEquipMap(jsRes.body)
+                    var batchCounter = 0
+                    for ((equipId, dyn) in dynMap) {
+                        val row = rowById[equipId] ?: continue
+                        if (row.inlineDetail != null && sharedRatingCache.containsKey(equipId)) continue
+                        if (!dyn.key.isNullOrBlank()) resolvedKeys[equipId] = dyn.key
+                        val detailHtml = dyn.detailHtml
+                        if (detailHtml.isNotBlank()) {
+                            val quality = if (dyn.qualityGrade > 0) EquipmentQuality.fromGrade(dyn.qualityGrade) else row.quality
+                            val detail = equipmentParser.parseDetailFragment(
+                                detailHtml = detailHtml,
+                                equipId = equipId,
+                                equipKey = dyn.key,
+                                name = dyn.title.ifBlank { row.name },
+                                quality = quality,
+                            )
+                            if (sharedShopDetailCache.size > MAX_SHOP_DETAIL_CACHE) {
+                                sharedShopDetailCache.clear()
+                            }
+                            sharedShopDetailCache[equipId] = detail
+                            resolvedDetails[equipId] = detail
+                            val rating = EquipmentStatScaler.computeExcellenceRating(detail)
+                            if (rating != null) {
+                                sharedRatingCache[equipId] = rating
+                                newRatings[equipId] = rating
+                            }
+                        }
+                        done++
+                        batchCounter++
+                        if (batchCounter >= 16) {
+                            batchCounter = 0
+                            publishProgress(isDone = false)
+                        }
+                    }
+                    if (batchCounter > 0) {
+                        publishProgress(isDone = false)
+                    }
+                }
+            }
+
+            publishProgress(isDone = true)
+        }
     }
 
     /**
-     * 「全部」类别：HV 的 filterbar 只提供 new / 各类别 / salvaged，没有 all 参数，
-     * 所以并发拉取所有分类再按 equipId 合并去重，并将每个子分类一并写入缓存窗口，
-     * 后续切到任意单类目无需再重新拉取。
+     * 第一阶段极速拉取单分类 HTML：绝不等待 dynjs 下载，立刻解析列表并用本地详情缓存回填，
+     * 缺失详情的 dynjs URL 交给后台第二阶段流式拉取并逐批替换 `-` 评分。
      */
-    private suspend fun fetchAllCategories(
+    private suspend fun fetchListPageFast(screen: ArmoryScreenTab, filter: ArmoryFilter): FetchedArmoryResult? {
+        val res = httpClient.get(buildListUrl(screen, filter))
+        if (!res.isSuccess) return null
+        return withContext(Dispatchers.Default) {
+            val base = armoryParser.parseArmoryListPage(res.body, screen, filter, emptyMap())
+            val hydrated = hydrateAndCacheDetails(base)
+            val needsDyn = hydrated.items.any { it.inlineDetail == null }
+            val dynUrls = if (needsDyn) equipmentParser.extractDynJsUrls(res.body).distinct() else emptyList()
+            FetchedArmoryResult(page = hydrated, pendingDynUrls = dynUrls)
+        }
+    }
+
+    private fun hydrateAndCacheDetails(page: ArmoryListPage): ArmoryListPage {
+        if (sharedShopDetailCache.size > MAX_SHOP_DETAIL_CACHE) {
+            sharedShopDetailCache.clear()
+        }
+        val hydrated = page.items.map { row ->
+            val detail = row.inlineDetail ?: sharedShopDetailCache[row.equipId]
+            if (row.inlineDetail != null) {
+                sharedShopDetailCache[row.equipId] = row.inlineDetail
+            }
+            if (detail != null && row.inlineDetail == null) {
+                row.copy(inlineDetail = detail, equipKey = row.equipKey ?: detail.equipKey)
+            } else {
+                row
+            }
+        }
+        return page.copy(items = hydrated)
+    }
+
+    /**
+     * 第一阶段流式拉取「全部」分类：
+     * 并发请求缺失分类的 HTML，每返回一个分类立刻解析并刷新列表（首个分类回来即取消全屏转圈），
+     * 避免等待 7~9 个分类全部返回才显示界面；全部 HTML 就位后再在后台流式拉取 dynjs 并更新评分。
+     */
+    private suspend fun loadAllCategoriesStreaming(
         screen: ArmoryScreenTab,
         forceRefresh: Boolean = false,
-    ): ArmoryListPage? = coroutineScope {
-        val filters = listOf(
-            ArmoryFilter.NEW,
-            ArmoryFilter.WEAPON_1H,
-            ArmoryFilter.WEAPON_2H,
-            ArmoryFilter.WEAPON_STAFF,
-            ArmoryFilter.SHIELD,
-            ArmoryFilter.ARMOR_CLOTH,
-            ArmoryFilter.ARMOR_LIGHT,
-            ArmoryFilter.ARMOR_HEAVY,
-            ArmoryFilter.SALVAGED,
-        )
-        val fetchedPairs = filters
-            .map { f ->
-                async {
-                    val cached = if (!forceRefresh) getCachedPage(screen, f) else null
-                    val page = cached ?: runCatching { fetchListPage(screen, f) }.getOrNull()
-                    if (page != null && cached == null) {
-                        putCachedPage(screen, f, page)
-                    }
-                    f to page
+        overrideStatusMessage: String? = null,
+    ) = coroutineScope {
+        val filters = if (screen == ArmoryScreenTab.PURCHASE) {
+            listOf(
+                ArmoryFilter.WEAPON_1H,
+                ArmoryFilter.WEAPON_2H,
+                ArmoryFilter.WEAPON_STAFF,
+                ArmoryFilter.SHIELD,
+                ArmoryFilter.ARMOR_CLOTH,
+                ArmoryFilter.ARMOR_LIGHT,
+                ArmoryFilter.ARMOR_HEAVY,
+            )
+        } else {
+            listOf(
+                ArmoryFilter.NEW,
+                ArmoryFilter.WEAPON_1H,
+                ArmoryFilter.WEAPON_2H,
+                ArmoryFilter.WEAPON_STAFF,
+                ArmoryFilter.SHIELD,
+                ArmoryFilter.ARMOR_CLOTH,
+                ArmoryFilter.ARMOR_LIGHT,
+                ArmoryFilter.ARMOR_HEAVY,
+                ArmoryFilter.SALVAGED,
+            )
+        }
+        val pagesByFilter = linkedMapOf<ArmoryFilter, ArmoryListPage>()
+        val toFetch = mutableListOf<ArmoryFilter>()
+        for (f in filters) {
+            val cached = if (!forceRefresh) getCachedPage(screen, f) else null
+            if (cached != null) pagesByFilter[f] = cached else toFetch += f
+        }
+
+        val totalCats = filters.size
+        var loadedCats = pagesByFilter.size
+        val dynUrlSet = linkedSetOf<String>()
+
+        fun buildMergedPage(): ArmoryListPage? {
+            val ordered = filters.mapNotNull { pagesByFilter[it] }
+            val first = ordered.firstOrNull() ?: return null
+            val merged = ordered.asSequence()
+                .flatMap { it.items.asSequence() }
+                .distinctBy { it.equipId }
+                .toList()
+            return first.copy(filter = ArmoryFilter.ALL, items = merged, availableFilters = filters)
+        }
+
+        fun publishPartial(allPage: ArmoryListPage, doneCount: Int, stillLoadingMore: Boolean) {
+            updatePriceCaches(allPage)
+            val cachedRatings = buildMap<Long, EquipExcellenceRating>(allPage.items.size) {
+                allPage.items.forEach { row ->
+                    sharedRatingCache[row.equipId]?.let { put(row.equipId, it) }
                 }
             }
-            .awaitAll()
-        val pages = fetchedPairs.mapNotNull { it.second }
-        val first = pages.firstOrNull() ?: return@coroutineScope null
-        val merged = pages.asSequence()
-            .flatMap { it.items.asSequence() }
-            .distinctBy { it.equipId }
-            .toList()
-        val allPage = first.copy(filter = ArmoryFilter.ALL, items = merged, availableFilters = filters)
-        putCachedPage(screen, ArmoryFilter.ALL, allPage)
-        allPage
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isLoggedIn = allPage.isLoggedIn,
+                    selectedScreen = allPage.screen,
+                    selectedFilter = ArmoryFilter.ALL,
+                    page = if (allPage.isLoggedIn) allPage else it.page,
+                    statusMessage = allPage.message ?: it.statusMessage,
+                    ratingMap = it.ratingMap + cachedRatings,
+                    categoryLoadDone = if (stillLoadingMore) doneCount else 0,
+                    categoryLoadTotal = if (stillLoadingMore) totalCats else 0,
+                )
+            }
+        }
+
+        // 若已有部分分类命中缓存，立刻先展示
+        buildMergedPage()?.let { initial ->
+            publishPartial(initial, loadedCats, stillLoadingMore = toFetch.isNotEmpty())
+        } ?: run {
+            _uiState.update {
+                it.copy(categoryLoadDone = loadedCats, categoryLoadTotal = totalCats)
+            }
+        }
+
+        if (toFetch.isNotEmpty()) {
+            val channel = Channel<Pair<ArmoryFilter, String?>>(capacity = Channel.UNLIMITED)
+            toFetch.forEach { f ->
+                launch(Dispatchers.IO) {
+                    val body = runCatching { httpClient.get(buildListUrl(screen, f)) }
+                        .getOrNull()
+                        ?.takeIf { it.isSuccess }
+                        ?.body
+                    channel.send(f to body)
+                }
+            }
+            repeat(toFetch.size) {
+                val (f, body) = channel.receive()
+                loadedCats++
+                if (body != null) {
+                    val (parsed, urls) = withContext(Dispatchers.Default) {
+                        val p = hydrateAndCacheDetails(armoryParser.parseArmoryListPage(body, screen, f, emptyMap()))
+                        val u = if (p.items.any { it.inlineDetail == null }) {
+                            equipmentParser.extractDynJsUrls(body)
+                        } else emptyList()
+                        p to u
+                    }
+                    putCachedPage(screen, f, parsed)
+                    pagesByFilter[f] = parsed
+                    dynUrlSet.addAll(urls)
+                    buildMergedPage()?.let { partial ->
+                        publishPartial(partial, loadedCats, stillLoadingMore = loadedCats < totalCats)
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            categoryLoadDone = if (loadedCats < totalCats) loadedCats else 0,
+                            categoryLoadTotal = if (loadedCats < totalCats) totalCats else 0,
+                        )
+                    }
+                }
+            }
+            channel.close()
+        }
+
+        val finalPage = buildMergedPage()
+        if (finalPage == null) {
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    categoryLoadDone = 0,
+                    categoryLoadTotal = 0,
+                    errorMessage = "加载军械库失败",
+                )
+            }
+            return@coroutineScope
+        }
+        val finalWithMsg = if (overrideStatusMessage != null) finalPage.copy(message = overrideStatusMessage) else finalPage
+        putCachedPage(screen, ArmoryFilter.ALL, finalPage)
+        _uiState.update { it.copy(categoryLoadDone = 0, categoryLoadTotal = 0) }
+        applyLoadedPage(finalWithMsg, ArmoryFilter.ALL, pendingDynUrls = dynUrlSet.toList())
     }
 
     private fun updatePriceCaches(page: ArmoryListPage) {
@@ -474,35 +893,25 @@ class BazaarArmoryViewModel @Inject constructor(
             }
             // 任何批量操作都会改变装备状态/库存，立即清空全量缓存窗口
             invalidatePageCache()
-            val extraDyn = fetchDynEquipMap(body)
-            val parsed = armoryParser.parseArmoryListPage(body, page.screen, page.filter, extraDyn)
+            val parsed = withContext(Dispatchers.Default) {
+                hydrateAndCacheDetails(armoryParser.parseArmoryListPage(body, page.screen, page.filter, emptyMap()))
+            }
             val actionMsg = parsed.message ?: page.submitLabel.ifBlank { page.screen.screenParam }
             if (page.filter == ArmoryFilter.ALL && parsed.isLoggedIn) {
-                // 在「全部」视图执行批量操作后，重新聚合最新全部列表并同步更新全部子分类缓存
-                val refreshedAll = fetchAllCategories(page.screen, forceRefresh = true)
-                val finalPage = refreshedAll ?: parsed
-                updatePriceCaches(finalPage)
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        isLoggedIn = finalPage.isLoggedIn,
-                        page = if (finalPage.isLoggedIn) finalPage.copy(filter = ArmoryFilter.ALL) else it.page,
-                        selectedIds = emptySet(),
-                        statusMessage = actionMsg,
-                    )
-                }
+                _uiState.update { it.copy(statusMessage = actionMsg, selectedIds = emptySet()) }
+                loadAllCategoriesStreaming(
+                    screen = page.screen,
+                    forceRefresh = true,
+                    overrideStatusMessage = actionMsg,
+                )
             } else {
-                updatePriceCaches(parsed)
-                putCachedPage(page.screen, page.filter, parsed)
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        isLoggedIn = parsed.isLoggedIn,
-                        page = if (parsed.isLoggedIn) parsed else it.page,
-                        selectedIds = emptySet(),
-                        statusMessage = actionMsg,
-                    )
+                val dynUrls = withContext(Dispatchers.Default) {
+                    if (parsed.items.any { it.inlineDetail == null }) {
+                        equipmentParser.extractDynJsUrls(body).distinct()
+                    } else emptyList()
                 }
+                putCachedPage(page.screen, page.filter, parsed)
+                applyLoadedPage(parsed.copy(message = actionMsg), page.filter, pendingDynUrls = dynUrls)
             }
         }
     }
@@ -620,6 +1029,7 @@ class BazaarArmoryViewModel @Inject constructor(
                 return@launch
             }
             invalidatePageCache()
+            sharedRatingCache.remove(edit.equipId)
             modifyDirty = true
             val parsed = armoryParser.parseModifyPage(body, edit.equipId)
             _uiState.update {
@@ -749,6 +1159,7 @@ class BazaarArmoryViewModel @Inject constructor(
                 return@launch
             }
             invalidatePageCache()
+            sharedRatingCache.remove(fuse.targetEquipId)
             modifyDirty = true
             // Reload the target item's modify page to reflect the fused stats
             var parsedMod = armoryParser.parseModifyPage(body, fuse.targetEquipId)
@@ -832,6 +1243,7 @@ class BazaarArmoryViewModel @Inject constructor(
                 return@launch
             }
             invalidatePageCache()
+            sharedRatingCache.remove(equipId)
             modifyDirty = true
             val parsed = armoryParser.parseModifyPage(body, equipId)
             _uiState.update {
@@ -898,21 +1310,28 @@ class BazaarArmoryViewModel @Inject constructor(
     }
 
     private suspend fun fetchDynEquipMap(html: String): Map<Long, DynEquipData> {
-        val urls = equipmentParser.extractDynJsUrls(html)
+        val urls = withContext(Dispatchers.Default) { equipmentParser.extractDynJsUrls(html) }
+        return fetchDynEquipMapFromUrls(urls)
+    }
+
+    private suspend fun fetchDynEquipMapFromUrls(urls: List<String>): Map<Long, DynEquipData> {
         if (urls.isEmpty()) return emptyMap()
-        val merged = linkedMapOf<Long, DynEquipData>()
-        coroutineScope {
+        val responses = coroutineScope {
             urls.map { url ->
                 async {
                     runCatching { httpClient.get(url) }.getOrNull()
                 }
-            }.awaitAll().forEach { jsRes ->
+            }.awaitAll()
+        }
+        return withContext(Dispatchers.Default) {
+            val merged = linkedMapOf<Long, DynEquipData>()
+            responses.forEach { jsRes ->
                 if (jsRes != null && jsRes.isSuccess && jsRes.body.isNotBlank()) {
                     merged.putAll(equipmentParser.parseDynEquipMap(jsRes.body))
                 }
             }
+            merged
         }
-        return merged
     }
 
     /**
@@ -930,8 +1349,34 @@ class BazaarArmoryViewModel @Inject constructor(
     companion object {
         const val BASE_URL = "https://hentaiverse.org"
         const val ARMORY_BASE_URL = "https://hentaiverse.org/?s=Bazaar&ss=am"
-        /** 军械库列表缓存窗口有效期（3 分钟）；退出军械库或改变装备状态时会立即清空。 */
-        const val CACHE_WINDOW_MS = 3 * 60_000L
+        /** 玩家装备库存（军械库）跨页面缓存有效期（10 分钟）；手动刷新或任何装备状态变更会立即失效。 */
+        const val CACHE_WINDOW_MS = 10 * 60_000L
+        /** 系统装备商店（PURCHASE）列表跨页面缓存有效期（15 分钟）；手动刷新或购买后仅刷新装备列表，复用已知装备属性与评分缓存。 */
+        const val SHOP_CACHE_WINDOW_MS = 15 * 60_000L
+        private const val MAX_SHOP_DETAIL_CACHE = 5000
+
+        private val sharedArmoryPageCache = ConcurrentHashMap<Triple<Boolean, ArmoryScreenTab, ArmoryFilter>, CachedArmoryPage>()
+        private val sharedShopPageCache = ConcurrentHashMap<Pair<Boolean, ArmoryFilter>, CachedArmoryPage>()
+        private val sharedShopDetailCache = ConcurrentHashMap<Long, EquipmentDetail>()
+        private val sharedRatingCache = ConcurrentHashMap<Long, EquipExcellenceRating>()
+
+        fun parseShopQualityFilter(csv: String): Set<EquipmentQuality> {
+            if (csv.isBlank()) return emptySet()
+            return csv.split(",")
+                .mapNotNull { token ->
+                    val name = token.trim()
+                    EquipmentQuality.entries.firstOrNull {
+                        it != EquipmentQuality.UNKNOWN && it.name.equals(name, ignoreCase = true)
+                    }
+                }
+                .toSet()
+        }
+
+        fun serializeShopQualityFilter(qualities: Set<EquipmentQuality>): String =
+            qualities
+                .filter { it != EquipmentQuality.UNKNOWN }
+                .sortedByDescending { it.grade }
+                .joinToString(",") { it.name }
 
         fun buildListUrl(screen: ArmoryScreenTab, filter: ArmoryFilter): String =
             buildString {

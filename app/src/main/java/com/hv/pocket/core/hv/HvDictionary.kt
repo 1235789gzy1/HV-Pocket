@@ -25,6 +25,28 @@ object HvDictionary {
 
     fun isZh(language: String): Boolean = language.startsWith("zh", ignoreCase = true)
 
+    /** 查询奖杯 / 分级礼券的献祭等级（T2~T10），非奖杯返回 null。 */
+    fun trophyTier(name: String): Int? {
+        val trimmed = name.trim()
+            .replace("&#039;", "'")
+            .replace("&amp;", "&")
+        if (trimmed.isEmpty()) return null
+        val lower = trimmed.lowercase(Locale.ROOT)
+        ItemDictZh.trophyTiers[lower]?.let { return it }
+        ItemDictZh.trophyTiersNoSpace[lower.replace(" ", "")]?.let { return it }
+        if (lower.endsWith("s") && !lower.endsWith("ss") && lower.length > 2) {
+            ItemDictZh.trophyTiers[lower.dropLast(1)]?.let { return it }
+        }
+        return null
+    }
+
+    /** 翻译物品名，若为奖杯/分级礼券则附带 `[T2]`~`[T10]` 等级标注。 */
+    fun itemWithTrophyTier(name: String, language: String): String {
+        val base = item(name, language)
+        val tier = trophyTier(name) ?: return base
+        return "$base [T$tier]"
+    }
+
     /** Translate an item name (consumables, materials, trophies, artifacts, figurines, tokens, crystals...). */
     fun item(name: String, language: String): String {
         if (!isZh(language)) return name

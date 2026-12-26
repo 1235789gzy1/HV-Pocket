@@ -61,6 +61,7 @@ import kotlinx.coroutines.launch
 internal fun SwipeableQuickAndItemsBar(
     items: List<BattleItem>,
     onUseItem: (BattleItem) -> Unit,
+    autoCompact: Boolean = true,
     quickSkillContent: @Composable () -> Unit,
 ) {
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
@@ -203,12 +204,14 @@ internal fun SwipeableQuickAndItemsBar(
                     0 -> ScrollsAndInfusionsGrid(
                         itemByKey = itemByKey,
                         language = language,
+                        autoCompact = autoCompact,
                         onUseItem = onUseItem,
                     )
                     1 -> quickSkillContent()
                     else -> ConsumablesAndGemGrid(
                         itemByKey = itemByKey,
                         language = language,
+                        autoCompact = autoCompact,
                         onUseItem = onUseItem,
                     )
                 }
@@ -240,12 +243,154 @@ internal fun SwipeableQuickAndItemsBar(
     }
 }
 
+private data class CompactSlotEntry(
+    val slotTag: String,
+    val item: BattleItem,
+    val accentColor: Color,
+)
+
+@Composable
+private fun CompactPortraitItemGrid(
+    entries: List<CompactSlotEntry>,
+    emptyText: String,
+    language: String,
+    onUseItem: (BattleItem) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (entries.isEmpty()) {
+            Text(
+                text = emptyText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(4.dp),
+            )
+            return
+        }
+        val visible = entries.take(16)
+        val rows = if (visible.size <= 8) {
+            listOf(visible)
+        } else {
+            val splitAt = (visible.size + 1) / 2
+            listOf(visible.take(splitAt), visible.drop(splitAt))
+        }
+        val columns = rows.maxOf { it.size }.coerceAtLeast(1)
+        rows.forEach { rowEntries ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                rowEntries.forEach { entry ->
+                    BattleItemSlotCell(
+                        slotTag = entry.slotTag,
+                        item = entry.item,
+                        accentColor = entry.accentColor,
+                        language = language,
+                        onClick = { onUseItem(entry.item) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                repeat((columns - rowEntries.size).coerceAtLeast(0)) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactLandscapeItemGrid(
+    entries: List<CompactSlotEntry>,
+    emptyText: String,
+    language: String,
+    onUseItem: (BattleItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (entries.isEmpty()) {
+        Box(modifier = modifier.padding(6.dp), contentAlignment = Alignment.Center) {
+            Text(
+                text = emptyText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+        return
+    }
+    val visible = entries.take(16)
+    val rows = if (visible.size <= 8) {
+        visible.map { listOf(it) }
+    } else {
+        val half = (visible.size + 1) / 2
+        val col1 = visible.take(half)
+        val col2 = visible.drop(half)
+        (0 until half).map { r ->
+            listOfNotNull(col1.getOrNull(r), col2.getOrNull(r))
+        }
+    }
+    val colCount = if (visible.size <= 8) 1 else 2
+    Column(
+        modifier = modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        rows.forEach { rowEntries ->
+            Row(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                rowEntries.forEach { entry ->
+                    CompactLandscapeItemSlotCell(
+                        slotTag = entry.slotTag,
+                        item = entry.item,
+                        accentColor = entry.accentColor,
+                        language = language,
+                        onClick = { onUseItem(entry.item) },
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                }
+                repeat((colCount - rowEntries.size).coerceAtLeast(0)) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ScrollsAndInfusionsGrid(
     itemByKey: Map<String, BattleItem>,
     language: String,
+    autoCompact: Boolean,
     onUseItem: (BattleItem) -> Unit,
 ) {
+    if (autoCompact) {
+        val isZh = language.startsWith("zh", ignoreCase = true)
+        val entries = remember(itemByKey) {
+            buildList {
+                for (slot in 1..6) {
+                    itemByKey["ikey_s$slot"]?.let {
+                        add(CompactSlotEntry("S$slot", it, Color(0xFF7E57C2)))
+                    }
+                }
+                for (slot in 1..6) {
+                    itemByKey["ikey_n$slot"]?.let {
+                        add(CompactSlotEntry("N$slot", it, Color(0xFF00897B)))
+                    }
+                }
+            }
+        }
+        CompactPortraitItemGrid(
+            entries = entries,
+            emptyText = if (isZh) "未装备卷轴或魔药注入" else "No scrolls or infusions equipped",
+            language = language,
+            onUseItem = onUseItem,
+        )
+        return
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -293,8 +438,31 @@ private fun ScrollsAndInfusionsGrid(
 private fun ConsumablesAndGemGrid(
     itemByKey: Map<String, BattleItem>,
     language: String,
+    autoCompact: Boolean,
     onUseItem: (BattleItem) -> Unit,
 ) {
+    if (autoCompact) {
+        val isZh = language.startsWith("zh", ignoreCase = true)
+        val entries = remember(itemByKey) {
+            buildList {
+                for (slot in 1..15) {
+                    itemByKey["ikey_$slot"]?.let {
+                        add(CompactSlotEntry("$slot", it, itemAccentColor(it)))
+                    }
+                }
+                itemByKey["ikey_p"]?.let {
+                    add(CompactSlotEntry("💎", it, Color(0xFFFFB300)))
+                }
+            }
+        }
+        CompactPortraitItemGrid(
+            entries = entries,
+            emptyText = if (isZh) "未装备战斗消耗品" else "No consumables equipped",
+            language = language,
+            onUseItem = onUseItem,
+        )
+        return
+    }
     val gemSlotLabel = stringResource(R.string.battle_pager_gem_slot)
     Column(
         modifier = Modifier
@@ -486,6 +654,7 @@ internal fun VerticalSwipeableQuickAndItemsBar(
     items: List<BattleItem>,
     onUseItem: (BattleItem) -> Unit,
     modifier: Modifier = Modifier,
+    autoCompact: Boolean = true,
     quickSkillContent: @Composable (Modifier) -> Unit,
 ) {
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
@@ -572,6 +741,7 @@ internal fun VerticalSwipeableQuickAndItemsBar(
                     0 -> VerticalScrollsAndInfusionsGrid(
                         itemByKey = itemByKey,
                         language = language,
+                        autoCompact = autoCompact,
                         onUseItem = onUseItem,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -579,6 +749,7 @@ internal fun VerticalSwipeableQuickAndItemsBar(
                     else -> VerticalConsumablesAndGemGrid(
                         itemByKey = itemByKey,
                         language = language,
+                        autoCompact = autoCompact,
                         onUseItem = onUseItem,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -615,9 +786,35 @@ internal fun VerticalSwipeableQuickAndItemsBar(
 private fun VerticalScrollsAndInfusionsGrid(
     itemByKey: Map<String, BattleItem>,
     language: String,
+    autoCompact: Boolean,
     onUseItem: (BattleItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (autoCompact) {
+        val isZh = language.startsWith("zh", ignoreCase = true)
+        val entries = remember(itemByKey) {
+            buildList {
+                for (slot in 1..6) {
+                    itemByKey["ikey_s$slot"]?.let {
+                        add(CompactSlotEntry("S$slot", it, Color(0xFF7E57C2)))
+                    }
+                }
+                for (slot in 1..6) {
+                    itemByKey["ikey_n$slot"]?.let {
+                        add(CompactSlotEntry("N$slot", it, Color(0xFF00897B)))
+                    }
+                }
+            }
+        }
+        CompactLandscapeItemGrid(
+            entries = entries,
+            emptyText = if (isZh) "无卷轴/注入" else "No scrolls",
+            language = language,
+            onUseItem = onUseItem,
+            modifier = modifier,
+        )
+        return
+    }
     Column(
         modifier = modifier.padding(horizontal = 4.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -654,9 +851,33 @@ private fun VerticalScrollsAndInfusionsGrid(
 private fun VerticalConsumablesAndGemGrid(
     itemByKey: Map<String, BattleItem>,
     language: String,
+    autoCompact: Boolean,
     onUseItem: (BattleItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (autoCompact) {
+        val isZh = language.startsWith("zh", ignoreCase = true)
+        val entries = remember(itemByKey) {
+            buildList {
+                for (slot in 1..15) {
+                    itemByKey["ikey_$slot"]?.let {
+                        add(CompactSlotEntry("$slot", it, itemAccentColor(it)))
+                    }
+                }
+                itemByKey["ikey_p"]?.let {
+                    add(CompactSlotEntry("💎", it, Color(0xFFFFB300)))
+                }
+            }
+        }
+        CompactLandscapeItemGrid(
+            entries = entries,
+            emptyText = if (isZh) "无消耗品" else "No items",
+            language = language,
+            onUseItem = onUseItem,
+            modifier = modifier,
+        )
+        return
+    }
     val gemSlotLabel = stringResource(R.string.battle_pager_gem_slot)
     Column(
         modifier = modifier.padding(horizontal = 4.dp, vertical = 4.dp),
