@@ -738,10 +738,65 @@ section.section {
 }
 
 .release-body {
-  white-space: pre-wrap;
   color: var(--text-muted);
-  font-size: 0.92rem;
-  margin: 0 0 14px;
+  font-size: 0.93rem;
+  line-height: 1.65;
+  margin: 0 0 16px;
+}
+
+.release-body h3 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text);
+  margin: 0 0 8px;
+}
+
+.release-body h4 {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text);
+  margin: 14px 0 6px;
+}
+
+.release-body p {
+  margin: 0 0 8px;
+}
+
+.release-body ul {
+  margin: 4px 0 10px;
+  padding-left: 20px;
+}
+
+.release-body ul.release-sublist {
+  margin: 4px 0 4px;
+  padding-left: 18px;
+}
+
+.release-body li {
+  margin: 4px 0;
+}
+
+.release-body strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.release-body code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.84em;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--text);
+}
+
+.release-body a {
+  color: var(--accent, #5b6ef5);
+  text-decoration: none;
+}
+
+.release-body a:hover {
+  text-decoration: underline;
 }
 
 /* Footer */

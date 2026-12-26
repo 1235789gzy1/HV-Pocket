@@ -35,6 +35,77 @@
     window.dispatchEvent(new CustomEvent('hvapp-lang-change', { detail: lang }));
   }
 
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function renderInlineMd(raw) {
+    let s = escapeHtml(raw);
+    // Links: [label](https://...)
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    // Inline code: `code`
+    s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+    // Bold: **text**
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    return s;
+  }
+
+  function renderMarkdown(md) {
+    const lines = String(md || '').replace(/\r\n/g, '\n').split('\n');
+    const out = [];
+    let listDepth = 0; // 0 = none, 1 = top ul, 2 = nested ul
+
+    function closeLists(targetDepth) {
+      while (listDepth > targetDepth) {
+        out.push('</ul>');
+        listDepth--;
+      }
+    }
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const trimmed = line.trim();
+      if (!trimmed) {
+        closeLists(0);
+        continue;
+      }
+      if (trimmed.startsWith('### ')) {
+        closeLists(0);
+        out.push(`<h4>${renderInlineMd(trimmed.slice(4))}</h4>`);
+        continue;
+      }
+      if (trimmed.startsWith('## ')) {
+        closeLists(0);
+        out.push(`<h3>${renderInlineMd(trimmed.slice(3))}</h3>`);
+        continue;
+      }
+      if (trimmed.startsWith('# ')) {
+        closeLists(0);
+        out.push(`<h3>${renderInlineMd(trimmed.slice(2))}</h3>`);
+        continue;
+      }
+      const listMatch = line.match(/^(\s*)[-*]\s+(.*)$/);
+      if (listMatch) {
+        const wantDepth = listMatch[1].length >= 2 ? 2 : 1;
+        while (listDepth < wantDepth) {
+          out.push(listDepth === 0 ? '<ul>' : '<ul class="release-sublist">');
+          listDepth++;
+        }
+        closeLists(wantDepth);
+        out.push(`<li>${renderInlineMd(listMatch[2])}</li>`);
+        continue;
+      }
+      closeLists(0);
+      out.push(`<p>${renderInlineMd(trimmed)}</p>`);
+    }
+    closeLists(0);
+    return out.join('');
+  }
+
   function pickReleaseApk(release) {
     const assets = Array.isArray(release.assets) ? release.assets : [];
     const signedRelease = assets.find((a) => /release/i.test(a.name) && !/unsigned/i.test(a.name) && /\.apk$/i.test(a.name));
@@ -88,9 +159,10 @@
           dateSpan.textContent = dateStr;
           head.append(tagSpan, dateSpan);
 
-          const body = document.createElement('pre');
+          const body = document.createElement('div');
           body.className = 'release-body';
-          body.textContent = (rel.body || '').trim() || '—';
+          const rawBody = (rel.body || '').trim();
+          body.innerHTML = rawBody ? renderMarkdown(rawBody) : '<p>—</p>';
 
           const actions = document.createElement('div');
           actions.className = 'actions';
