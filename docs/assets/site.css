@@ -834,6 +834,63 @@ footer.site-footer {
   gap: 16px;
 }
 
+/* Guide subheadings, tables, and callout notes */
+.guide-block h3 {
+  font-size: 16px;
+  font-weight: 700;
+  margin: 18px 0 8px;
+  color: var(--text);
+}
+
+.guide-block h3:first-of-type {
+  margin-top: 12px;
+}
+
+.guide-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin: 10px 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+
+.guide-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  line-height: 1.5;
+  min-width: 520px;
+}
+
+.guide-table th,
+.guide-table td {
+  padding: 9px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.guide-table th {
+  font-weight: 700;
+  background: rgba(124, 109, 240, 0.08);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.guide-table tr:last-child td {
+  border-bottom: none;
+}
+
+.guide-note {
+  margin: 10px 0 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(124, 109, 240, 0.07);
+  border-left: 3px solid var(--accent, #7c6df0);
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
 /* Responsive */
 @media (max-width: 920px) {
   .hero {
