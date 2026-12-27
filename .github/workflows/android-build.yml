@@ -224,7 +224,11 @@ jobs:
           header_plain = f"{prefix_tag}HV Pocket {version_label} (arm64-v8a, {size_mb:.2f} MB)"
           header_html = f"<b>{html.escape(header_plain, quote=False)}</b>"
           link_label = "查看详细更新日志" if is_tag else f"查看提交 {short_sha}"
-          link_html = f'<a href="{html.escape(release_url, quote=True)}">{html.escape(link_label, quote=False)}</a>'
+          link_html = (
+              f'<a href="{html.escape(release_url, quote=True)}">{html.escape(link_label, quote=False)}</a>'
+              ' · <a href="https://t.me/HV_Pocket">发布频道</a>'
+              ' · <a href="https://t.me/HV_Pocket_Chat">交流群</a>'
+          )
 
           body_lines = extract_concise_titles_html(fetch_release_body()) if is_tag else []
           # Telegram sendDocument caption 上限 1024 字符（按可见文本与标签留足余量）
@@ -259,7 +263,11 @@ jobs:
           )
           if res.returncode != 0:
               print(f"Warn: HTML caption failed (rc={res.returncode}): {res.stderr} {res.stdout}")
-              plain_caption = f"{header_plain}\n\n{release_url}"
+              plain_caption = (
+                  f"{header_plain}\n\n{release_url}\n"
+                  "发布频道：https://t.me/HV_Pocket\n"
+                  "交流群：https://t.me/HV_Pocket_Chat"
+              )
               subprocess.run(
                   [
                       "curl", "--silent", "--show-error", "--fail-with-body",
