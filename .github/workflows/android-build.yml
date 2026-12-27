@@ -193,14 +193,16 @@ jobs:
                       continue
                   indent = len(m.group(1))
                   content = m.group(2).strip()
-                  # 优先取 **加粗标题**，否则截断到中英文冒号之前
+                  # 优先取行首 **加粗标题**；二级子项仅当同样以 **加粗标题** 开头时才保留，纯正文说明行跳过
                   bold_m = re.match(r"^\*\*(.+?)\*\*", content)
                   if bold_m:
                       title = bold_m.group(1).strip()
+                  elif indent >= 2:
+                      continue
                   else:
                       title = re.split(r"[：:]", content, maxsplit=1)[0].strip()
-                  # 去掉反引号
-                  title = title.replace("`", "")
+                  # 清理残留 Markdown 标记
+                  title = title.replace("`", "").replace("**", "").strip("：: ")
                   if not title:
                       continue
                   prefix = "  - " if indent >= 2 else "• "
