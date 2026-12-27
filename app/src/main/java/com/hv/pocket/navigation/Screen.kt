@@ -53,6 +53,7 @@ sealed class Screen(val route: String) {
     data object CharacterStats      : Screen("character/stats")
     /** ss=eq — Equipment slots (7 slots, SET 1/2 switch) */
     data object CharacterEquipment  : Screen("character/equipment")
+    data object LoadoutAdvisor      : Screen("character/loadout_advisor")
     /** ss=ab — Abilities, ability bar, upgrade list */
     data object CharacterAbilities  : Screen("character/abilities")
     /** ss=tr — Training table (passive unlocks) */

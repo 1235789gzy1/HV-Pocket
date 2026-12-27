@@ -186,6 +186,7 @@ class SettingsViewModel @Inject constructor(
     fun setBattleLayoutOrder(order: List<BattleModuleSlot>) = viewModelScope.launch { repo.setBattleLayoutOrder(order) }
     fun setEquipAffixDisplay(mode: String) = viewModelScope.launch { repo.setEquipAffixDisplay(mode) }
     fun setAutoCheckUpdateEnabled(enabled: Boolean) = viewModelScope.launch { repo.setAutoCheckUpdateEnabled(enabled) }
+    fun setUpdateChannel(channel: String) = viewModelScope.launch { repo.setUpdateChannel(channel) }
     fun setKeepAliveEnabled(enabled: Boolean) = viewModelScope.launch {
         repo.setKeepAliveEnabled(enabled)
         if (enabled) {

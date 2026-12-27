@@ -100,7 +100,7 @@
     <string name="eqa_filter_sort_name">Name A-Z</string>
     <string name="eqa_filter_sort_name_option">Name A-Z (same name: quality high → low)</string>
     <string name="eqa_filter_sort_rating">Rating ↓</string>
-    <string name="eqa_filter_sort_rating_option">Rating high → low (Base Roll average)</string>
+    <string name="eqa_filter_sort_rating_option">Rating high → low (Base + Affixes + Quality + Roll)</string>
     <string name="eqa_filter_quality">Quality</string>
     <string name="eqa_filter_prefix">Prefix</string>
     <string name="eqa_filter_suffix">Suffix</string>
@@ -122,7 +122,7 @@
     <string name="eqa_filter_sort_asc">Asc ↑</string>
     <string name="eqa_filter_sort_default_hint">By equipment material</string>
     <string name="eqa_filter_sort_name_hint">Same name: quality high → low</string>
-    <string name="eqa_filter_sort_rating_hint">By Base Roll average</string>
+    <string name="eqa_filter_sort_rating_hint">Base + Affixes + Quality + Roll (S+ ~ D)</string>
     <string name="eqa_filter_sort_rating_label">Rating</string>
     <string name="eqa_filter_sort_name_label">Name</string>
 

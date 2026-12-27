@@ -98,6 +98,7 @@ import com.hv.pocket.feature.bazaar.presentation.BazaarWeaponLotteryScreen
 import com.hv.pocket.feature.bazaar.presentation.CurrencyExchangeScreen
 import com.hv.pocket.feature.character.presentation.CharacterAbilitiesScreen
 import com.hv.pocket.feature.character.presentation.CharacterEquipmentScreen
+import com.hv.pocket.feature.character.presentation.LoadoutAdvisorScreen
 import com.hv.pocket.feature.character.presentation.CharacterHathPerksScreen
 import com.hv.pocket.feature.character.presentation.CharacterInventoryScreen
 import com.hv.pocket.feature.character.presentation.CharacterSettingsScreen
@@ -750,6 +751,9 @@ fun HentaiverseNavHost(
                     composable(Screen.CharacterEquipment.route) {
                         HierarchicalBackHandler(navController, Screen.CharacterStats.route)
                         CharacterEquipmentScreen(navController)
+                    }
+                    composable(Screen.LoadoutAdvisor.route) {
+                        LoadoutAdvisorScreen(navController)
                     }
                     composable(Screen.CharacterAbilities.route) {
                         HierarchicalBackHandler(navController, Screen.CharacterStats.route)

@@ -34,6 +34,33 @@ val hasReleaseSigning: Boolean = !releaseStoreFilePath.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank() &&
     rootProject.file(releaseStoreFilePath).isFile
 
+/**
+ * 根据语义化 versionName 自动计算单调递增的结构化 versionCode：
+ *   MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + STAGE
+ *   - alpha.N -> 01..49
+ *   - beta.N  -> 50..79 (50 + N)
+ *   - rc.N    -> 80..98 (80 + N)
+ *   - stable  -> 99
+ * 例如：1.6.1-beta.1 -> 1060151，1.6.1 -> 1060199，1.17.5 -> 1170599，2.0.0 -> 2000099。
+ */
+fun computeVersionCode(versionName: String): Int {
+    val parts = versionName.trim().removePrefix("v").removePrefix("V").split("-", limit = 2)
+    val nums = parts[0].split(".").map { it.toIntOrNull() ?: 0 }
+    val major = nums.getOrElse(0) { 0 }.coerceIn(0, 2100)
+    val minor = nums.getOrElse(1) { 0 }.coerceIn(0, 99)
+    val patch = nums.getOrElse(2) { 0 }.coerceIn(0, 99)
+    val pre = parts.getOrNull(1)?.lowercase().orEmpty()
+    val stage = when {
+        pre.isBlank() -> 99
+        pre.startsWith("rc") -> (80 + (Regex("""(\d+)""").find(pre)?.groupValues?.get(1)?.toIntOrNull() ?: 1)).coerceIn(80, 98)
+        pre.startsWith("beta") -> (50 + (Regex("""(\d+)""").find(pre)?.groupValues?.get(1)?.toIntOrNull() ?: 1)).coerceIn(50, 79)
+        else -> (Regex("""(\d+)""").find(pre)?.groupValues?.get(1)?.toIntOrNull() ?: 1).coerceIn(1, 49)
+    }
+    return major * 1_000_000 + minor * 10_000 + patch * 100 + stage
+}
+
+val appVersionName = "1.6.1-beta.1"
+
 android {
     namespace = "com.hv.pocket"
     compileSdk = 35
@@ -42,8 +69,8 @@ android {
         applicationId = "com.hv.pocket"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "1.6.0"
+        versionCode = computeVersionCode(appVersionName)
+        versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

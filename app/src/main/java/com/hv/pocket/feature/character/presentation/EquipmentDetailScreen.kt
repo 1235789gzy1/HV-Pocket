@@ -216,7 +216,8 @@ internal fun EquipmentDetailFullBody(
     modifier: Modifier = Modifier,
 ) {
     val excellence = remember(detail) { EquipmentStatScaler.computeExcellenceRating(detail) }
-    val avgRoll = excellence?.scorePercent
+    val avgRoll = excellence?.avgRollPercent
+    val isZh = HvDictionary.isZh(language)
     val canMaxPotency = remember(detail) { EquipmentStatScaler.canMaxPotency(detail) }
     val canLv500 = remember(detail) { EquipmentStatScaler.canScaleToLevel500(detail) }
     var displayMode by remember(detail.equipId, detail.name) {
@@ -255,10 +256,10 @@ internal fun EquipmentDetailFullBody(
             )
         }
 
-        // 2. 优秀度评分卡片（SSS / SS / S / A / B / C / D + 百分比进度条）
+        // 2. HV 2026 装备综合评分卡片（底材 + 前后缀 + 品质 + Roll + 协同透明拆解）
         if (excellence != null) {
             item(key = "excellence_rating") {
-                ExcellenceRatingCard(rating = excellence)
+                ExcellenceRatingCard(rating = excellence, isZh = isZh)
             }
         }
 
@@ -548,9 +549,15 @@ internal fun EquipmentDetailFullBody(
 }
 
 @Composable
-private fun ExcellenceRatingCard(rating: EquipExcellenceRating) {
+private fun ExcellenceRatingCard(rating: EquipExcellenceRating, isZh: Boolean) {
     val accent = equipToneColor(rating.tone)
     val progress = (rating.scorePercent / 100.0).toFloat().coerceIn(0f, 1f)
+    val bd = rating.breakdown
+    val gradeLabel = if (bd?.isLegacyCollectible == true) {
+        if (isZh) "收藏" else "Legacy"
+    } else {
+        rating.grade
+    }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(10.dp),
@@ -575,7 +582,7 @@ private fun ExcellenceRatingCard(rating: EquipExcellenceRating) {
                         color = accent,
                     ) {
                         Text(
-                            text = rating.grade,
+                            text = gradeLabel,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.ExtraBold,
                             color = Color.White,
@@ -584,31 +591,100 @@ private fun ExcellenceRatingCard(rating: EquipExcellenceRating) {
                     }
                     Column {
                         Text(
-                            text = stringResource(R.string.eqa_excellence_title),
+                            text = if (isZh) "综合评分 (HV 2026)" else "Overall Rating (HV 2026)",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
-                        Text(
-                            text = stringResource(R.string.eqa_excellence_stats_count, rating.evaluatedStats),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        val sub = buildString {
+                            if (bd != null) append(bd.ruleKey)
+                            val roll = rating.avgRollPercent
+                            if (roll != null) {
+                                if (isNotEmpty()) append(" · ")
+                                append(
+                                    if (isZh) {
+                                        "平均Roll ${String.format(java.util.Locale.US, "%.1f%%", roll)}"
+                                    } else {
+                                        "Avg Roll ${String.format(java.util.Locale.US, "%.1f%%", roll)}"
+                                    },
+                                )
+                            }
+                        }
+                        if (sub.isNotBlank()) {
+                            Text(
+                                text = sub,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
                 Text(
-                    text = String.format(java.util.Locale.US, "%.1f%%", rating.scorePercent),
+                    text = if (bd?.isLegacyCollectible == true) {
+                        if (isZh) "旧版收藏" else "Collectible"
+                    } else {
+                        String.format(java.util.Locale.US, "%.1f", rating.scorePercent)
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold,
                     color = accent,
                 )
             }
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier.fillMaxWidth().height(6.dp),
-                color = accent,
-                trackColor = accent.copy(alpha = 0.2f),
-            )
+            if (bd?.isLegacyCollectible == true) {
+                Text(
+                    text = if (isZh) {
+                        "该装备属于旧版本收藏词缀/品质，仅作收藏价值参考，不按现版本战力打分。"
+                    } else {
+                        "Legacy collectible affix/quality; not ranked by current combat meta."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth().height(6.dp),
+                    color = accent,
+                    trackColor = accent.copy(alpha = 0.2f),
+                )
+                if (bd != null) {
+                    val pTierText = bd.prefixTier?.let { if (isZh) it.zhLabel else it.enLabel } ?: "-"
+                    val sTierText = bd.suffixTier?.let { if (isZh) it.zhLabel else it.enLabel } ?: "-"
+                    val line1 = if (isZh) {
+                        "底材 +${bd.baseScore}  ·  品质 +${bd.qualityScore}  ·  Roll +${bd.rollScore}"
+                    } else {
+                        "Base +${bd.baseScore}  ·  Quality +${bd.qualityScore}  ·  Roll +${bd.rollScore}"
+                    }
+                    val line2 = if (isZh) {
+                        "前缀(${bd.prefixLabel ?: "无"}/$pTierText) +${bd.prefixScore}  ·  后缀(${bd.suffixLabel ?: "无"}/$sTierText) +${bd.suffixScore}"
+                    } else {
+                        "Prefix(${bd.prefixLabel ?: "None"}/$pTierText) +${bd.prefixScore}  ·  Suffix(${bd.suffixLabel ?: "None"}/$sTierText) +${bd.suffixScore}"
+                    }
+                    Text(
+                        text = line1,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = line2,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (bd.synergyHits.isNotEmpty()) {
+                        val synColor = if (bd.synergyScore >= 0) {
+                            equipToneColor(StatHighlightTone.GOOD)
+                        } else {
+                            equipToneColor(StatHighlightTone.LOW)
+                        }
+                        Text(
+                            text = (if (isZh) "词缀协同：" else "Synergy: ") + bd.synergyHits.joinToString(", "),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = synColor,
+                        )
+                    }
+                }
+            }
         }
     }
 }

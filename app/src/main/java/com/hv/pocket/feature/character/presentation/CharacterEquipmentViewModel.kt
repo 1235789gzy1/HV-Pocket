@@ -54,6 +54,16 @@ class CharacterEquipmentViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(CharacterEquipmentUiState())
     val uiState: StateFlow<CharacterEquipmentUiState> = _uiState.asStateFlow()
 
+    /** 角色概览快照（提供等级、主属性、魔法熟练度，供装备页法师伤害计算器与装备缩放使用）。 */
+    val overviewPage: StateFlow<com.hv.pocket.feature.character.data.CharacterOverviewPage?> = overviewRepository.state
+        .let { flow ->
+            kotlinx.coroutines.flow.MutableStateFlow(flow.value.page).also { out ->
+                viewModelScope.launch {
+                    flow.collect { out.value = it.page }
+                }
+            }
+        }
+
     /** 当前玩家等级（用于装备对比时对无等级装备默认按当前玩家等级缩放）。 */
     val playerLevel: StateFlow<Int?> = overviewRepository.state
         .let { flow ->

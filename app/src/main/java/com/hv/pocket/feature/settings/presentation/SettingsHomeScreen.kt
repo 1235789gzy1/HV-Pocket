@@ -369,6 +369,20 @@ fun SettingsHomeScreen(
                 checked = prefs.autoCheckUpdateEnabled,
                 onCheckedChange = { viewModel.setAutoCheckUpdateEnabled(it) },
             )
+            SettingsCardDivider()
+            SettingsNavRow(
+                icon = Icons.Outlined.SystemUpdate,
+                title = if (com.hv.pocket.core.hv.HvDictionary.isZh(prefs.language)) "更新通道" else "Update Channel",
+                subtitle = if (prefs.updateChannel.equals("beta", ignoreCase = true)) {
+                    if (com.hv.pocket.core.hv.HvDictionary.isZh(prefs.language)) "Beta 测试版（抢先体验新功能，含正式版）" else "Beta (Pre-releases + Stable)"
+                } else {
+                    if (com.hv.pocket.core.hv.HvDictionary.isZh(prefs.language)) "稳定版（仅推送正式版）" else "Stable (Official releases only)"
+                },
+                onClick = {
+                    val next = if (prefs.updateChannel.equals("beta", ignoreCase = true)) "stable" else "beta"
+                    viewModel.setUpdateChannel(next)
+                },
+            )
         }
     }
 

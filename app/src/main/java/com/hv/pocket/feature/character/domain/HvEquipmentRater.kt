@@ -1,0 +1,593 @@
+package com.hv.pocket.feature.character.domain
+
+import com.hv.pocket.feature.character.data.EquipExcellenceRating
+import com.hv.pocket.feature.character.data.EquipRatingBreakdown
+import com.hv.pocket.feature.character.data.EquipmentDetail
+import com.hv.pocket.feature.character.data.EquipmentQuality
+import com.hv.pocket.feature.character.data.EquipmentStatScaler
+import com.hv.pocket.feature.character.data.StatHighlightTone
+import java.util.Locale
+import kotlin.math.round
+
+/**
+ * HV 2026 装备综合评分引擎（基于 HV_Default_rating_strategy.json 与 hv_affix_rater.py）。
+ *
+ * 透明 6 维度打分（满分 100，协同加减分后夹取到 0..100）：
+ * - 底材契合：25 * baseWeight * (0.5 + 0.5 * slotWeight)
+ * - 前缀：15 * prefixFit（缺失按 0.30）
+ * - 后缀：20 * suffixFit（缺失按 0.30）
+ * - 品质：15 * clamp((qWeight - 0.25) / 0.75)
+ * - 平均 Roll：15 * clamp(avgRollPct / 100.0)
+ * - 阶段适配：10 * 1.0（标准终局基准）
+ * - 词缀协同：100 * synergySum（如 Fiery+Surtr +12 / Savage+Slaughter +12 / 异系冲突 -25）
+ *
+ * 评级阈值：S+ >= 90 / S >= 80 / A >= 68 / B >= 52 / C >= 35 / D < 35。
+ */
+object HvEquipmentRater {
+
+    enum class AffixTier(val weight: Double, val zhLabel: String, val enLabel: String) {
+        EXCELLENT(1.00, "极佳", "Excellent"),
+        GOOD(0.85, "良好", "Good"),
+        USELESS(0.45, "偏弱", "Useless"),
+        UNRANKED(0.40, "未分级", "Unranked"),
+        MISSING(0.30, "无", "None"),
+    }
+
+    data class EquipRule(
+        val key: String,
+        val type: String,
+        val name: String,
+        val baseWeight: Double,
+        val prefixes: Map<String, AffixTier>,
+        val suffixes: Map<String, AffixTier>,
+        val slots: Map<String, Double> = emptyMap(),
+    )
+
+    private val QUALITY_WEIGHTS: Map<String, Double> = mapOf(
+        "Ultimate" to 1.0,
+        "Peerless" to 0.95,
+        "Legendary" to 0.88,
+        "Magnificent" to 0.78,
+        "Exquisite" to 0.68,
+        "Superior" to 0.58,
+        "Fine" to 0.58,
+        "Average" to 0.48,
+        "Fair" to 0.38,
+        "Crude" to 0.25,
+        "Peerless+" to 0.98,
+        "Flimsy" to 0.15,
+    )
+
+    private val SYNERGIES: Map<String, Double> = mapOf(
+        "Fiery+Surtr" to 0.12,
+        "Arctic+Niflheim" to 0.12,
+        "Shocking+Mjolnir" to 0.12,
+        "Tempestuous+Freyr" to 0.12,
+        "Hallowed+Heimdall" to 0.12,
+        "Demonic+Fenrir" to 0.12,
+        "Shocking+Fenrir" to -0.25,
+        "Tempestuous+Fenrir" to -0.25,
+        "Fiery+Fenrir" to -0.25,
+        "Arctic+Fenrir" to -0.25,
+        "Shocking+Heimdall" to -0.25,
+        "Tempestuous+Heimdall" to -0.25,
+        "Fiery+Heimdall" to -0.25,
+        "Arctic+Heimdall" to -0.25,
+        "Hallowed+Surtr" to -0.25,
+        "Hallowed+Niflheim" to -0.25,
+        "Hallowed+Mjolnir" to -0.25,
+        "Hallowed+Freyr" to -0.25,
+        "Demonic+Surtr" to -0.25,
+        "Demonic+Niflheim" to -0.25,
+        "Demonic+Mjolnir" to -0.25,
+        "Demonic+Freyr" to -0.25,
+        "Hallowed+Fenrir" to -0.25,
+        "Demonic+Heimdall" to -0.25,
+        "Hallowed+Focus" to -0.15,
+        "Demonic+Focus" to -0.15,
+        "Charged+Heimdall" to -0.15,
+        "Charged+Fenrir" to -0.15,
+        "Charged+Heaven-sent" to -0.12,
+        "Charged+Demon-fiend" to -0.12,
+        "Savage+Slaughter" to 0.12,
+        "Savage+Balance" to 0.08,
+        "Agile+Slaughter" to 0.06,
+    )
+
+    private val KNOWN_PREFIXES: List<String> = listOf(
+        "Ethereal", "Fiery", "Arctic", "Shocking", "Tempestuous", "Hallowed", "Demonic",
+        "Radiant", "Mystic", "Charged", "Frugal", "Savage", "Agile", "Reinforced", "Shielding", "Mithril",
+        "Ruby", "Cobalt", "Amber", "Jade", "Zircon", "Onyx",
+    )
+
+    private val LEGACY_PREFIXES: Set<String> = setOf(
+        "astral", "quintessential", "bronze", "iron", "steel", "silver", "gold",
+        "platinum", "titanium", "obsidian", "prism", "emerald", "sapphire", "diamond", "amethyst",
+    )
+
+    private val LEGACY_SUFFIXES: Set<String> = setOf("priestess")
+
+    private val RULES: Map<String, EquipRule> = mapOf(
+        "One-handed Weapon:Rapier" to EquipRule(
+            key = "One-handed Weapon:Rapier", type = "One-handed Weapon", name = "Rapier", baseWeight = 0.65,
+            prefixes = mapOf("Ethereal" to AffixTier.EXCELLENT, "Hallowed" to AffixTier.GOOD, "Demonic" to AffixTier.GOOD, "Tempestuous" to AffixTier.GOOD, "Shocking" to AffixTier.GOOD, "Arctic" to AffixTier.GOOD, "Fiery" to AffixTier.GOOD),
+            suffixes = mapOf("Slaughter" to AffixTier.EXCELLENT, "Balance" to AffixTier.GOOD, "Battlecaster" to AffixTier.GOOD, "Swiftness" to AffixTier.USELESS, "Nimble" to AffixTier.USELESS, "Vampire" to AffixTier.USELESS, "Illithid" to AffixTier.USELESS, "Banshee" to AffixTier.USELESS, "Raccoon" to AffixTier.USELESS, "Cheetah" to AffixTier.USELESS),
+        ),
+        "One-handed Weapon:Club" to EquipRule(
+            key = "One-handed Weapon:Club", type = "One-handed Weapon", name = "Club", baseWeight = 0.35,
+            prefixes = mapOf("Ethereal" to AffixTier.EXCELLENT, "Hallowed" to AffixTier.GOOD, "Demonic" to AffixTier.GOOD, "Tempestuous" to AffixTier.GOOD, "Shocking" to AffixTier.GOOD, "Arctic" to AffixTier.GOOD, "Fiery" to AffixTier.GOOD),
+            suffixes = mapOf("Balance" to AffixTier.EXCELLENT, "Slaughter" to AffixTier.EXCELLENT, "Battlecaster" to AffixTier.USELESS, "Swiftness" to AffixTier.USELESS, "Nimble" to AffixTier.USELESS, "Vampire" to AffixTier.USELESS, "Illithid" to AffixTier.USELESS, "Banshee" to AffixTier.USELESS, "Raccoon" to AffixTier.USELESS, "Cheetah" to AffixTier.USELESS),
+        ),
+        "One-handed Weapon:Axe" to EquipRule(
+            key = "One-handed Weapon:Axe", type = "One-handed Weapon", name = "Axe", baseWeight = 0.25,
+            prefixes = mapOf("Ethereal" to AffixTier.EXCELLENT, "Hallowed" to AffixTier.GOOD, "Demonic" to AffixTier.GOOD, "Tempestuous" to AffixTier.GOOD, "Shocking" to AffixTier.GOOD, "Arctic" to AffixTier.GOOD, "Fiery" to AffixTier.GOOD),
+            suffixes = mapOf("Slaughter" to AffixTier.EXCELLENT, "Balance" to AffixTier.GOOD, "Battlecaster" to AffixTier.USELESS, "Vampire" to AffixTier.USELESS, "Illithid" to AffixTier.USELESS, "Banshee" to AffixTier.USELESS, "Ox" to AffixTier.USELESS, "Raccoon" to AffixTier.USELESS),
+        ),
+        "One-handed Weapon:Shortsword" to EquipRule(
+            key = "One-handed Weapon:Shortsword", type = "One-handed Weapon", name = "Shortsword", baseWeight = 0.85,
+            prefixes = mapOf("Tempestuous" to AffixTier.EXCELLENT, "Shocking" to AffixTier.EXCELLENT, "Arctic" to AffixTier.EXCELLENT, "Fiery" to AffixTier.EXCELLENT, "Ethereal" to AffixTier.EXCELLENT, "Hallowed" to AffixTier.GOOD, "Demonic" to AffixTier.GOOD),
+            suffixes = mapOf("Battlecaster" to AffixTier.EXCELLENT, "Focus" to AffixTier.EXCELLENT, "Slaughter" to AffixTier.EXCELLENT, "Balance" to AffixTier.GOOD, "Swiftness" to AffixTier.USELESS, "Vampire" to AffixTier.USELESS, "Illithid" to AffixTier.USELESS, "Banshee" to AffixTier.USELESS, "Ox" to AffixTier.USELESS, "Raccoon" to AffixTier.USELESS),
+        ),
+        "One-handed Weapon:Wakizashi" to EquipRule(
+            key = "One-handed Weapon:Wakizashi", type = "One-handed Weapon", name = "Wakizashi", baseWeight = 1.0,
+            prefixes = mapOf("Tempestuous" to AffixTier.EXCELLENT, "Shocking" to AffixTier.EXCELLENT, "Arctic" to AffixTier.EXCELLENT, "Fiery" to AffixTier.EXCELLENT, "Ethereal" to AffixTier.EXCELLENT, "Hallowed" to AffixTier.GOOD, "Demonic" to AffixTier.GOOD),
+            suffixes = mapOf("Battlecaster" to AffixTier.EXCELLENT, "Nimble" to AffixTier.EXCELLENT, "Slaughter" to AffixTier.GOOD, "Balance" to AffixTier.GOOD, "Swiftness" to AffixTier.GOOD, "Raccoon" to AffixTier.USELESS, "Cheetah" to AffixTier.USELESS),
+        ),
+        "One-handed Weapon:Dagger" to EquipRule(
+            key = "One-handed Weapon:Dagger", type = "One-handed Weapon", name = "Dagger", baseWeight = 0.9,
+            prefixes = mapOf("Tempestuous" to AffixTier.EXCELLENT, "Shocking" to AffixTier.EXCELLENT, "Arctic" to AffixTier.EXCELLENT, "Fiery" to AffixTier.EXCELLENT, "Hallowed" to AffixTier.GOOD, "Demonic" to AffixTier.GOOD, "Ethereal" to AffixTier.GOOD),
+            suffixes = mapOf("Battlecaster" to AffixTier.EXCELLENT, "Focus" to AffixTier.EXCELLENT, "Nimble" to AffixTier.EXCELLENT, "Slaughter" to AffixTier.USELESS, "Balance" to AffixTier.USELESS, "Swiftness" to AffixTier.USELESS, "Raccoon" to AffixTier.USELESS, "Cheetah" to AffixTier.USELESS),
+        ),
+        "Two-handed Weapon:Estoc" to EquipRule(
+            key = "Two-handed Weapon:Estoc", type = "Two-handed Weapon", name = "Estoc", baseWeight = 0.65,
+            prefixes = mapOf("Ethereal" to AffixTier.EXCELLENT, "Hallowed" to AffixTier.GOOD, "Demonic" to AffixTier.GOOD, "Tempestuous" to AffixTier.GOOD, "Shocking" to AffixTier.GOOD, "Arctic" to AffixTier.GOOD, "Fiery" to AffixTier.GOOD),
+            suffixes = mapOf("Slaughter" to AffixTier.EXCELLENT, "Balance" to AffixTier.GOOD, "Battlecaster" to AffixTier.USELESS, "Vampire" to AffixTier.USELESS, "Illithid" to AffixTier.USELESS, "Banshee" to AffixTier.USELESS, "Ox" to AffixTier.USELESS),
+        ),
+        "Two-handed Weapon:Mace" to EquipRule(
+            key = "Two-handed Weapon:Mace", type = "Two-handed Weapon", name = "Mace", baseWeight = 0.9,
+            prefixes = mapOf("Ethereal" to AffixTier.EXCELLENT, "Hallowed" to AffixTier.GOOD, "Demonic" to AffixTier.GOOD, "Tempestuous" to AffixTier.GOOD, "Shocking" to AffixTier.GOOD, "Arctic" to AffixTier.GOOD, "Fiery" to AffixTier.GOOD),
+            suffixes = mapOf("Balance" to AffixTier.EXCELLENT, "Slaughter" to AffixTier.GOOD, "Battlecaster" to AffixTier.USELESS, "Vampire" to AffixTier.USELESS, "Illithid" to AffixTier.USELESS, "Banshee" to AffixTier.USELESS, "Ox" to AffixTier.USELESS),
+        ),
+        "Two-handed Weapon:Scythe" to EquipRule(
+            key = "Two-handed Weapon:Scythe", type = "Two-handed Weapon", name = "Scythe", baseWeight = 0.35,
+            prefixes = mapOf("Ethereal" to AffixTier.EXCELLENT, "Hallowed" to AffixTier.GOOD, "Demonic" to AffixTier.GOOD, "Tempestuous" to AffixTier.GOOD, "Shocking" to AffixTier.GOOD, "Arctic" to AffixTier.GOOD, "Fiery" to AffixTier.GOOD),
+            suffixes = mapOf("Slaughter" to AffixTier.EXCELLENT, "Balance" to AffixTier.GOOD, "Battlecaster" to AffixTier.USELESS, "Ox" to AffixTier.USELESS),
+        ),
+        "Two-handed Weapon:Longsword" to EquipRule(
+            key = "Two-handed Weapon:Longsword", type = "Two-handed Weapon", name = "Longsword", baseWeight = 0.35,
+            prefixes = mapOf("Ethereal" to AffixTier.EXCELLENT, "Hallowed" to AffixTier.GOOD, "Demonic" to AffixTier.GOOD, "Tempestuous" to AffixTier.GOOD, "Shocking" to AffixTier.GOOD, "Arctic" to AffixTier.GOOD, "Fiery" to AffixTier.GOOD),
+            suffixes = mapOf("Slaughter" to AffixTier.EXCELLENT, "Balance" to AffixTier.GOOD, "Battlecaster" to AffixTier.USELESS, "Vampire" to AffixTier.USELESS, "Illithid" to AffixTier.USELESS, "Banshee" to AffixTier.USELESS, "Ox" to AffixTier.USELESS),
+        ),
+        "Two-handed Weapon:Katana" to EquipRule(
+            key = "Two-handed Weapon:Katana", type = "Two-handed Weapon", name = "Katana", baseWeight = 1.0,
+            prefixes = mapOf("Tempestuous" to AffixTier.EXCELLENT, "Shocking" to AffixTier.EXCELLENT, "Arctic" to AffixTier.EXCELLENT, "Fiery" to AffixTier.EXCELLENT, "Ethereal" to AffixTier.EXCELLENT, "Hallowed" to AffixTier.GOOD, "Demonic" to AffixTier.GOOD),
+            suffixes = mapOf("Slaughter" to AffixTier.EXCELLENT, "Battlecaster" to AffixTier.EXCELLENT, "Balance" to AffixTier.GOOD, "Ox" to AffixTier.USELESS),
+        ),
+        "Two-handed Weapon:Swordchucks" to EquipRule(
+            key = "Two-handed Weapon:Swordchucks", type = "Two-handed Weapon", name = "Swordchucks", baseWeight = 0.25,
+            prefixes = mapOf("Ethereal" to AffixTier.EXCELLENT, "Tempestuous" to AffixTier.GOOD, "Shocking" to AffixTier.GOOD, "Arctic" to AffixTier.GOOD, "Fiery" to AffixTier.GOOD),
+            suffixes = mapOf("Slaughter" to AffixTier.EXCELLENT, "Ox" to AffixTier.USELESS, "Raccoon" to AffixTier.USELESS),
+        ),
+        "Staff:Oak Staff" to EquipRule(
+            key = "Staff:Oak Staff", type = "Staff", name = "Oak Staff", baseWeight = 0.95,
+            prefixes = mapOf("Hallowed" to AffixTier.EXCELLENT, "Arctic" to AffixTier.EXCELLENT, "Fiery" to AffixTier.EXCELLENT, "Ethereal" to AffixTier.USELESS, "Demonic" to AffixTier.USELESS, "Tempestuous" to AffixTier.USELESS, "Shocking" to AffixTier.USELESS),
+            suffixes = mapOf("Destruction" to AffixTier.EXCELLENT, "Focus" to AffixTier.EXCELLENT, "Heimdall" to AffixTier.GOOD, "Earth-walker" to AffixTier.USELESS, "Fox" to AffixTier.USELESS, "Owl" to AffixTier.USELESS),
+        ),
+        "Staff:Willow Staff" to EquipRule(
+            key = "Staff:Willow Staff", type = "Staff", name = "Willow Staff", baseWeight = 0.95,
+            prefixes = mapOf("Demonic" to AffixTier.EXCELLENT, "Tempestuous" to AffixTier.EXCELLENT, "Shocking" to AffixTier.EXCELLENT, "Ethereal" to AffixTier.USELESS, "Hallowed" to AffixTier.USELESS, "Arctic" to AffixTier.USELESS, "Fiery" to AffixTier.USELESS),
+            suffixes = mapOf("Destruction" to AffixTier.EXCELLENT, "Focus" to AffixTier.EXCELLENT, "Fenrir" to AffixTier.GOOD, "Curse-weaver" to AffixTier.USELESS, "Fox" to AffixTier.USELESS, "Owl" to AffixTier.USELESS),
+        ),
+        "Staff:Katalox Staff" to EquipRule(
+            key = "Staff:Katalox Staff", type = "Staff", name = "Katalox Staff", baseWeight = 0.95,
+            prefixes = mapOf("Hallowed" to AffixTier.EXCELLENT, "Demonic" to AffixTier.EXCELLENT, "Ethereal" to AffixTier.USELESS, "Tempestuous" to AffixTier.USELESS, "Shocking" to AffixTier.USELESS, "Arctic" to AffixTier.USELESS, "Fiery" to AffixTier.USELESS),
+            suffixes = mapOf("Destruction" to AffixTier.EXCELLENT, "Heimdall" to AffixTier.GOOD, "Fenrir" to AffixTier.GOOD, "Focus" to AffixTier.GOOD, "Heaven-sent" to AffixTier.GOOD, "Demon-fiend" to AffixTier.GOOD, "Fox" to AffixTier.USELESS, "Owl" to AffixTier.USELESS),
+        ),
+        "Staff:Redwood Staff" to EquipRule(
+            key = "Staff:Redwood Staff", type = "Staff", name = "Redwood Staff", baseWeight = 1.0,
+            prefixes = mapOf("Tempestuous" to AffixTier.EXCELLENT, "Shocking" to AffixTier.EXCELLENT, "Arctic" to AffixTier.EXCELLENT, "Fiery" to AffixTier.EXCELLENT, "Ethereal" to AffixTier.USELESS, "Hallowed" to AffixTier.USELESS, "Demonic" to AffixTier.USELESS),
+            suffixes = mapOf("Destruction" to AffixTier.EXCELLENT, "Focus" to AffixTier.EXCELLENT, "Freyr" to AffixTier.GOOD, "Mjolnir" to AffixTier.GOOD, "Niflheim" to AffixTier.GOOD, "Surtr" to AffixTier.GOOD, "Elementalist" to AffixTier.GOOD, "Fox" to AffixTier.USELESS, "Owl" to AffixTier.USELESS),
+        ),
+        "Staff:Ebony Staff" to EquipRule(
+            key = "Staff:Ebony Staff", type = "Staff", name = "Ebony Staff", baseWeight = 0.35,
+            prefixes = mapOf("Hallowed" to AffixTier.GOOD, "Demonic" to AffixTier.GOOD, "Tempestuous" to AffixTier.GOOD, "Shocking" to AffixTier.GOOD, "Arctic" to AffixTier.GOOD, "Fiery" to AffixTier.GOOD, "Ethereal" to AffixTier.USELESS),
+            suffixes = mapOf("Destruction" to AffixTier.EXCELLENT, "Focus" to AffixTier.EXCELLENT, "Heimdall" to AffixTier.GOOD, "Fenrir" to AffixTier.GOOD, "Freyr" to AffixTier.GOOD, "Mjolnir" to AffixTier.GOOD, "Niflheim" to AffixTier.GOOD, "Surtr" to AffixTier.GOOD, "Elementalist" to AffixTier.GOOD, "Heaven-sent" to AffixTier.GOOD, "Demon-fiend" to AffixTier.GOOD, "Fox" to AffixTier.USELESS, "Owl" to AffixTier.USELESS),
+        ),
+        "Shield:Force Shield" to EquipRule(
+            key = "Shield:Force Shield", type = "Shield", name = "Force Shield", baseWeight = 0.35,
+            prefixes = mapOf("Ruby" to AffixTier.GOOD, "Cobalt" to AffixTier.GOOD, "Amber" to AffixTier.GOOD, "Jade" to AffixTier.GOOD, "Zircon" to AffixTier.GOOD, "Onyx" to AffixTier.GOOD),
+            suffixes = mapOf("Protection" to AffixTier.EXCELLENT, "Dampening" to AffixTier.GOOD, "Deflection" to AffixTier.GOOD, "Stoneskin" to AffixTier.GOOD, "Warding" to AffixTier.USELESS, "Turtle" to AffixTier.USELESS),
+        ),
+        "Shield:Tower Shield" to EquipRule(
+            key = "Shield:Tower Shield", type = "Shield", name = "Tower Shield", baseWeight = 1.0,
+            prefixes = mapOf("Reinforced" to AffixTier.EXCELLENT, "Mithril" to AffixTier.GOOD),
+            suffixes = mapOf("Barrier" to AffixTier.EXCELLENT, "Protection" to AffixTier.GOOD, "Dampening" to AffixTier.USELESS, "Deflection" to AffixTier.USELESS, "Stoneskin" to AffixTier.USELESS, "Warding" to AffixTier.USELESS, "Turtle" to AffixTier.USELESS),
+        ),
+        "Shield:Kite Shield" to EquipRule(
+            key = "Shield:Kite Shield", type = "Shield", name = "Kite Shield", baseWeight = 0.95,
+            prefixes = mapOf("Reinforced" to AffixTier.EXCELLENT, "Mithril" to AffixTier.GOOD, "Agile" to AffixTier.GOOD),
+            suffixes = mapOf("Battlecaster" to AffixTier.EXCELLENT, "Barrier" to AffixTier.EXCELLENT, "Protection" to AffixTier.GOOD, "Dampening" to AffixTier.USELESS, "Deflection" to AffixTier.USELESS, "Stoneskin" to AffixTier.USELESS, "Warding" to AffixTier.USELESS, "Turtle" to AffixTier.USELESS),
+        ),
+        "Shield:Buckler" to EquipRule(
+            key = "Shield:Buckler", type = "Shield", name = "Buckler", baseWeight = 0.4,
+            prefixes = mapOf("Reinforced" to AffixTier.EXCELLENT, "Agile" to AffixTier.GOOD, "Mithril" to AffixTier.GOOD),
+            suffixes = mapOf("Battlecaster" to AffixTier.EXCELLENT, "Barrier" to AffixTier.EXCELLENT, "Nimble" to AffixTier.GOOD, "Protection" to AffixTier.USELESS, "Fleet" to AffixTier.USELESS, "Dampening" to AffixTier.USELESS, "Deflection" to AffixTier.USELESS, "Stoneskin" to AffixTier.USELESS, "Warding" to AffixTier.USELESS, "Turtle" to AffixTier.USELESS),
+        ),
+        "Cloth Armor:Phase" to EquipRule(
+            key = "Cloth Armor:Phase", type = "Cloth Armor", name = "Phase", baseWeight = 1.0,
+            prefixes = mapOf("Radiant" to AffixTier.EXCELLENT, "Charged" to AffixTier.EXCELLENT, "Mystic" to AffixTier.EXCELLENT, "Frugal" to AffixTier.GOOD, "Ruby" to AffixTier.USELESS, "Cobalt" to AffixTier.USELESS, "Amber" to AffixTier.USELESS, "Jade" to AffixTier.USELESS, "Zircon" to AffixTier.USELESS, "Onyx" to AffixTier.USELESS),
+            suffixes = mapOf("Heimdall" to AffixTier.EXCELLENT, "Fenrir" to AffixTier.EXCELLENT, "Freyr" to AffixTier.EXCELLENT, "Mjolnir" to AffixTier.EXCELLENT, "Niflheim" to AffixTier.EXCELLENT, "Surtr" to AffixTier.EXCELLENT, "Elementalist" to AffixTier.EXCELLENT, "Heaven-sent" to AffixTier.EXCELLENT, "Demon-fiend" to AffixTier.EXCELLENT, "Earth-walker" to AffixTier.USELESS, "Curse-weaver" to AffixTier.USELESS, "Raccoon" to AffixTier.USELESS, "Cheetah" to AffixTier.USELESS, "Fox" to AffixTier.USELESS, "Owl" to AffixTier.USELESS),
+        ),
+        "Cloth Armor:Cotton" to EquipRule(
+            key = "Cloth Armor:Cotton", type = "Cloth Armor", name = "Cotton", baseWeight = 0.9,
+            prefixes = mapOf("Charged" to AffixTier.EXCELLENT, "Frugal" to AffixTier.GOOD, "Ruby" to AffixTier.USELESS, "Cobalt" to AffixTier.USELESS, "Amber" to AffixTier.USELESS, "Jade" to AffixTier.USELESS, "Zircon" to AffixTier.USELESS, "Onyx" to AffixTier.USELESS),
+            suffixes = mapOf("Elementalist" to AffixTier.EXCELLENT, "Heaven-sent" to AffixTier.EXCELLENT, "Demon-fiend" to AffixTier.EXCELLENT, "Earth-walker" to AffixTier.USELESS, "Curse-weaver" to AffixTier.USELESS, "Protection" to AffixTier.USELESS, "Warding" to AffixTier.USELESS, "Fire-eater" to AffixTier.USELESS, "Frost-born" to AffixTier.USELESS, "Thunder-child" to AffixTier.USELESS, "Wind-waker" to AffixTier.USELESS, "Thrice-blessed" to AffixTier.USELESS, "Spirit-ward" to AffixTier.USELESS),
+        ),
+        "Cloth Armor:Gossamer" to EquipRule(
+            key = "Cloth Armor:Gossamer", type = "Cloth Armor", name = "Gossamer", baseWeight = 0.6,
+            prefixes = mapOf("Ruby" to AffixTier.GOOD, "Cobalt" to AffixTier.GOOD, "Amber" to AffixTier.GOOD, "Jade" to AffixTier.GOOD, "Zircon" to AffixTier.GOOD, "Onyx" to AffixTier.GOOD),
+            suffixes = mapOf("Elementalist" to AffixTier.EXCELLENT, "Heaven-sent" to AffixTier.GOOD, "Demon-fiend" to AffixTier.GOOD, "Curse-weaver" to AffixTier.USELESS, "Earth-walker" to AffixTier.USELESS, "Fox" to AffixTier.USELESS, "Owl" to AffixTier.USELESS),
+        ),
+        "Cloth Armor:Ironsilk" to EquipRule(
+            key = "Cloth Armor:Ironsilk", type = "Cloth Armor", name = "Ironsilk", baseWeight = 0.3,
+            prefixes = mapOf("Reinforced" to AffixTier.EXCELLENT, "Ruby" to AffixTier.GOOD, "Cobalt" to AffixTier.GOOD, "Amber" to AffixTier.GOOD, "Jade" to AffixTier.GOOD, "Zircon" to AffixTier.GOOD),
+            suffixes = mapOf("Protection" to AffixTier.EXCELLENT, "Fleet" to AffixTier.GOOD, "Warding" to AffixTier.USELESS, "Raccoon" to AffixTier.USELESS, "Cheetah" to AffixTier.USELESS),
+        ),
+        "Light Armor:Shade" to EquipRule(
+            key = "Light Armor:Shade", type = "Light Armor", name = "Shade", baseWeight = 0.85,
+            prefixes = mapOf("Savage" to AffixTier.EXCELLENT, "Agile" to AffixTier.GOOD, "Ruby" to AffixTier.USELESS, "Cobalt" to AffixTier.USELESS, "Amber" to AffixTier.USELESS, "Jade" to AffixTier.USELESS, "Zircon" to AffixTier.USELESS, "Onyx" to AffixTier.USELESS),
+            suffixes = mapOf("Shadowdancer" to AffixTier.EXCELLENT, "Arcanist" to AffixTier.EXCELLENT, "Fleet" to AffixTier.GOOD, "Negation" to AffixTier.USELESS),
+            slots = mapOf("Body" to 0.8, "Legs" to 0.8, "Feet" to 0.8),
+        ),
+        "Light Armor:Drakehide" to EquipRule(
+            key = "Light Armor:Drakehide", type = "Light Armor", name = "Drakehide", baseWeight = 0.8,
+            prefixes = mapOf("Ruby" to AffixTier.GOOD, "Cobalt" to AffixTier.GOOD, "Amber" to AffixTier.GOOD, "Jade" to AffixTier.GOOD, "Zircon" to AffixTier.GOOD, "Onyx" to AffixTier.GOOD),
+            suffixes = mapOf("Battlecaster" to AffixTier.EXCELLENT, "Protection" to AffixTier.USELESS, "Dampening" to AffixTier.USELESS, "Deflection" to AffixTier.USELESS, "Stoneskin" to AffixTier.USELESS, "Warding" to AffixTier.USELESS, "Negation" to AffixTier.USELESS, "Fire-eater" to AffixTier.USELESS, "Frost-born" to AffixTier.USELESS, "Thunder-child" to AffixTier.USELESS, "Wind-waker" to AffixTier.USELESS, "Thrice-blessed" to AffixTier.USELESS, "Spirit-ward" to AffixTier.USELESS),
+            slots = mapOf("Body" to 0.75, "Legs" to 0.75, "Feet" to 0.75),
+        ),
+        "Light Armor:Kevlar" to EquipRule(
+            key = "Light Armor:Kevlar", type = "Light Armor", name = "Kevlar", baseWeight = 0.95,
+            prefixes = mapOf("Reinforced" to AffixTier.EXCELLENT, "Ruby" to AffixTier.GOOD, "Cobalt" to AffixTier.GOOD, "Amber" to AffixTier.GOOD, "Jade" to AffixTier.GOOD, "Zircon" to AffixTier.GOOD, "Onyx" to AffixTier.GOOD),
+            suffixes = mapOf("Battlecaster" to AffixTier.EXCELLENT, "Protection" to AffixTier.USELESS, "Dampening" to AffixTier.USELESS, "Deflection" to AffixTier.USELESS, "Stoneskin" to AffixTier.USELESS, "Warding" to AffixTier.USELESS, "Negation" to AffixTier.USELESS, "Fire-eater" to AffixTier.USELESS, "Frost-born" to AffixTier.USELESS, "Thunder-child" to AffixTier.USELESS, "Wind-waker" to AffixTier.USELESS, "Thrice-blessed" to AffixTier.USELESS, "Spirit-ward" to AffixTier.USELESS),
+            slots = mapOf("Body" to 0.8, "Legs" to 0.8, "Feet" to 0.8),
+        ),
+        "Light Armor:Leather" to EquipRule(
+            key = "Light Armor:Leather", type = "Light Armor", name = "Leather", baseWeight = 0.3,
+            prefixes = mapOf("Reinforced" to AffixTier.EXCELLENT, "Agile" to AffixTier.GOOD, "Ruby" to AffixTier.USELESS, "Cobalt" to AffixTier.USELESS, "Amber" to AffixTier.USELESS, "Jade" to AffixTier.USELESS, "Zircon" to AffixTier.USELESS, "Onyx" to AffixTier.USELESS),
+            suffixes = mapOf("Protection" to AffixTier.GOOD, "Dampening" to AffixTier.USELESS, "Deflection" to AffixTier.USELESS, "Stoneskin" to AffixTier.USELESS, "Warding" to AffixTier.USELESS, "Negation" to AffixTier.USELESS, "Fire-eater" to AffixTier.USELESS, "Frost-born" to AffixTier.USELESS, "Thunder-child" to AffixTier.USELESS, "Wind-waker" to AffixTier.USELESS, "Thrice-blessed" to AffixTier.USELESS, "Spirit-ward" to AffixTier.USELESS),
+        ),
+        "Heavy Armor:Power" to EquipRule(
+            key = "Heavy Armor:Power", type = "Heavy Armor", name = "Power", baseWeight = 1.0,
+            prefixes = mapOf("Savage" to AffixTier.EXCELLENT, "Mithril" to AffixTier.GOOD, "Ruby" to AffixTier.USELESS, "Cobalt" to AffixTier.USELESS, "Amber" to AffixTier.USELESS, "Jade" to AffixTier.USELESS, "Zircon" to AffixTier.USELESS, "Onyx" to AffixTier.USELESS),
+            suffixes = mapOf("Balance" to AffixTier.EXCELLENT, "Slaughter" to AffixTier.EXCELLENT, "Protection" to AffixTier.GOOD, "Warding" to AffixTier.USELESS),
+        ),
+        "Heavy Armor:Reactive" to EquipRule(
+            key = "Heavy Armor:Reactive", type = "Heavy Armor", name = "Reactive", baseWeight = 0.95,
+            prefixes = mapOf("Mithril" to AffixTier.EXCELLENT, "Ruby" to AffixTier.USELESS, "Cobalt" to AffixTier.USELESS, "Amber" to AffixTier.USELESS, "Jade" to AffixTier.USELESS, "Zircon" to AffixTier.USELESS, "Onyx" to AffixTier.USELESS),
+            suffixes = mapOf("Barrier" to AffixTier.EXCELLENT, "Protection" to AffixTier.GOOD, "Dampening" to AffixTier.USELESS, "Deflection" to AffixTier.USELESS, "Stoneskin" to AffixTier.USELESS, "Warding" to AffixTier.USELESS, "Fire-eater" to AffixTier.USELESS, "Frost-born" to AffixTier.USELESS, "Thunder-child" to AffixTier.USELESS, "Wind-waker" to AffixTier.USELESS, "Thrice-blessed" to AffixTier.USELESS, "Spirit-ward" to AffixTier.USELESS),
+        ),
+        "Heavy Armor:Chain" to EquipRule(
+            key = "Heavy Armor:Chain", type = "Heavy Armor", name = "Chain", baseWeight = 0.3,
+            prefixes = mapOf("Reinforced" to AffixTier.EXCELLENT, "Mithril" to AffixTier.GOOD, "Ruby" to AffixTier.USELESS, "Cobalt" to AffixTier.USELESS, "Amber" to AffixTier.USELESS, "Jade" to AffixTier.USELESS, "Zircon" to AffixTier.USELESS, "Onyx" to AffixTier.USELESS),
+            suffixes = mapOf("Protection" to AffixTier.EXCELLENT, "Dampening" to AffixTier.USELESS, "Deflection" to AffixTier.USELESS, "Stoneskin" to AffixTier.USELESS, "Warding" to AffixTier.USELESS, "Fire-eater" to AffixTier.USELESS, "Frost-born" to AffixTier.USELESS, "Thunder-child" to AffixTier.USELESS, "Wind-waker" to AffixTier.USELESS, "Thrice-blessed" to AffixTier.USELESS, "Spirit-ward" to AffixTier.USELESS),
+        ),
+        "Heavy Armor:Plate" to EquipRule(
+            key = "Heavy Armor:Plate", type = "Heavy Armor", name = "Plate", baseWeight = 0.35,
+            prefixes = mapOf("Shielding" to AffixTier.EXCELLENT, "Mithril" to AffixTier.GOOD, "Ruby" to AffixTier.USELESS, "Cobalt" to AffixTier.USELESS, "Amber" to AffixTier.USELESS, "Jade" to AffixTier.USELESS, "Zircon" to AffixTier.USELESS, "Onyx" to AffixTier.USELESS),
+            suffixes = mapOf("Protection" to AffixTier.GOOD, "Dampening" to AffixTier.USELESS, "Deflection" to AffixTier.USELESS, "Stoneskin" to AffixTier.USELESS, "Warding" to AffixTier.USELESS, "Fire-eater" to AffixTier.USELESS, "Frost-born" to AffixTier.USELESS, "Thunder-child" to AffixTier.USELESS, "Wind-waker" to AffixTier.USELESS, "Thrice-blessed" to AffixTier.USELESS, "Spirit-ward" to AffixTier.USELESS),
+        ),
+    )
+
+    private val PREFIX_MAP_LOWER: Map<String, String> = KNOWN_PREFIXES.associateBy { it.lowercase(Locale.US) }
+
+    private val QUALITY_TOKENS: Map<String, String> = mapOf(
+        "ultimate" to "Ultimate",
+        "peerless+" to "Peerless+",
+        "peerless" to "Peerless",
+        "legendary" to "Legendary",
+        "magnificent" to "Magnificent",
+        "exquisite" to "Exquisite",
+        "superior" to "Superior",
+        "fine" to "Fine",
+        "average" to "Average",
+        "fair" to "Fair",
+        "crude" to "Crude",
+        "flimsy" to "Flimsy",
+    )
+
+    private val SUFFIX_NORMALIZE: Map<String, String> = mapOf(
+        "heaven-sent" to "Heaven-sent",
+        "demon-fiend" to "Demon-fiend",
+        "earth-walker" to "Earth-walker",
+        "curse-weaver" to "Curse-weaver",
+        "fire-eater" to "Fire-eater",
+        "frost-born" to "Frost-born",
+        "thunder-child" to "Thunder-child",
+        "wind-waker" to "Wind-waker",
+        "thrice-blessed" to "Thrice-blessed",
+        "spirit-ward" to "Spirit-ward",
+        "bansheee" to "Banshee",
+    )
+
+    fun rate(detail: EquipmentDetail): EquipExcellenceRating? {
+        val rawName = detail.name.trim()
+            .replace(Regex("""^[▲🔺⚠\s]+"""), "")
+            .trim()
+        if (rawName.isBlank()) return null
+
+        val avgRoll = EquipmentStatScaler.computeAverageRollPercent(detail)
+        val evaluatedStats = countEvaluatedStats(detail)
+
+        val parsed = parseItemName(rawName, detail.quality, detail.category)
+        val rule = parsed.ruleKey?.let { RULES[it] }
+
+        // 旧版收藏物（Astral / Quintessential / Priestess / Flimsy / 旧材质等级前缀）单独标示
+        if (parsed.isLegacyCollectible) {
+            val rollVal = avgRoll ?: 50.0
+            return EquipExcellenceRating(
+                scorePercent = round1(rollVal),
+                grade = "收藏",
+                evaluatedStats = evaluatedStats,
+                tone = StatHighlightTone.MID,
+                avgRollPercent = avgRoll,
+                breakdown = EquipRatingBreakdown(
+                    ruleKey = rule?.key ?: detail.category.ifBlank { "Legacy" },
+                    baseScore = 0.0,
+                    prefixScore = 0.0,
+                    suffixScore = 0.0,
+                    qualityScore = 0.0,
+                    rollScore = 0.0,
+                    phaseScore = 0.0,
+                    synergyScore = 0.0,
+                    prefixLabel = parsed.prefix,
+                    prefixTier = null,
+                    suffixLabel = parsed.suffix,
+                    suffixTier = null,
+                    synergyHits = emptyList(),
+                    isLegacyCollectible = true,
+                ),
+            )
+        }
+
+        // 若无法匹配到 33 条规则（极端罕见），退回保守评分
+        if (rule == null) {
+            val fallbackRoll = avgRoll ?: return null
+            val fallbackGrade = when {
+                fallbackRoll >= 80.0 -> "A"
+                fallbackRoll >= 60.0 -> "B"
+                fallbackRoll >= 40.0 -> "C"
+                else -> "D"
+            }
+            return EquipExcellenceRating(
+                scorePercent = round1(fallbackRoll),
+                grade = fallbackGrade,
+                evaluatedStats = evaluatedStats,
+                tone = EquipmentStatScaler.averageRollTone(fallbackRoll),
+                avgRollPercent = avgRoll,
+                breakdown = null,
+            )
+        }
+
+        val slotWeight = rule.slots[parsed.slot] ?: 1.0
+        val qWeight = QUALITY_WEIGHTS[parsed.qualityKey] ?: 0.58
+        val qualityFit = ((qWeight - 0.25) / 0.75).coerceIn(0.0, 1.0)
+
+        val pTier = when {
+            parsed.prefix == null -> AffixTier.MISSING
+            else -> rule.prefixes[parsed.prefix] ?: AffixTier.UNRANKED
+        }
+        val sTier = when {
+            parsed.suffix == null -> AffixTier.MISSING
+            else -> rule.suffixes[parsed.suffix] ?: AffixTier.UNRANKED
+        }
+
+        var synergySum = 0.0
+        val synergyHits = mutableListOf<String>()
+        if (parsed.prefix != null && parsed.suffix != null) {
+            val key = "${parsed.prefix}+${parsed.suffix}"
+            val w = SYNERGIES[key]
+            if (w != null) {
+                synergySum += w
+                val pts = round1(w * 100.0)
+                val sign = if (pts >= 0) "+" else ""
+                synergyHits += "$key ($sign$pts)"
+            }
+        }
+
+        val effectiveRoll = (avgRoll ?: 50.0).coerceIn(0.0, 100.0)
+        val rollFit = effectiveRoll / 100.0
+
+        val baseScore = 25.0 * rule.baseWeight.coerceIn(0.0, 1.0) * (0.5 + 0.5 * slotWeight)
+        val prefixScore = 15.0 * pTier.weight
+        val suffixScore = 20.0 * sTier.weight
+        val qualityScore = 15.0 * qualityFit
+        val rollScore = 15.0 * rollFit
+        val phaseScore = 10.0
+        val synergyScore = 100.0 * synergySum
+
+        val total = (baseScore + prefixScore + suffixScore + qualityScore + rollScore + phaseScore + synergyScore)
+            .coerceIn(0.0, 100.0)
+        val roundedTotal = round1(total)
+
+        val grade = when {
+            roundedTotal >= 90.0 -> "S+"
+            roundedTotal >= 80.0 -> "S"
+            roundedTotal >= 68.0 -> "A"
+            roundedTotal >= 52.0 -> "B"
+            roundedTotal >= 35.0 -> "C"
+            else -> "D"
+        }
+        val tone = when (grade) {
+            "S+", "S" -> StatHighlightTone.GOOD
+            "A", "B" -> StatHighlightTone.MID
+            else -> StatHighlightTone.LOW
+        }
+
+        return EquipExcellenceRating(
+            scorePercent = roundedTotal,
+            grade = grade,
+            evaluatedStats = evaluatedStats,
+            tone = tone,
+            avgRollPercent = avgRoll,
+            breakdown = EquipRatingBreakdown(
+                ruleKey = rule.key,
+                baseScore = round1(baseScore),
+                prefixScore = round1(prefixScore),
+                suffixScore = round1(suffixScore),
+                qualityScore = round1(qualityScore),
+                rollScore = round1(rollScore),
+                phaseScore = round1(phaseScore),
+                synergyScore = round1(synergyScore),
+                prefixLabel = parsed.prefix,
+                prefixTier = pTier,
+                suffixLabel = parsed.suffix,
+                suffixTier = sTier,
+                synergyHits = synergyHits,
+                isLegacyCollectible = false,
+            ),
+        )
+    }
+
+    private data class ParsedItem(
+        val qualityKey: String,
+        val prefix: String?,
+        val suffix: String?,
+        val ruleKey: String?,
+        val slot: String,
+        val isLegacyCollectible: Boolean,
+    )
+
+    private fun parseItemName(
+        rawName: String,
+        qualityEnum: EquipmentQuality,
+        categoryHint: String,
+    ): ParsedItem {
+        val cleaned = rawName.replace(Regex("\\s+"), " ").trim()
+        var isLegacy = false
+
+        val ofIdx = cleaned.indexOf(" of ", ignoreCase = true)
+        val corePart = if (ofIdx > 0) cleaned.substring(0, ofIdx).trim() else cleaned
+        val rawSuffix = if (ofIdx > 0) {
+            cleaned.substring(ofIdx + 4).trim().removePrefix("the ").removePrefix("The ").trim()
+        } else null
+        val suffix = rawSuffix?.let { s ->
+            val low = s.lowercase(Locale.US)
+            if (low in LEGACY_SUFFIXES) isLegacy = true
+            SUFFIX_NORMALIZE[low] ?: s.replaceFirstChar { it.uppercaseChar() }
+        }
+
+        val words = corePart.split(" ").filter { it.isNotBlank() }.toMutableList()
+        var qualityKey = when (qualityEnum) {
+            EquipmentQuality.PEERLESS -> "Peerless"
+            EquipmentQuality.LEGENDARY -> "Legendary"
+            EquipmentQuality.MAGNIFICENT -> "Magnificent"
+            EquipmentQuality.EXQUISITE -> "Exquisite"
+            EquipmentQuality.SUPERIOR -> "Superior"
+            EquipmentQuality.FINE -> "Fine"
+            EquipmentQuality.AVERAGE -> "Average"
+            EquipmentQuality.FAIR -> "Fair"
+            EquipmentQuality.CRUDE -> "Crude"
+            EquipmentQuality.FLIMSY -> "Flimsy"
+            EquipmentQuality.UNKNOWN -> "Superior"
+        }
+        if (words.isNotEmpty()) {
+            val firstLow = words.first().lowercase(Locale.US)
+            val matchedQ = QUALITY_TOKENS[firstLow]
+            if (matchedQ != null) {
+                qualityKey = matchedQ
+                if (firstLow == "flimsy") isLegacy = true
+                words.removeAt(0)
+            }
+        }
+
+        var prefix: String? = null
+        if (words.size >= 2) {
+            val pLow = words.first().lowercase(Locale.US)
+            if (pLow in LEGACY_PREFIXES) {
+                isLegacy = true
+                prefix = words.removeAt(0)
+            } else {
+                val canonical = PREFIX_MAP_LOWER[pLow]
+                if (canonical != null) {
+                    prefix = canonical
+                    words.removeAt(0)
+                }
+            }
+        }
+
+        val baseStr = words.joinToString(" ")
+        val baseLow = baseStr.lowercase(Locale.US)
+        val slot = detectSlot(baseLow)
+        val ruleKey = detectRuleKey(baseLow, categoryHint.lowercase(Locale.US))
+
+        return ParsedItem(
+            qualityKey = qualityKey,
+            prefix = prefix,
+            suffix = suffix,
+            ruleKey = ruleKey,
+            slot = slot,
+            isLegacyCollectible = isLegacy,
+        )
+    }
+
+    private fun detectSlot(baseLow: String): String = when {
+        baseLow.contains("cap") || baseLow.contains("helm") || baseLow.contains("coif") -> "Head"
+        baseLow.contains("robe") || baseLow.contains("breastplate") || baseLow.contains("cuirass") ||
+            baseLow.contains("armor") || baseLow.contains("tunic") -> "Body"
+        baseLow.contains("glove") || baseLow.contains("gauntlet") || baseLow.contains("bracer") ||
+            baseLow.contains("mitt") -> "Hands"
+        baseLow.contains("pant") || baseLow.contains("legging") || baseLow.contains("greave") ||
+            baseLow.contains("trouser") -> "Legs"
+        baseLow.contains("shoe") || baseLow.contains("boot") || baseLow.contains("sabaton") ||
+            baseLow.contains("slipper") -> "Feet"
+        else -> "Head"
+    }
+
+    private fun detectRuleKey(baseLow: String, catLow: String): String? = when {
+        baseLow.contains("redwood") -> "Staff:Redwood Staff"
+        baseLow.contains("katalox") -> "Staff:Katalox Staff"
+        baseLow.contains("willow") -> "Staff:Willow Staff"
+        baseLow.contains("ebony") -> "Staff:Ebony Staff"
+        baseLow.contains("oak") -> "Staff:Oak Staff"
+        baseLow.contains("tower shield") -> "Shield:Tower Shield"
+        baseLow.contains("kite shield") -> "Shield:Kite Shield"
+        baseLow.contains("force shield") -> "Shield:Force Shield"
+        baseLow.contains("buckler") -> "Shield:Buckler"
+        baseLow.contains("phase") -> "Cloth Armor:Phase"
+        baseLow.contains("cotton") -> "Cloth Armor:Cotton"
+        baseLow.contains("gossamer") -> "Cloth Armor:Gossamer"
+        baseLow.contains("ironsilk") || baseLow.contains("silk") -> "Cloth Armor:Ironsilk"
+        baseLow.contains("shade") -> "Light Armor:Shade"
+        baseLow.contains("drakehide") -> "Light Armor:Drakehide"
+        baseLow.contains("kevlar") -> "Light Armor:Kevlar"
+        baseLow.contains("leather") -> "Light Armor:Leather"
+        baseLow.contains("power") -> "Heavy Armor:Power"
+        baseLow.contains("reactive") -> "Heavy Armor:Reactive"
+        baseLow.contains("chainmail") || baseLow.contains("chain") -> "Heavy Armor:Chain"
+        baseLow.contains("plate") && !baseLow.contains("breastplate") -> "Heavy Armor:Plate"
+        baseLow.contains("wakizashi") -> "One-handed Weapon:Wakizashi"
+        baseLow.contains("shortsword") -> "One-handed Weapon:Shortsword"
+        baseLow.contains("dagger") -> "One-handed Weapon:Dagger"
+        baseLow.contains("rapier") -> "One-handed Weapon:Rapier"
+        baseLow.contains("club") -> "One-handed Weapon:Club"
+        baseLow.contains("axe") -> "One-handed Weapon:Axe"
+        baseLow.contains("katana") -> "Two-handed Weapon:Katana"
+        baseLow.contains("estoc") -> "Two-handed Weapon:Estoc"
+        baseLow.contains("mace") -> "Two-handed Weapon:Mace"
+        baseLow.contains("scythe") -> "Two-handed Weapon:Scythe"
+        baseLow.contains("longsword") -> "Two-handed Weapon:Longsword"
+        baseLow.contains("swordchucks") -> "Two-handed Weapon:Swordchucks"
+        catLow.contains("staff") -> "Staff:Redwood Staff"
+        else -> null
+    }
+
+    private fun countEvaluatedStats(detail: EquipmentDetail): Int {
+        var count = 0
+        detail.highlights.forEach { if (EquipmentStatScaler.parseBaseRoll(it) != null) count++ }
+        detail.combatStats.forEach { if (EquipmentStatScaler.parseBaseRoll(it.baseRoll) != null) count++ }
+        detail.statGroups.forEach { g -> g.entries.forEach { if (EquipmentStatScaler.parseBaseRoll(it.baseRoll) != null) count++ } }
+        return count
+    }
+
+    private fun round1(v: Double): Double = round(v * 10.0) / 10.0
+}

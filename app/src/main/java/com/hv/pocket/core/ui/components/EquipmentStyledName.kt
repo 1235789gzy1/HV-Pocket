@@ -131,8 +131,17 @@ fun EquipmentStyledName(
     val resolvedRating = remember(excellenceRating, detail, deferRatingComputation) {
         excellenceRating ?: if (deferRatingComputation) null else detail?.let { EquipmentStatScaler.computeExcellenceRating(it) }
     }
-    val ratingBadgeText = remember(resolvedRating) {
-        resolvedRating?.let { "${it.grade}(${String.format(Locale.US, "%.1f%%", it.scorePercent)})" }
+    val ratingBadgeText = remember(resolvedRating, isZh) {
+        resolvedRating?.let {
+            if (it.breakdown?.isLegacyCollectible == true) {
+                if (isZh) "收藏" else "Legacy"
+            } else {
+                "${it.grade} ${String.format(Locale.US, "%.0f", it.scorePercent)}"
+            }
+        }
+    }
+    val rollBadgeText = remember(resolvedRating) {
+        resolvedRating?.avgRollPercent?.let { "Roll ${String.format(Locale.US, "%.1f%%", it)}" }
     }
     val categoryBadge = remember(detail?.category, rawName, isZh) {
         formatCompactEquipCategory(detail?.category, rawName, isZh)
@@ -238,6 +247,20 @@ fun EquipmentStyledName(
                                 color = ratingBadgeColor,
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                             )
+                        }
+                        if (rollBadgeText != null) {
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            ) {
+                                Text(
+                                    text = rollBadgeText,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                )
+                            }
                         }
                     } else if (showPendingRatingDash) {
                         Surface(

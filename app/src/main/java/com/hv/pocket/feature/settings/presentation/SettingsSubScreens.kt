@@ -684,9 +684,26 @@ class AboutViewModel @Inject constructor(
             }.asStateFlow()
         }
 
+    val updateChannel: StateFlow<String> = preferencesRepository.prefs
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppPreferences())
+        .let { prefsFlow ->
+            MutableStateFlow("stable").also { out ->
+                viewModelScope.launch {
+                    prefsFlow.collect { out.value = it.updateChannel }
+                }
+            }.asStateFlow()
+        }
+
     fun setAutoCheckUpdateEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setAutoCheckUpdateEnabled(enabled)
+        }
+    }
+
+    fun setUpdateChannel(channel: String) {
+        viewModelScope.launch {
+            preferencesRepository.setUpdateChannel(channel)
+            _uiState.value = AboutUiState()
         }
     }
 
@@ -694,7 +711,11 @@ class AboutViewModel @Inject constructor(
         if (_uiState.value.isCheckingUpdate) return
         viewModelScope.launch {
             _uiState.value = AboutUiState(isCheckingUpdate = true)
-            val result = updateChecker.checkLatestRelease(BuildConfig.VERSION_NAME)
+            val includeBeta = updateChannel.value.equals("beta", ignoreCase = true)
+            val result = updateChecker.checkLatestRelease(
+                currentVersion = BuildConfig.VERSION_NAME,
+                includePrerelease = includeBeta,
+            )
             _uiState.value = AboutUiState(isCheckingUpdate = false, updateResult = result)
         }
     }
@@ -709,6 +730,8 @@ fun AboutSettingsScreen(
     var versionTapCount by remember { mutableIntStateOf(0) }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val autoCheckUpdateEnabled by viewModel.autoCheckUpdateEnabled.collectAsStateWithLifecycle()
+    val updateChannel by viewModel.updateChannel.collectAsStateWithLifecycle()
+    val isZh = com.hv.pocket.core.hv.HvDictionary.isZh(androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language ?: "zh")
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val copiedMsg = stringResource(R.string.about_link_copied)
@@ -1069,6 +1092,41 @@ fun AboutSettingsScreen(
                             checked = autoCheckUpdateEnabled,
                             onCheckedChange = viewModel::setAutoCheckUpdateEnabled,
                         )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            Text(
+                                text = if (isZh) "更新通道" else "Update Channel",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = if (updateChannel.equals("beta", ignoreCase = true)) {
+                                    if (isZh) "接收 Beta 测试版与正式版更新" else "Receive Beta pre-releases & Stable"
+                                } else {
+                                    if (isZh) "仅接收稳定正式版更新" else "Receive Stable releases only"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(
+                                selected = !updateChannel.equals("beta", ignoreCase = true),
+                                onClick = { viewModel.setUpdateChannel("stable") },
+                                label = { Text(if (isZh) "稳定版" else "Stable") },
+                            )
+                            FilterChip(
+                                selected = updateChannel.equals("beta", ignoreCase = true),
+                                onClick = { viewModel.setUpdateChannel("beta") },
+                                label = { Text("Beta") },
+                            )
+                        }
                     }
 
                     when (val result = uiState.updateResult) {

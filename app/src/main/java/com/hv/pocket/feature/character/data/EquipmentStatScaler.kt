@@ -51,12 +51,32 @@ data class ScaledHighlightDisplay(
     val tone: StatHighlightTone = StatHighlightTone.NEUTRAL,
 )
 
-/** 装备优秀度综合评分（基于全部 Base Roll 百分比均值与等级划分）。 */
+/** 装备综合评分的 6 维度透明拆解（源自 HV_Default_rating_strategy + hv_affix_rater）。 */
+data class EquipRatingBreakdown(
+    val ruleKey: String,
+    val baseScore: Double,
+    val prefixScore: Double,
+    val suffixScore: Double,
+    val qualityScore: Double,
+    val rollScore: Double,
+    val phaseScore: Double,
+    val synergyScore: Double,
+    val prefixLabel: String?,
+    val prefixTier: com.hv.pocket.feature.character.domain.HvEquipmentRater.AffixTier?,
+    val suffixLabel: String?,
+    val suffixTier: com.hv.pocket.feature.character.domain.HvEquipmentRater.AffixTier?,
+    val synergyHits: List<String>,
+    val isLegacyCollectible: Boolean = false,
+)
+
+/** 装备综合评分（HV 2026：底材 + 前后缀 + 品质 + 平均 Roll + 协同，0..100 -> S+/S/A/B/C/D）。 */
 data class EquipExcellenceRating(
     val scorePercent: Double,
     val grade: String,
     val evaluatedStats: Int,
     val tone: StatHighlightTone,
+    val avgRollPercent: Double? = null,
+    val breakdown: EquipRatingBreakdown? = null,
 )
 
 /**
@@ -241,48 +261,11 @@ object EquipmentStatScaler {
     }
 
     /**
-     * Compute overall Excellence Rating (`SSS / SS / S / A / B / C / D`) from Base Roll percentiles.
+     * Compute comprehensive HV 2026 equipment rating (`S+ / S / A / B / C / D` or Legacy collectible)
+     * combining base material, prefix/suffix grades, quality, average Base Roll %, and affix synergies.
      */
-    fun computeExcellenceRating(detail: EquipmentDetail): EquipExcellenceRating? {
-        val config = qualityConfig(detail) ?: return null
-        var total = 0.0
-        var count = 0
-
-        detail.highlights.forEach { line ->
-            val base = parseBaseRoll(line) ?: return@forEach
-            total += computeStatPercent(base, config)
-            count++
-        }
-        detail.combatStats.forEach { entry ->
-            val base = parseBaseRoll(entry.baseRoll) ?: return@forEach
-            total += computeStatPercent(base, config)
-            count++
-        }
-        detail.statGroups.forEach { group ->
-            group.entries.forEach { entry ->
-                val base = parseBaseRoll(entry.baseRoll) ?: return@forEach
-                total += computeStatPercent(base, config)
-                count++
-            }
-        }
-        if (count == 0) return null
-        val avg = roundTo(total / count, 1)
-        val grade = when {
-            avg >= 90.0 -> "SSS"
-            avg >= 80.0 -> "SS"
-            avg >= 70.0 -> "S"
-            avg >= 55.0 -> "A"
-            avg >= 40.0 -> "B"
-            avg >= 25.0 -> "C"
-            else -> "D"
-        }
-        return EquipExcellenceRating(
-            scorePercent = avg,
-            grade = grade,
-            evaluatedStats = count,
-            tone = averageRollTone(avg),
-        )
-    }
+    fun computeExcellenceRating(detail: EquipmentDetail): EquipExcellenceRating? =
+        com.hv.pocket.feature.character.domain.HvEquipmentRater.rate(detail)
 
     /**
      * Format a single [EquipStatEntry] for the requested [mode].

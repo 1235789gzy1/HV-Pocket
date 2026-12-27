@@ -116,7 +116,9 @@ fun CharacterEquipmentScreen(navController: NavController) {
     }
 
     val subTabs = characterSubTabs()
+    val overviewPage by viewModel.overviewPage.collectAsState()
     var showCombatStats by remember { mutableStateOf(false) }
+    var showMageCalculator by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -245,9 +247,36 @@ fun CharacterEquipmentScreen(navController: NavController) {
                     )
                 }
 
+                // Loadout Advisor (Experimental / For Fun) + Collapsible Mage Damage Calculator (HVU style)
+                Spacer(Modifier.height(4.dp))
+                OutlinedButton(
+                    onClick = { navController.navigate(Screen.LoadoutAdvisor.route) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (isZh) "🎲 换装助手（图一乐 / 实验性）" else "🎲 Loadout Advisor (For Fun · Beta)")
+                }
+                OutlinedButton(
+                    onClick = { showMageCalculator = !showMageCalculator },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        if (isZh) {
+                            if (showMageCalculator) "收起法师伤害计算" else "🧙 法师伤害计算与面板评分"
+                        } else {
+                            if (showMageCalculator) "Hide Mage Damage Calculator" else "🧙 Mage Damage Calculator & Stats"
+                        },
+                    )
+                }
+                if (showMageCalculator) {
+                    MageDamageCalculatorCard(
+                        equipPage = page,
+                        overviewPage = overviewPage,
+                        isZh = isZh,
+                    )
+                }
+
                 // Collapsible combat stats summary from #stats_scrollable
                 if (page.statSections.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
                     OutlinedButton(
                         onClick = { showCombatStats = !showCombatStats },
                         modifier = Modifier.fillMaxWidth(),
@@ -699,14 +728,14 @@ private fun SlotCandidatePickerDialog(
 }
 
 @Composable
-private fun EquipmentCompareDialog(
+internal fun EquipmentCompareDialog(
     currentDetail: EquipmentDetail,
     candidateDetail: EquipmentDetail,
     playerLevel: Int?,
     language: String,
     isZh: Boolean,
     onDismiss: () -> Unit,
-    onEquipCandidate: () -> Unit,
+    onEquipCandidate: (() -> Unit)? = null,
 ) {
     var scaleUnassigned by remember(currentDetail.equipId, candidateDetail.equipId) { mutableStateOf(true) }
     val comparison = remember(currentDetail, candidateDetail, playerLevel, scaleUnassigned) {
@@ -913,7 +942,7 @@ private fun EquipmentCompareDialog(
                     }
                 }
 
-                // 底部快捷换装按钮
+                // 底部按钮
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -922,13 +951,15 @@ private fun EquipmentCompareDialog(
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text(if (isZh) "返回列表" else "Back")
+                        Text(if (isZh) "返回" else "Back")
                     }
-                    androidx.compose.material3.Button(
-                        onClick = onEquipCandidate,
-                        modifier = Modifier.weight(1.3f),
-                    ) {
-                        Text(if (isZh) "更换为此装备" else "Equip This", fontWeight = FontWeight.Bold)
+                    if (onEquipCandidate != null) {
+                        androidx.compose.material3.Button(
+                            onClick = onEquipCandidate,
+                            modifier = Modifier.weight(1.3f),
+                        ) {
+                            Text(if (isZh) "更换为此装备" else "Equip This", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }

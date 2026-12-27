@@ -58,7 +58,8 @@ class MainViewModel @Inject constructor(
             val now = System.currentTimeMillis()
             if (now - prefs.lastAutoUpdateCheckMillis < AUTO_UPDATE_COOLDOWN_MS) return@launch
             delay(1_500L)
-            when (val res = appUpdateChecker.checkLatestRelease(BuildConfig.VERSION_NAME)) {
+            val includeBeta = prefs.updateChannel.equals("beta", ignoreCase = true)
+            when (val res = appUpdateChecker.checkLatestRelease(BuildConfig.VERSION_NAME, includePrerelease = includeBeta)) {
                 is UpdateCheckResult.UpdateAvailable -> {
                     preferencesRepository.setLastAutoUpdateCheckMillis(System.currentTimeMillis())
                     if (res.release.tagName != prefs.ignoredUpdateTag) {

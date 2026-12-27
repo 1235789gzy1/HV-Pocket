@@ -133,6 +133,8 @@ object PrefKeys {
 
     // ── App Update Check ─────────────────────────────────────────────────────
     val AUTO_CHECK_UPDATE_ENABLED = booleanPreferencesKey("auto_check_update_enabled")
+    /** "stable" | "beta" */
+    val UPDATE_CHANNEL = stringPreferencesKey("update_channel")
     val IGNORED_UPDATE_TAG = stringPreferencesKey("ignored_update_tag")
     val LAST_AUTO_UPDATE_CHECK_MILLIS = longPreferencesKey("last_auto_update_check_millis")
 }
@@ -265,6 +267,8 @@ data class AppPreferences(
     val accountForumUsername: String = "",
     val accountForumAvatarPath: String = "",
     val autoCheckUpdateEnabled: Boolean = true,
+    /** 更新通道："stable"（仅稳定版）| "beta"（含 Beta 预发布版）。 */
+    val updateChannel: String = "stable",
     val ignoredUpdateTag: String = "",
     val lastAutoUpdateCheckMillis: Long = 0L,
 ) {
@@ -402,6 +406,9 @@ class AppPreferencesRepository @Inject constructor(
             accountForumUsername = p[PrefKeys.ACCOUNT_FORUM_USERNAME] ?: "",
             accountForumAvatarPath = p[PrefKeys.ACCOUNT_FORUM_AVATAR_PATH] ?: "",
             autoCheckUpdateEnabled = p[PrefKeys.AUTO_CHECK_UPDATE_ENABLED] ?: true,
+            updateChannel = (p[PrefKeys.UPDATE_CHANNEL] ?: defaultUpdateChannel()).let {
+                if (it.equals("beta", ignoreCase = true)) "beta" else "stable"
+            },
             ignoredUpdateTag = p[PrefKeys.IGNORED_UPDATE_TAG] ?: "",
             lastAutoUpdateCheckMillis = p[PrefKeys.LAST_AUTO_UPDATE_CHECK_MILLIS] ?: 0L,
         )
@@ -412,6 +419,21 @@ class AppPreferencesRepository @Inject constructor(
 
     suspend fun setAutoCheckUpdateEnabled(enabled: Boolean) =
         context.dataStore.edit { it[PrefKeys.AUTO_CHECK_UPDATE_ENABLED] = enabled }
+
+    suspend fun setUpdateChannel(channel: String) =
+        context.dataStore.edit {
+            it[PrefKeys.UPDATE_CHANNEL] = if (channel.equals("beta", ignoreCase = true)) "beta" else "stable"
+        }
+
+    private fun defaultUpdateChannel(): String =
+        if (com.hv.pocket.BuildConfig.VERSION_NAME.contains("beta", ignoreCase = true) ||
+            com.hv.pocket.BuildConfig.VERSION_NAME.contains("alpha", ignoreCase = true) ||
+            com.hv.pocket.BuildConfig.VERSION_NAME.contains("rc", ignoreCase = true)
+        ) {
+            "beta"
+        } else {
+            "stable"
+        }
 
     suspend fun setIgnoredUpdateTag(tag: String) =
         context.dataStore.edit { it[PrefKeys.IGNORED_UPDATE_TAG] = tag.trim() }

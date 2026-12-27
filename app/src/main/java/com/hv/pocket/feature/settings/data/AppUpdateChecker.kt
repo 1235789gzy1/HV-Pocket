@@ -34,12 +34,13 @@ class AppUpdateChecker @Inject constructor(
 ) {
     suspend fun checkLatestRelease(
         currentVersion: String = BuildConfig.VERSION_NAME,
+        includePrerelease: Boolean = false,
     ): UpdateCheckResult {
         val res = httpClient.get(RELEASES_API_URL)
         if (!res.isSuccess) {
             return UpdateCheckResult.Error(res.errorMessage ?: "HTTP ${res.statusCode}")
         }
-        val latest = parseLatestRelease(res.body)
+        val latest = parseLatestRelease(res.body, includePrerelease = includePrerelease)
             ?: return UpdateCheckResult.UpToDate(currentVersion = currentVersion, latestTag = null)
         return if (compareVersions(latest.tagName, currentVersion) > 0) {
             UpdateCheckResult.UpdateAvailable(latest)
@@ -55,53 +56,57 @@ class AppUpdateChecker @Inject constructor(
         private val json = Json { ignoreUnknownKeys = true }
 
         /**
-         * 从 GitHub Releases API 响应中解析最新一条非草稿发行版（包含 beta 预发布版）。
+         * 从 GitHub Releases API 响应中解析符合通道要求的最新一条非草稿发行版：
+         * - [includePrerelease] = false（稳定版通道）：仅返回正式版（prerelease == false）；
+         * - [includePrerelease] = true（测试版通道）：同时考虑正式版与 Beta 预发布版，按语义化版本号取最高。
          */
-        fun parseLatestRelease(body: String): AppReleaseInfo? {
+        fun parseLatestRelease(body: String, includePrerelease: Boolean = true): AppReleaseInfo? {
             val root = runCatching { json.parseToJsonElement(body) }.getOrNull() ?: return null
             val array = root as? JsonArray ?: return null
-            val obj = array.firstOrNull { elem ->
-                val o = elem as? JsonObject ?: return@firstOrNull false
-                val isDraft = o["draft"]?.jsonPrimitive?.booleanOrNull == true
-                !isDraft
-            }?.jsonObject ?: return null
+            val candidates = array.mapNotNull { elem ->
+                val obj = elem as? JsonObject ?: return@mapNotNull null
+                val isDraft = obj["draft"]?.jsonPrimitive?.booleanOrNull == true
+                if (isDraft) return@mapNotNull null
+                val isPrerelease = obj["prerelease"]?.jsonPrimitive?.booleanOrNull == true
+                if (!includePrerelease && isPrerelease) return@mapNotNull null
 
-            val tagName = obj["tag_name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-            if (tagName.isBlank()) return null
-            val title = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { tagName }
-            val notes = obj["body"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-            val htmlUrl = obj["html_url"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-                .ifBlank { "$GITHUB_REPO_URL/releases/tag/$tagName" }
-            val isPrerelease = obj["prerelease"]?.jsonPrimitive?.booleanOrNull == true
-            val assets = obj["assets"]?.jsonArray.orEmpty()
-            val apkUrls = assets.mapNotNull { asset ->
-                val a = asset as? JsonObject ?: return@mapNotNull null
-                val name = a["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val url = a["browser_download_url"]?.jsonPrimitive?.contentOrNull
-                if (name.endsWith(".apk", ignoreCase = true) && !url.isNullOrBlank()) name to url else null
+                val tagName = obj["tag_name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (tagName.isBlank()) return@mapNotNull null
+                val title = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { tagName }
+                val notes = obj["body"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val htmlUrl = obj["html_url"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    .ifBlank { "$GITHUB_REPO_URL/releases/tag/$tagName" }
+                val assets = obj["assets"]?.jsonArray.orEmpty()
+                val apkUrls = assets.mapNotNull { asset ->
+                    val a = asset as? JsonObject ?: return@mapNotNull null
+                    val name = a["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val url = a["browser_download_url"]?.jsonPrimitive?.contentOrNull
+                    if (name.endsWith(".apk", ignoreCase = true) && !url.isNullOrBlank()) name to url else null
+                }
+                val preferredApk = apkUrls.firstOrNull { (name, _) ->
+                    name.contains("release", ignoreCase = true) &&
+                        !name.contains("unsigned", ignoreCase = true) &&
+                        !name.contains("debug", ignoreCase = true)
+                }?.second
+                    ?: apkUrls.firstOrNull { (name, _) ->
+                        !name.contains("debug", ignoreCase = true) &&
+                            !name.contains("unsigned", ignoreCase = true)
+                    }?.second
+                    ?: apkUrls.firstOrNull { (name, _) ->
+                        name.contains("release", ignoreCase = true)
+                    }?.second
+                    ?: apkUrls.firstOrNull()?.second
+
+                AppReleaseInfo(
+                    tagName = tagName,
+                    title = title,
+                    notes = notes,
+                    htmlUrl = htmlUrl,
+                    apkDownloadUrl = preferredApk,
+                    isPrerelease = isPrerelease,
+                )
             }
-            val preferredApk = apkUrls.firstOrNull { (name, _) ->
-                name.contains("release", ignoreCase = true) &&
-                    !name.contains("unsigned", ignoreCase = true) &&
-                    !name.contains("debug", ignoreCase = true)
-            }?.second
-                ?: apkUrls.firstOrNull { (name, _) ->
-                    !name.contains("debug", ignoreCase = true) &&
-                        !name.contains("unsigned", ignoreCase = true)
-                }?.second
-                ?: apkUrls.firstOrNull { (name, _) ->
-                    name.contains("release", ignoreCase = true)
-                }?.second
-                ?: apkUrls.firstOrNull()?.second
-
-            return AppReleaseInfo(
-                tagName = tagName,
-                title = title,
-                notes = notes,
-                htmlUrl = htmlUrl,
-                apkDownloadUrl = preferredApk,
-                isPrerelease = isPrerelease,
-            )
+            return candidates.maxWithOrNull { a, b -> compareVersions(a.tagName, b.tagName) }
         }
 
         /**
