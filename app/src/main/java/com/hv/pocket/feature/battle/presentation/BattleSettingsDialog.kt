@@ -295,9 +295,18 @@ fun BattleSettingsFullScreenHost(
                     listState = presetListState,
                     onBack = { currentPage = page.returnTo },
                     onAddDirectly = { tpl -> onSaveRule(tpl.buildRule(), editingIsekaiWorld) },
+                    onAddRulesBatch = { rules ->
+                        rules.forEach { onSaveRule(it, editingIsekaiWorld) }
+                    },
                     onEditBeforeAdd = { tpl ->
                         currentPage = BattleSettingsSubPage.EditRule(
                             existing = tpl.buildRule(),
+                            returnTo = page,
+                        )
+                    },
+                    onEditRuleBeforeAdd = { rule ->
+                        currentPage = BattleSettingsSubPage.EditRule(
+                            existing = rule,
                             returnTo = page,
                         )
                     },

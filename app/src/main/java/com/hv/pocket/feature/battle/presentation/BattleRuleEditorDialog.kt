@@ -54,10 +54,16 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.launch
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -1321,10 +1327,13 @@ fun BasicRulePresetsPage(
     listState: androidx.compose.foundation.lazy.LazyListState,
     onBack: () -> Unit,
     onAddDirectly: (BattleRuleEngine.RulePresetTemplate) -> Unit,
+    onAddRulesBatch: (List<BattleRule>) -> Unit = {},
     onEditBeforeAdd: (BattleRuleEngine.RulePresetTemplate) -> Unit,
+    onEditRuleBeforeAdd: (BattleRule) -> Unit = {},
 ) {
     val context = LocalContext.current
     val isZh = LocalConfiguration.current.locales[0]?.language?.startsWith("zh") == true
+    var activeTab by rememberSaveable { mutableStateOf(0) } // 0 = 内置预设, 1 = JPX-PLUS 商店
     val allTemplates = remember { BattleRuleEngine.basicPresets() }
     val categories = remember(allTemplates) {
         listOf("全部") + allTemplates.map { it.category }.distinct()
@@ -1348,7 +1357,7 @@ fun BasicRulePresetsPage(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(tr(isZh, "基础预设", "Basic Presets"), fontWeight = FontWeight.Bold) },
+                title = { Text(tr(isZh, "预设与策略商店", "Presets & Store"), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
@@ -1365,6 +1374,38 @@ fun BasicRulePresetsPage(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            androidx.compose.material3.TabRow(selectedTabIndex = activeTab) {
+                androidx.compose.material3.Tab(
+                    selected = activeTab == 0,
+                    onClick = { activeTab = 0 },
+                    text = {
+                        Text(
+                            text = tr(isZh, "内置预设", "Built-in"),
+                            fontWeight = if (activeTab == 0) FontWeight.Bold else FontWeight.Normal,
+                        )
+                    },
+                )
+                androidx.compose.material3.Tab(
+                    selected = activeTab == 1,
+                    onClick = { activeTab = 1 },
+                    text = {
+                        Text(
+                            text = tr(isZh, "JPX-PLUS 商店", "JPX-PLUS Store"),
+                            fontWeight = if (activeTab == 1) FontWeight.Bold else FontWeight.Normal,
+                        )
+                    },
+                )
+            }
+
+            if (activeTab == 1) {
+                JpxPlusStoreTabContent(
+                    isZh = isZh,
+                    onImportRules = onAddRulesBatch,
+                    onEditRuleBeforeAdd = onEditRuleBeforeAdd,
+                )
+                return@Column
+            }
+
             Text(
                 text = tr(
                     isZh,
@@ -1526,6 +1567,397 @@ fun BasicRulePresetsPage(
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JpxPlusStoreTabContent(
+    isZh: Boolean,
+    onImportRules: (List<BattleRule>) -> Unit,
+    onEditRuleBeforeAdd: (BattleRule) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var catalog by remember { mutableStateOf<com.hv.pocket.feature.battle.data.JpxPlusStoreCatalog?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var worldFilter by rememberSaveable { mutableStateOf("ALL") } // ALL / Persistent / Isekai
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var busyEntryId by remember { mutableStateOf<Int?>(null) }
+    var importReportText by remember { mutableStateOf<String?>(null) }
+    var expandedDescIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
+
+    fun loadCatalog(force: Boolean) {
+        scope.launch {
+            isLoading = true
+            errorMsg = null
+            val res = com.hv.pocket.feature.battle.data.JpxPlusStoreRepository.fetchCatalog(forceRefresh = force)
+            res.onSuccess { catalog = it }
+                .onFailure { errorMsg = it.message ?: tr(isZh, "加载策略商店失败", "Failed to load store catalog") }
+            isLoading = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        loadCatalog(force = false)
+    }
+
+    importReportText?.let { report ->
+        AlertDialog(
+            onDismissRequest = { importReportText = null },
+            title = { Text(tr(isZh, "策略导入完成", "Strategy Imported"), fontWeight = FontWeight.Bold) },
+            text = { Text(report, style = MaterialTheme.typography.bodySmall) },
+            confirmButton = {
+                TextButton(onClick = { importReportText = null }) {
+                    Text(tr(isZh, "知道了", "OK"))
+                }
+            },
+        )
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // 来源署名与刷新栏
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = tr(
+                    isZh,
+                    "来源：JPX-PLUS 社区策略商店（只读，SHA-256 校验后自动转为本应用积木）",
+                    "Source: JPX-PLUS Community Config Store (read-only, SHA-256 verified)",
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(com.hv.pocket.feature.battle.data.JpxPlusStoreRepository.REPO_URL),
+                            ),
+                        )
+                    }
+                },
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+            ) {
+                Text(tr(isZh, "仓库 ↗", "Repo ↗"), style = MaterialTheme.typography.labelSmall)
+            }
+            IconButton(
+                onClick = { if (!isLoading) loadCatalog(force = true) },
+                enabled = !isLoading,
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = tr(isZh, "刷新", "Refresh"),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        // 世界筛选 + 搜索框
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf(
+                "ALL" to tr(isZh, "全部", "All"),
+                "Persistent" to tr(isZh, "主世界", "Persistent"),
+                "Isekai" to tr(isZh, "异世界", "Isekai"),
+            ).forEach { (key, label) ->
+                androidx.compose.material3.FilterChip(
+                    selected = worldFilter == key,
+                    onClick = { worldFilter = key },
+                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                )
+            }
+        }
+
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            singleLine = true,
+            placeholder = {
+                Text(
+                    tr(isZh, "搜索标题、作者、流派（如 Staff / Tower）…", "Search title, author, mode…"),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            textStyle = MaterialTheme.typography.bodySmall,
+        )
+
+        when {
+            isLoading && catalog == null -> {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                        Text(
+                            text = tr(isZh, "正在拉取 JPX-PLUS 策略目录…", "Loading JPX-PLUS catalog…"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            errorMsg != null && catalog == null -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = tr(
+                                isZh,
+                                "无法连接到 JPX-PLUS 策略仓库：$errorMsg",
+                                "Failed to reach JPX-PLUS store: $errorMsg",
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        androidx.compose.material3.FilledTonalButton(onClick = { loadCatalog(force = true) }) {
+                            Text(tr(isZh, "重试", "Retry"))
+                        }
+                    }
+                }
+            }
+            else -> {
+                val q = searchQuery.trim().lowercase()
+                val entries = remember(catalog, worldFilter, q) {
+                    catalog?.entries.orEmpty().filter { e ->
+                        val worldOk = worldFilter == "ALL" ||
+                            e.world.equals(worldFilter, ignoreCase = true) ||
+                            e.world.equals("Any", ignoreCase = true)
+                        val queryOk = q.isEmpty() ||
+                            e.title.lowercase().contains(q) ||
+                            e.author.lowercase().contains(q) ||
+                            e.description.lowercase().contains(q) ||
+                            e.effectiveModes().any { it.lowercase().contains(q) }
+                        worldOk && queryOk
+                    }
+                }
+
+                if (entries.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = tr(isZh, "没有匹配的社区策略", "No matching community strategies"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 32.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        itemsIndexed(entries, key = { _, e -> e.id }) { _, entry ->
+                            val isBusy = busyEntryId == entry.id
+                            val isDescExpanded = entry.id in expandedDescIds
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                ),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = entry.title.ifBlank { entry.effectiveModes().joinToString(", ") },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = if (entry.world.equals("Isekai", ignoreCase = true)) {
+                                                MaterialTheme.colorScheme.tertiaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.secondaryContainer
+                                            },
+                                        ) {
+                                            Text(
+                                                text = entry.displayWorld(isZh),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (entry.world.equals("Isekai", ignoreCase = true)) {
+                                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                                },
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+
+                                    // 作者、流派、评分、更新时间
+                                    val metaParts = buildList {
+                                        if (entry.author.isNotBlank()) add("@${entry.author}")
+                                        entry.effectiveModes().firstOrNull()?.let { add(it) }
+                                        if (entry.rating.count > 0) {
+                                            add("★ ${String.format(java.util.Locale.US, "%.1f", entry.rating.average)} (${entry.rating.count})")
+                                        }
+                                        if (entry.shortDate().isNotBlank()) add(entry.shortDate())
+                                    }
+                                    if (metaParts.isNotEmpty()) {
+                                        Text(
+                                            text = metaParts.joinToString(" · "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+
+                                    if (entry.description.isNotBlank()) {
+                                        Text(
+                                            text = entry.description.trim(),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = if (isDescExpanded) Int.MAX_VALUE else 3,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.clickable {
+                                                expandedDescIds = if (isDescExpanded) {
+                                                    expandedDescIds - entry.id
+                                                } else {
+                                                    expandedDescIds + entry.id
+                                                }
+                                            },
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (entry.issueUrl.isNotBlank()) {
+                                            TextButton(
+                                                onClick = {
+                                                    runCatching {
+                                                        context.startActivity(
+                                                            android.content.Intent(
+                                                                android.content.Intent.ACTION_VIEW,
+                                                                android.net.Uri.parse(entry.issueUrl),
+                                                            ),
+                                                        )
+                                                    }
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            ) {
+                                                Text(tr(isZh, "原帖 ↗", "Source ↗"), style = MaterialTheme.typography.labelMedium)
+                                            }
+                                        }
+                                        TextButton(
+                                            enabled = busyEntryId == null,
+                                            onClick = {
+                                                scope.launch {
+                                                    busyEntryId = entry.id
+                                                    val res = com.hv.pocket.feature.battle.data.JpxPlusStoreRepository.fetchAndConvert(entry)
+                                                    busyEntryId = null
+                                                    res.onSuccess { converted ->
+                                                        val first = converted.rules.firstOrNull()
+                                                        if (first != null) {
+                                                            onEditRuleBeforeAdd(first)
+                                                        } else {
+                                                            Toast.makeText(
+                                                                context,
+                                                                tr(isZh, "未解析出可用规则", "No rules found in config"),
+                                                                Toast.LENGTH_SHORT,
+                                                            ).show()
+                                                        }
+                                                    }.onFailure { err ->
+                                                        Toast.makeText(
+                                                            context,
+                                                            tr(isZh, "拉取失败：${err.message}", "Fetch failed: ${err.message}"),
+                                                            Toast.LENGTH_LONG,
+                                                        ).show()
+                                                    }
+                                                }
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        ) {
+                                            Text(tr(isZh, "预览并编辑", "Preview"), style = MaterialTheme.typography.labelMedium)
+                                        }
+                                        Spacer(Modifier.width(4.dp))
+                                        androidx.compose.material3.FilledTonalButton(
+                                            enabled = busyEntryId == null,
+                                            onClick = {
+                                                scope.launch {
+                                                    busyEntryId = entry.id
+                                                    val res = com.hv.pocket.feature.battle.data.JpxPlusStoreRepository.fetchAndConvert(entry)
+                                                    busyEntryId = null
+                                                    res.onSuccess { converted ->
+                                                        onImportRules(converted.rules)
+                                                        importReportText = buildString {
+                                                            append(tr(isZh, "已从 JPX-PLUS 商店导入「${entry.title}」\n", "Imported \"${entry.title}\" from JPX-PLUS Store\n"))
+                                                            append(converted.buildSummaryText())
+                                                        }
+                                                    }.onFailure { err ->
+                                                        Toast.makeText(
+                                                            context,
+                                                            tr(isZh, "导入失败：${err.message}", "Import failed: ${err.message}"),
+                                                            Toast.LENGTH_LONG,
+                                                        ).show()
+                                                    }
+                                                }
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                                        ) {
+                                            if (isBusy) {
+                                                androidx.compose.material3.CircularProgressIndicator(
+                                                    modifier = Modifier.size(14.dp),
+                                                    strokeWidth = 2.dp,
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                            } else {
+                                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                            }
+                                            Text(
+                                                text = if (isBusy) tr(isZh, "导入中…", "Importing…") else tr(isZh, "一键导入", "Import"),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
