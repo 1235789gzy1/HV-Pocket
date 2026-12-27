@@ -605,32 +605,36 @@
       meta.appendChild(disTag);
     }
 
-    const copyBtn = document.createElement('button');
-    copyBtn.type = 'button';
-    copyBtn.className = 'hv-rule-copy-btn';
-    const defaultCopyLabel = tr(isZh, '📋 复制 JSON', '📋 Copy JSON');
-    copyBtn.textContent = defaultCopyLabel;
-    copyBtn.setAttribute('aria-label', tr(isZh, '复制规则 JSON 以便导入 APP', 'Copy rule JSON to import into APP'));
+    if (options.hideCopy) {
+      head.append(meta);
+    } else {
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'hv-rule-copy-btn';
+      const defaultCopyLabel = tr(isZh, '📋 复制 JSON', '📋 Copy JSON');
+      copyBtn.textContent = defaultCopyLabel;
+      copyBtn.setAttribute('aria-label', tr(isZh, '复制规则 JSON 以便导入 APP', 'Copy rule JSON to import into APP'));
 
-    const exportJson = JSON.stringify(rule, null, 2);
-    let copyTimer = null;
-    copyBtn.addEventListener('click', () => {
-      copyText(exportJson)
-        .then(() => {
-          copyBtn.classList.add('is-copied');
-          copyBtn.textContent = tr(isZh, '✓ 已复制', '✓ Copied');
-          clearTimeout(copyTimer);
-          copyTimer = setTimeout(() => {
-            copyBtn.classList.remove('is-copied');
-            copyBtn.textContent = defaultCopyLabel;
-          }, 1800);
-        })
-        .catch(() => {
-          copyBtn.textContent = tr(isZh, '复制失败', 'Copy failed');
-        });
-    });
+      const exportJson = JSON.stringify(rule, null, 2);
+      let copyTimer = null;
+      copyBtn.addEventListener('click', () => {
+        copyText(exportJson)
+          .then(() => {
+            copyBtn.classList.add('is-copied');
+            copyBtn.textContent = tr(isZh, '✓ 已复制', '✓ Copied');
+            clearTimeout(copyTimer);
+            copyTimer = setTimeout(() => {
+              copyBtn.classList.remove('is-copied');
+              copyBtn.textContent = defaultCopyLabel;
+            }, 1800);
+          })
+          .catch(() => {
+            copyBtn.textContent = tr(isZh, '复制失败', 'Copy failed');
+          });
+      });
 
-    head.append(meta, copyBtn);
+      head.append(meta, copyBtn);
+    }
     card.appendChild(head);
 
     const bodyWrap = document.createElement('div');
@@ -725,25 +729,42 @@
     // 2. <div class="hv-rule-embed" data-rule="..." | data-src="..."></div>
     scope.querySelectorAll('.hv-rule-embed').forEach((el) => {
       if (el.dataset.hvRuleHydrated === '1') return;
-      el.dataset.hvRuleHydrated = '1';
       const expanded = el.dataset.expanded === 'true';
       const alwaysExpanded = el.dataset.alwaysExpanded === 'true';
-      if (el.dataset.rule) {
-        renderInto(el, el.dataset.rule, { expanded, alwaysExpanded });
-      } else if (el.dataset.src) {
-        fetch(el.dataset.src)
-          .then((r) => {
-            if (!r.ok) throw new Error(`HTTP ${r.status}`);
-            return r.text();
-          })
-          .then((txt) => renderInto(el, txt, { expanded, alwaysExpanded }))
-          .catch((err) => {
-            el.innerHTML = '';
-            const errBox = document.createElement('div');
-            errBox.className = 'hv-rule-error';
-            errBox.textContent = tr(isZhLang(), `加载规则 JSON 失败：${err.message}`, `Failed to load rule JSON: ${err.message}`);
-            el.appendChild(errBox);
-          });
+      const hideCopy = el.dataset.readonly === 'true';
+      const opts = { expanded, alwaysExpanded, hideCopy };
+
+      function loadNow() {
+        if (el.dataset.hvRuleHydrated === '1') return;
+        el.dataset.hvRuleHydrated = '1';
+        if (el.dataset.rule) {
+          renderInto(el, el.dataset.rule, opts);
+        } else if (el.dataset.src) {
+          el.innerHTML = `<div style="padding:12px;font-size:13px;color:var(--text-muted);">${tr(isZhLang(), '正在加载积木预览…', 'Loading block preview…')}</div>`;
+          fetch(el.dataset.src)
+            .then((r) => {
+              if (!r.ok) throw new Error(`HTTP ${r.status}`);
+              return r.text();
+            })
+            .then((txt) => renderInto(el, txt, opts))
+            .catch((err) => {
+              el.innerHTML = '';
+              const errBox = document.createElement('div');
+              errBox.className = 'hv-rule-error';
+              errBox.textContent = tr(isZhLang(), `加载规则 JSON 失败：${err.message}`, `Failed to load rule JSON: ${err.message}`);
+              el.appendChild(errBox);
+            });
+        }
+      }
+
+      // 若嵌套在默认折叠的 <details> 内，延迟到用户首次展开时再按需拉取渲染
+      const parentDetails = el.closest('details');
+      if (parentDetails && !parentDetails.open) {
+        parentDetails.addEventListener('toggle', () => {
+          if (parentDetails.open) loadNow();
+        });
+      } else {
+        loadNow();
       }
     });
   }

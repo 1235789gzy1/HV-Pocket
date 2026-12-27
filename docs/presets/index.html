@@ -3,12 +3,106 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>规则分享 · HV Pocket</title>
+  <title>规则与配置推荐 · HV Pocket</title>
   <link rel="icon" href="../assets/app-icon.png" type="image/png">
   <link rel="stylesheet" href="../assets/site.css">
   <link rel="stylesheet" href="../assets/rule-blocks.css">
   <script defer src="../assets/site.js"></script>
   <script defer src="../assets/rule-blocks.js"></script>
+  <style>
+    .preset-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin: 10px 0 14px;
+    }
+    .preset-drawer {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--bg-elev, rgba(255, 255, 255, 0.02));
+      overflow: hidden;
+    }
+    .preset-drawer summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px;
+      user-select: none;
+    }
+    .preset-drawer summary::-webkit-details-marker {
+      display: none;
+    }
+    .preset-drawer summary:hover {
+      background: rgba(124, 109, 240, 0.06);
+    }
+    .preset-meta {
+      flex: 1 1 260px;
+      min-width: 0;
+    }
+    .preset-title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .preset-chevron {
+      display: inline-block;
+      font-size: 11px;
+      color: var(--text-muted);
+      transition: transform 0.16s ease;
+    }
+    .preset-drawer[open] .preset-chevron {
+      transform: rotate(90deg);
+    }
+    .preset-file {
+      font-size: 13px;
+      font-weight: 700;
+      word-break: break-all;
+    }
+    .preset-desc {
+      margin: 4px 0 0 19px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+    .preset-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .preset-dl-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 6px 11px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      text-decoration: none;
+      background: rgba(124, 109, 240, 0.14);
+      color: var(--accent, #7c6df0);
+      border: 1px solid rgba(124, 109, 240, 0.35);
+      white-space: nowrap;
+    }
+    .preset-dl-btn:hover {
+      background: rgba(124, 109, 240, 0.24);
+      text-decoration: none;
+    }
+    .preset-body {
+      padding: 0 14px 14px;
+      border-top: 1px dashed var(--border);
+    }
+    .preset-preview-tip {
+      margin: 10px 0 8px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+  </style>
 </head>
 <body>
   <header class="site-header">
@@ -37,24 +131,358 @@
   <main>
     <section class="section wrap">
       <div class="section-head">
-        <h2 data-zh="战斗规则与快捷按钮分享" data-en="Battle Rules &amp; Shortcut Presets">战斗规则与快捷按钮分享</h2>
-        <p data-zh="精选与社区分享的条件积木预设，点击积木右上角「复制 JSON」即可在 HV Pocket 中一键导入。"
-           data-en="Curated and community-shared condition block presets. Click 'Copy JSON' at the top-right of any block to import it into HV Pocket.">
-          精选与社区分享的条件积木预设，点击积木右上角「复制 JSON」即可在 HV Pocket 中一键导入。
+        <h2 data-zh="脚本配置与战斗规则推荐" data-en="Battle Scripts &amp; Rule Presets">脚本配置与战斗规则推荐</h2>
+        <p data-zh="精选 E-Hentai 论坛社区口碑极佳的 JPX 战斗策略配置（支持导入 HV Pocket 与网页 JPX）。点击任意配置条可展开预览 1:1 积木逻辑，下载按钮直跳论坛原帖支持原作者。"
+           data-en="Curated community JPX battle strategy presets from the E-Hentai Forums. Click any item to preview its condition blocks; download buttons go directly to the original forum post.">
+          精选 E-Hentai 论坛社区口碑极佳的 JPX 战斗策略配置（支持导入 HV Pocket 与网页 JPX）。点击任意配置条可展开预览 1:1 积木逻辑，下载按钮直跳论坛原帖支持原作者。
         </p>
       </div>
 
-      <!-- 后续新增规则分享时，直接在此处粘贴：
-      <script type="application/json" class="hv-rule-json">
-      { ... APP 导出的规则 JSON ... }
-      </script>
-      -->
-      <div class="guide-block" style="text-align:center;padding:40px 24px;">
-        <p style="margin:0;color:var(--muted);"
-           data-zh="🚧 规则预设整理中，敬请期待！欢迎前往 Telegram 交流群投稿你的实用积木。"
-           data-en="🚧 Presets coming soon! Feel free to share your favorite rule blocks in our Telegram group.">
-          🚧 规则预设整理中，敬请期待！欢迎前往 Telegram 交流群投稿你的实用积木。
-        </p>
+      <div class="guide-article">
+        <!-- 一、作者总览 -->
+        <article class="guide-block" id="overview">
+          <h2 data-zh="🌟 社区精选作者总览" data-en="🌟 Featured Community Rule Authors">🌟 社区精选作者总览</h2>
+          <p>
+            以下两位均为 E-Hentai 论坛 <a href="https://forums.e-hentai.org/index.php?showtopic=290507" target="_blank" rel="noopener noreferrer">[Script] jpx（主题 290507）</a> 社区规则区收录的活跃规则作者（非 JPX 脚本本体作者）。配置会持续更新，下载前建议点进原帖核对最新附件日期。
+          </p>
+
+          <div class="guide-table-wrap">
+            <table class="guide-table">
+              <thead>
+                <tr>
+                  <th>群友称呼</th>
+                  <th>论坛原作者</th>
+                  <th>定位</th>
+                  <th>覆盖流派</th>
+                  <th>原帖入口</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>狗头哥</strong></td>
+                  <td><a href="https://forums.e-hentai.org/index.php?showuser=5965189" target="_blank" rel="noopener noreferrer"><strong>l13763824039</strong> ↗</a></td>
+                  <td>通用 / 开荒向，覆盖面最广</td>
+                  <td>1H / 2H 过渡、1H Mage、DW Mage、Staff、Battlecaster</td>
+                  <td>
+                    <a href="https://forums.e-hentai.org/index.php?s=&showtopic=290507&view=findpost&p=6813107" target="_blank" rel="noopener noreferrer">法师/法杖帖 ↗</a> ·
+                    <a href="https://forums.e-hentai.org/index.php?s=&showtopic=290507&view=findpost&p=6881170" target="_blank" rel="noopener noreferrer">1H/2H 帖 ↗</a>
+                  </td>
+                </tr>
+                <tr>
+                  <td><strong>qiao 姐</strong></td>
+                  <td><a href="https://forums.e-hentai.org/index.php?showuser=6927435" target="_blank" rel="noopener noreferrer"><strong>qiaolie</strong> ↗</a></td>
+                  <td>高配法杖，偏后期终局</td>
+                  <td>永久区 Staff Arena、Staff Battle1000（风系无 IMP / 保守 IMP）</td>
+                  <td>
+                    <a href="https://forums.e-hentai.org/index.php?showtopic=257252&view=findpost&p=6979393" target="_blank" rel="noopener noreferrer">最新 Battle1000 ↗</a> ·
+                    <a href="https://forums.e-hentai.org/index.php?showtopic=257252&view=findpost&p=6882652" target="_blank" rel="noopener noreferrer">Staff Arena ↗</a>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <!-- 二、狗头哥（l13763824039） -->
+        <article class="guide-block" id="l137">
+          <h2>🐶 狗头哥（<a href="https://forums.e-hentai.org/index.php?showuser=5965189" target="_blank" rel="noopener noreferrer">l13763824039</a>）配置合集</h2>
+          <p>
+            定位偏<strong>通用与开荒过渡</strong>，覆盖 310 级前 1H/2H 物理以及异世界/永久区 1H Mage、DW Mage、Staff 规则。点击条目可展开预览积木，下载直达论坛原帖附件：
+            <a href="https://forums.e-hentai.org/index.php?s=&showtopic=290507&view=findpost&p=6813107" target="_blank" rel="noopener noreferrer">法师/斗法/法杖帖 ↗</a> ·
+            <a href="https://forums.e-hentai.org/index.php?s=&showtopic=290507&view=findpost&p=6881170" target="_blank" rel="noopener noreferrer">1H/2H 帖 ↗</a>
+          </p>
+
+          <h3>⚔️ 物理过渡（1H / 2H）</h3>
+          <div class="preset-list">
+            <details class="preset-drawer">
+              <summary>
+                <div class="preset-meta">
+                  <div class="preset-title-row"><span class="preset-chevron">▶</span><code class="preset-file">cfgBattle_Isekai_OneHanded_General20260629.txt</code></div>
+                  <p class="preset-desc">1H 通用：即插即用，1–310 级按等级全自动配置，任意战斗可用；310 级后保证简单战斗安全（转法前过渡用）</p>
+                </div>
+                <div class="preset-actions">
+                  <a class="preset-dl-btn" href="https://forums.e-hentai.org/index.php?act=Attach&type=post&id=194412" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">前往论坛下载 ↗</a>
+                </div>
+              </summary>
+              <div class="preset-body">
+                <p class="preset-preview-tip">🧱 积木预览（只读 · 如需导入请点击右上角「前往论坛下载」获取原帖 .txt 文件）</p>
+                <div class="hv-rule-embed" data-src="./data/194412.json" data-readonly="true" data-expanded="true"></div>
+              </div>
+            </details>
+
+            <details class="preset-drawer">
+              <summary>
+                <div class="preset-meta">
+                  <div class="preset-title-row"><span class="preset-chevron">▶</span><code class="preset-file">cfgBattle_Isekai_TwoHanded_General20260621.txt</code></div>
+                  <p class="preset-desc">2H 通用：主打简单战斗与低难度 IW / 塔楼；需带虚空伤害，战锤最稳</p>
+                </div>
+                <div class="preset-actions">
+                  <a class="preset-dl-btn" href="https://forums.e-hentai.org/index.php?act=Attach&type=post&id=194078" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">前往论坛下载 ↗</a>
+                </div>
+              </summary>
+              <div class="preset-body">
+                <p class="preset-preview-tip">🧱 积木预览（只读 · 如需导入请点击右上角「前往论坛下载」获取原帖 .txt 文件）</p>
+                <div class="hv-rule-embed" data-src="./data/194078.json" data-readonly="true" data-expanded="true"></div>
+              </div>
+            </details>
+          </div>
+
+          <h3>🧙 单手法 / 法杖 / 双持法（法师向）</h3>
+          <div class="preset-list">
+            <details class="preset-drawer">
+              <summary>
+                <div class="preset-meta">
+                  <div class="preset-title-row"><span class="preset-chevron">▶</span><code class="preset-file">cfgBattle_Isekai_1H_Mage_General_20260525.txt</code></div>
+                  <p class="preset-desc">异世界 1H Mage 通用（较 0414 版更新；不含塔楼规则）</p>
+                </div>
+                <div class="preset-actions">
+                  <a class="preset-dl-btn" href="https://forums.e-hentai.org/index.php?act=Attach&type=post&id=193147" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">前往论坛下载 ↗</a>
+                </div>
+              </summary>
+              <div class="preset-body">
+                <p class="preset-preview-tip">🧱 积木预览（只读 · 如需导入请点击右上角「前往论坛下载」获取原帖 .txt 文件）</p>
+                <div class="hv-rule-embed" data-src="./data/193147.json" data-readonly="true" data-expanded="true"></div>
+              </div>
+            </details>
+
+            <details class="preset-drawer">
+              <summary>
+                <div class="preset-meta">
+                  <div class="preset-title-row"><span class="preset-chevron">▶</span><code class="preset-file">cfgBattle_1H_Mage_General20260414_version_fixed.txt</code></div>
+                  <p class="preset-desc">1H Mage 通用（修正导入版本号错误）</p>
+                </div>
+                <div class="preset-actions">
+                  <a class="preset-dl-btn" href="https://forums.e-hentai.org/index.php?act=Attach&type=post&id=192897" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">前往论坛下载 ↗</a>
+                </div>
+              </summary>
+              <div class="preset-body">
+                <p class="preset-preview-tip">🧱 积木预览（只读 · 如需导入请点击右上角「前往论坛下载」获取原帖 .txt 文件）</p>
+                <div class="hv-rule-embed" data-src="./data/192897.json" data-readonly="true" data-expanded="true"></div>
+              </div>
+            </details>
+
+            <details class="preset-drawer">
+              <summary>
+                <div class="preset-meta">
+                  <div class="preset-title-row"><span class="preset-chevron">▶</span><code class="preset-file">cfgBattle_Battlecaster_General20260330.txt</code></div>
+                  <p class="preset-desc">Battlecaster / 1H Mage 系列，含永久区 IW 逻辑</p>
+                </div>
+                <div class="preset-actions">
+                  <a class="preset-dl-btn" href="https://forums.e-hentai.org/index.php?act=Attach&type=post&id=191881" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">前往论坛下载 ↗</a>
+                </div>
+              </summary>
+              <div class="preset-body">
+                <p class="preset-preview-tip">🧱 积木预览（只读 · 如需导入请点击右上角「前往论坛下载」获取原帖 .txt 文件）</p>
+                <div class="hv-rule-embed" data-src="./data/191881.json" data-readonly="true" data-expanded="true"></div>
+              </div>
+            </details>
+
+            <details class="preset-drawer">
+              <summary>
+                <div class="preset-meta">
+                  <div class="preset-title-row"><span class="preset-chevron">▶</span><code class="preset-file">cfgBattle_Isekai_1H_Mage_Battle1000_20260614.txt</code></div>
+                  <p class="preset-desc">异世界 1H Mage Battle1000 专用</p>
+                </div>
+                <div class="preset-actions">
+                  <a class="preset-dl-btn" href="https://forums.e-hentai.org/index.php?act=Attach&type=post&id=193834" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">前往论坛下载 ↗</a>
+                </div>
+              </summary>
+              <div class="preset-body">
+                <p class="preset-preview-tip">🧱 积木预览（只读 · 如需导入请点击右上角「前往论坛下载」获取原帖 .txt 文件）</p>
+                <div class="hv-rule-embed" data-src="./data/193834.json" data-readonly="true" data-expanded="true"></div>
+              </div>
+            </details>
+
+            <details class="preset-drawer">
+              <summary>
+                <div class="preset-meta">
+                  <div class="preset-title-row"><span class="preset-chevron">▶</span><code class="preset-file">cfgBattle_Isekai_1H_Mage_Item20260614.txt</code></div>
+                  <p class="preset-desc">异世界 1H Mage 道具界（IW）专用</p>
+                </div>
+                <div class="preset-actions">
+                  <a class="preset-dl-btn" href="https://forums.e-hentai.org/index.php?act=Attach&type=post&id=193836" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">前往论坛下载 ↗</a>
+                </div>
+              </summary>
+              <div class="preset-body">
+                <p class="preset-preview-tip">🧱 积木预览（只读 · 如需导入请点击右上角「前往论坛下载」获取原帖 .txt 文件）</p>
+                <div class="hv-rule-embed" data-src="./data/193836.json" data-readonly="true" data-expanded="true"></div>
+              </div>
+            </details>
+
+            <details class="preset-drawer">
+              <summary>
+                <div class="preset-meta">
+                  <div class="preset-title-row"><span class="preset-chevron">▶</span><code class="preset-file">cfgBattle_Isekai_1H_Mage_Tower20260614.txt</code></div>
+                  <p class="preset-desc">异世界 1H Mage 塔楼专用（需与通用版分开导入）</p>
+                </div>
+                <div class="preset-actions">
+                  <a class="preset-dl-btn" href="https://forums.e-hentai.org/index.php?act=Attach&type=post&id=193837" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">前往论坛下载 ↗</a>
+                </div>
+              </summary>
+              <div class="preset-body">
+                <p class="preset-preview-tip">🧱 积木预览（只读 · 如需导入请点击右上角「前往论坛下载」获取原帖 .txt 文件）</p>
+                <div class="hv-rule-embed" data-src="./data/193837.json" data-readonly="true" data-expanded="true"></div>
+              </div>
+            </details>
+
+            <details class="preset-drawer">
+              <summary>
+                <div class="preset-meta">
+                  <div class="preset-title-row"><span class="preset-chevron">▶</span><code class="preset-file">cfgBattle_Persistent_1H_Mage_Item20260614.txt</code></div>
+                  <p class="preset-desc">永久区 1H Mage 道具界专用</p>
+                </div>
+                <div class="preset-actions">
+                  <a class="preset-dl-btn" href="https://forums.e-hentai.org/index.php?act=Attach&type=post&id=193840" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">前往论坛下载 ↗</a>
+                </div>
+              </summary>
+              <div class="preset-body">
+                <p class="preset-preview-tip">🧱 积木预览（只读 · 如需导入请点击右上角「前往论坛下载」获取原帖 .txt 文件）</p>
+                <div class="hv-rule-embed" data-src="./data/193840.json" data-readonly="true" data-expanded="true"></div>
+              </div>
+            </details>
+
+            <details class="preset-drawer">
+              <summary>
+                <div class="preset-meta">
+                  <div class="preset-title-row"><span class="preset-chevron">▶</span><code class="preset-file">cfgBattle_Persistent_Staff_General20260614.txt</code></div>
+                  <p class="preset-desc">永久区法杖通用</p>
+                </div>
+                <div class="preset-actions">
+                  <a class="preset-dl-btn" href="https://forums.e-hentai.org/index.php?act=Attach&type=post&id=193839" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">前往论坛下载 ↗</a>
+                </div>
+              </summary>
+              <div class="preset-body">
+                <p class="preset-preview-tip">🧱 积木预览（只读 · 如需导入请点击右上角「前往论坛下载」获取原帖 .txt 文件）</p>
+                <div class="hv-rule-embed" data-src="./data/193839.json" data-readonly="true" data-expanded="true"></div>
+              </div>
+            </details>
+
+            <details class="preset-drawer">
+              <summary>
+                <div class="preset-meta">
+                  <div class="preset-title-row"><span class="preset-chevron">▶</span><code class="preset-file">cfgBattle_Persistent_DW_Mage_Battle1000_20260621.txt</code></div>
+                  <p class="preset-desc">永久区双持法师 Battle1000（改风格名为 <code>1H_Mage_Battle1000</code> 也可给单手法用）</p>
+                </div>
+                <div class="preset-actions">
+                  <a class="preset-dl-btn" href="https://forums.e-hentai.org/index.php?act=Attach&type=post&id=194075" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">前往论坛下载 ↗</a>
+                </div>
+              </summary>
+              <div class="preset-body">
+                <p class="preset-preview-tip">🧱 积木预览（只读 · 如需导入请点击右上角「前往论坛下载」获取原帖 .txt 文件）</p>
+                <div class="hv-rule-embed" data-src="./data/194075.json" data-readonly="true" data-expanded="true"></div>
+              </div>
+            </details>
+          </div>
+
+          <div class="guide-note">
+            <strong>原作者注意事项：</strong><br>
+            • 永久区（Persistent）规则<strong>不是给新手准备的</strong>，使用需自行评估练度；<br>
+            • 作者自己的法杖/匕首都带小型节能（省蓝）来源，如果装备没有，高难战斗可能缺蓝；<br>
+            • 异世界 1H Mage 的 <code>Tower</code> 版与 <code>General</code> 通用版是分开的，打塔楼需额外导入 Tower 版。
+          </div>
+        </article>
+
+        <!-- 三、qiao 姐（qiaolie） -->
+        <article class="guide-block" id="qiaolie">
+          <h2>🔮 qiao 姐（<a href="https://forums.e-hentai.org/index.php?showuser=6927435" target="_blank" rel="noopener noreferrer">qiaolie</a>）高配法杖合集</h2>
+          <p>
+            定位偏<strong>永久区高配终局法杖</strong>，专注 Staff Arena 与 Staff Battle1000（含风系无陷危改良版、保守陷危版，以及三 T3 顺序优化与关底 Smite 思路）。
+            来源原帖：
+            <a href="https://forums.e-hentai.org/index.php?showtopic=257252&view=findpost&p=6979393" target="_blank" rel="noopener noreferrer">2026-10 最新 Battle1000 ↗</a> ·
+            <a href="https://forums.e-hentai.org/index.php?showtopic=257252&view=findpost&p=6882652" target="_blank" rel="noopener noreferrer">Staff Arena 帖 ↗</a> ·
+            <a href="https://forums.e-hentai.org/index.php?showtopic=257252&view=findpost&p=6915414" target="_blank" rel="noopener noreferrer">三 T3 讨论与历史版 ↗</a>
+          </p>
+
+          <div class="preset-list">
+            <details class="preset-drawer">
+              <summary>
+                <div class="preset-meta">
+                  <div class="preset-title-row"><span class="preset-chevron">▶</span><code class="preset-file">cfgBattle_Persistent_Staff_Battle1000_Wind_noIMP.txt</code></div>
+                  <p class="preset-desc">2026-10 · 风系无陷危（优先 Full-Cure 完全治疗术）</p>
+                </div>
+                <div class="preset-actions">
+                  <a class="preset-dl-btn" href="https://forums.e-hentai.org/index.php?act=Attach&type=post&id=197424" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">前往论坛下载 ↗</a>
+                </div>
+              </summary>
+              <div class="preset-body">
+                <p class="preset-preview-tip">🧱 积木预览（只读 · 如需导入请点击右上角「前往论坛下载」获取原帖 .txt 文件）</p>
+                <div class="hv-rule-embed" data-src="./data/197424.json" data-readonly="true" data-expanded="true"></div>
+              </div>
+            </details>
+
+            <details class="preset-drawer">
+              <summary>
+                <div class="preset-meta">
+                  <div class="preset-title-row"><span class="preset-chevron">▶</span><code class="preset-file">cfgBattle_Persistent_Staff_Battle1000_Wind_noIMP1.txt</code></div>
+                  <p class="preset-desc">2026-10 · 风系无陷危泛用正式版（优先 Cure 治疗术）</p>
+                </div>
+                <div class="preset-actions">
+                  <a class="preset-dl-btn" href="https://forums.e-hentai.org/index.php?act=Attach&type=post&id=197425" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">前往论坛下载 ↗</a>
+                </div>
+              </summary>
+              <div class="preset-body">
+                <p class="preset-preview-tip">🧱 积木预览（只读 · 如需导入请点击右上角「前往论坛下载」获取原帖 .txt 文件）</p>
+                <div class="hv-rule-embed" data-src="./data/197425.json" data-readonly="true" data-expanded="true"></div>
+              </div>
+            </details>
+
+            <details class="preset-drawer">
+              <summary>
+                <div class="preset-meta">
+                  <div class="preset-title-row"><span class="preset-chevron">▶</span><code class="preset-file">cfgBattle_Persistent_Staff_Battle1000_imp.txt</code></div>
+                  <p class="preset-desc">2026-10 · 保守陷危（IMP）杖法 Battle1000</p>
+                </div>
+                <div class="preset-actions">
+                  <a class="preset-dl-btn" href="https://forums.e-hentai.org/index.php?act=Attach&type=post&id=197246" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">前往论坛下载 ↗</a>
+                </div>
+              </summary>
+              <div class="preset-body">
+                <p class="preset-preview-tip">🧱 积木预览（只读 · 如需导入请点击右上角「前往论坛下载」获取原帖 .txt 文件）</p>
+                <div class="hv-rule-embed" data-src="./data/197246.json" data-readonly="true" data-expanded="true"></div>
+              </div>
+            </details>
+
+            <details class="preset-drawer">
+              <summary>
+                <div class="preset-meta">
+                  <div class="preset-title-row"><span class="preset-chevron">▶</span><code class="preset-file">cfgBattle_Persistent_Staff_Arena.txt</code></div>
+                  <p class="preset-desc">2026-05 · 永久区法杖竞技场专用（修复 T1 选女学生优先级，关底用 Smite）</p>
+                </div>
+                <div class="preset-actions">
+                  <a class="preset-dl-btn" href="https://forums.e-hentai.org/index.php?act=Attach&type=post&id=193120" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">前往论坛下载 ↗</a>
+                </div>
+              </summary>
+              <div class="preset-body">
+                <p class="preset-preview-tip">🧱 积木预览（只读 · 如需导入请点击右上角「前往论坛下载」获取原帖 .txt 文件）</p>
+                <div class="hv-rule-embed" data-src="./data/193120.json" data-readonly="true" data-expanded="true"></div>
+              </div>
+            </details>
+          </div>
+
+          <div class="guide-note">
+            <strong>原作者注意事项：</strong><br>
+            • 属于<strong>高配法杖规则</strong>，需要较好的装备（DD、法杖、相位、熟练度达标）才能发挥，新手请勿直接照搬；<br>
+            • 无陷危（<code>noIMP1</code>）与保守陷危（<code>imp</code>）是两种不同取舍，建议先小试几场再定；<br>
+            • 三 T3 施法顺序会根据元素特效与怪物抗性调整（如风系先用冰特效减风抗），并非固定顺序。
+          </div>
+        </article>
+
+        <!-- 四、使用与导入说明 -->
+        <article class="guide-block" id="how-to-use">
+          <h2 data-zh="📌 导入与使用须知" data-en="📌 How to Import &amp; Use">📌 导入与使用须知</h2>
+          <ol>
+            <li><strong>下载需登录 E-Hentai 论坛</strong>：上方「前往论坛下载」直连 E-Hentai 论坛原帖附件，下载前请确保浏览器已登录论坛账号；若想获取原作者后续更新，请直接点原帖链接查看最新楼层。</li>
+            <li><strong>导入方式</strong>：在 HV Pocket 的「战斗设置 → 战斗规则 → 导入 JPX 配置」或网页 JPX 导入入口中导入对应的 <code>.txt</code> 文件（单风格文件按对应 <code>battleStyle</code> 合并，不要盲目整份覆盖）。</li>
+            <li><strong>导入后必查 3 项</strong>：确认<strong>世界（主世界 / 异世界）</strong>、<strong>战斗类型（General / Arena / Battle1000 / Tower / Item）</strong>以及<strong>技能/法术与快捷道具槽</strong>均已对应解锁。</li>
+            <li><strong>勿混叠两套规则</strong>：狗头哥配置偏通用/开荒，qiao 姐配置偏高配法杖特化，请按自身阶段二选一使用。</li>
+          </ol>
+
+          <div class="actions" style="margin-top:16px">
+            <a class="btn primary" href="https://forums.e-hentai.org/index.php?showtopic=290507" target="_blank" rel="noopener noreferrer">🔗 [Script] jpx 论坛主帖 ↗</a>
+            <a class="btn" href="https://forums.e-hentai.org/index.php?showtopic=257252" target="_blank" rel="noopener noreferrer">💬 论坛中文讨论区 ↗</a>
+            <a class="btn tg" href="https://t.me/HV_Pocket_Chat" target="_blank" rel="noopener noreferrer">✈️ 加入 Telegram 交流群 ↗</a>
+          </div>
+        </article>
       </div>
     </section>
   </main>
