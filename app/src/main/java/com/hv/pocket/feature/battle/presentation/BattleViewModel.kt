@@ -1426,6 +1426,8 @@ class BattleViewModel @Inject constructor(
                     it.text.contains("Orbital Friendship Cannon", ignoreCase = true)
                 }
             )
+            val disableSparkAlert = appPrefs.value.battleDisableSparkAlert
+            val shouldTriggerSparkAlert = newlySparked && !disableSparkAlert
             _uiState.value = _uiState.value.copy(
                 page = if (enrichedPage.isInBattle) enrichedPage else (_uiState.value.page ?: enrichedPage),
                 isLoading = false,
@@ -1436,17 +1438,16 @@ class BattleViewModel @Inject constructor(
                 isRiddle = isRiddlePage,
                 riddle = riddleData,
                 riddleImageBytes = riddleBytes,
-                showSparkAlert = if (newlySparked) true else _uiState.value.showSparkAlert,
-                // 爆火花（陨落斗篷）必须强制中断长按连击与自动化：置暂停信号后，
-                // 所有动作入口都会在弹窗关闭前拒绝执行。
-                pauseHoldSignal = if (newlySparked) System.currentTimeMillis() else _uiState.value.pauseHoldSignal,
+                showSparkAlert = if (shouldTriggerSparkAlert) true else _uiState.value.showSparkAlert,
+                // 爆火花（陨落斗篷）默认强制中断长按连击与自动化（仅在用户主动开启危险开关「关闭火花弹窗」时跳过）
+                pauseHoldSignal = if (shouldTriggerSparkAlert) System.currentTimeMillis() else _uiState.value.pauseHoldSignal,
                 latestHitPopups = nextHitPopups,
                 levelUpEvent = detectedLevelUp ?: _uiState.value.levelUpEvent,
                 friendshipCannonEvent = if (triggeredFriendshipCannon) FriendshipCannonEvent() else _uiState.value.friendshipCannonEvent,
                 ruleToast = if (spiritInsufficient) "斗气或灵力不足，无法开启灵动架势" else _uiState.value.ruleToast,
             )
-            // 爆火花是必须立刻处理的危险事件：除了弹窗，再给一段明显的长振动提醒
-            if (newlySparked) alertFeedbackPlayer.vibrateLong()
+            // 爆火花是必须立刻处理的危险事件：未关闭火花弹窗时给一段明显的长振动提醒
+            if (shouldTriggerSparkAlert) alertFeedbackPlayer.vibrateLong()
         }
     }
 

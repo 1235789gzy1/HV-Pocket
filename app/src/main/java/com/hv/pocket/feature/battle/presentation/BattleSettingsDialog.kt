@@ -124,6 +124,7 @@ fun BattleSettingsFullScreenHost(
     onSetShowMonsterHp: (Boolean) -> Unit,
     onSetShortenMonsterHpBars: (Boolean) -> Unit,
     onSetQuickBarAutoCompact: (Boolean) -> Unit = {},
+    onSetDisableSparkAlert: (Boolean) -> Unit = {},
     onSetShowLogDrawer: (Boolean) -> Unit,
     onSetShowSlot: (BattleModuleSlot, Boolean) -> Unit,
     onSetLayoutOrder: (List<BattleModuleSlot>) -> Unit,
@@ -254,6 +255,7 @@ fun BattleSettingsFullScreenHost(
                     onSetShowMonsterHp = onSetShowMonsterHp,
                     onSetShortenMonsterHpBars = onSetShortenMonsterHpBars,
                     onSetQuickBarAutoCompact = onSetQuickBarAutoCompact,
+                    onSetDisableSparkAlert = onSetDisableSparkAlert,
                     onSetShowLogDrawer = onSetShowLogDrawer,
                     onSetShowSlot = onSetShowSlot,
                     onSetLayoutOrder = onSetLayoutOrder,
@@ -483,6 +485,7 @@ private fun BattleSettingsPage(
     onSetShowMonsterHp: (Boolean) -> Unit,
     onSetShortenMonsterHpBars: (Boolean) -> Unit,
     onSetQuickBarAutoCompact: (Boolean) -> Unit = {},
+    onSetDisableSparkAlert: (Boolean) -> Unit = {},
     onSetShowLogDrawer: (Boolean) -> Unit,
     onSetShowSlot: (BattleModuleSlot, Boolean) -> Unit,
     onSetLayoutOrder: (List<BattleModuleSlot>) -> Unit,
@@ -640,6 +643,52 @@ private fun BattleSettingsPage(
                         checked = prefs.battleQuickBarAutoCompact,
                         onCheckedChange = onSetQuickBarAutoCompact,
                     )
+                    // 危险功能：关闭生命火花弹窗（标红警示）
+                    val dangerColor = MaterialTheme.colorScheme.error
+                    val isZh = com.hv.pocket.core.hv.HvDictionary.isZh(prefs.language)
+                    Surface(
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, dangerColor.copy(alpha = 0.55f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f).padding(end = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = if (isZh) "⚠️ 关闭生命火花弹窗（危险功能）" else "⚠️ Disable Spark of Life Popup (Dangerous)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = dangerColor,
+                                )
+                                Text(
+                                    text = if (isZh) {
+                                        "危险：开启后爆火花将不再弹窗、振动或中断长按/循环，极易导致未及时补救而死亡！请确保积木规则已完善爆火花处理。"
+                                    } else {
+                                        "Danger: Triggering Spark of Life will no longer show a warning popup, vibrate, or stop auto-loops. High risk of death unless your rules handle it!"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = dangerColor.copy(alpha = 0.88f),
+                                )
+                            }
+                            Switch(
+                                checked = prefs.battleDisableSparkAlert,
+                                onCheckedChange = onSetDisableSparkAlert,
+                                colors = androidx.compose.material3.SwitchDefaults.colors(
+                                    checkedThumbColor = MaterialTheme.colorScheme.onError,
+                                    checkedTrackColor = dangerColor,
+                                ),
+                            )
+                        }
+                    }
                 }
             }
         }

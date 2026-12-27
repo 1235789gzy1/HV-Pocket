@@ -1476,6 +1476,61 @@ fun BasicRulePresetsPage(
                         }
                     }
                 }
+                item(key = "community_jpx_portal") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = tr(
+                                    isZh,
+                                    "需要爬塔 / 压榨界 / 战法师等进阶配置？",
+                                    "Looking for Tower / Grindfest / Battlecaster JPX presets?",
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = tr(
+                                    isZh,
+                                    "App 内置预设定位为安全开箱即用；更多高难场景与全流派原版 JPX 配置（狗头哥 / qiao 姐），请前往官网「脚本推荐」查看积木预览并下载，随后在本页通过「导入」导入即可。",
+                                    "Built-in presets are designed for safe everyday use. For high-difficulty Tower, Grindfest, and full-build JPX configs, visit the website Presets page to preview and download, then import here.",
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                android.content.Intent(
+                                                    android.content.Intent.ACTION_VIEW,
+                                                    android.net.Uri.parse("https://1235789gzy1.github.io/HV-Pocket/presets/"),
+                                                ),
+                                            )
+                                        }
+                                    },
+                                ) {
+                                    Text(
+                                        text = tr(isZh, "打开官网脚本推荐 ↗", "Open Website Presets ↗"),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -41,65 +41,75 @@ class BattleRuleEngineTest {
                 .map { it.buildRule() }
 
     @Test
-    fun windStaffNestedRule_castsImperilFirstThenFallsThroughT3T2T1() {
+    fun windStaffNestedRule_castsImperilOnEliteThenFallsThroughT3T2T1() {
         val rules = elementalTestRules()
-        val enemyNoDebuff = BattleEnemy(name = "Goblin", hp = "1000", targetIndex = 1, effects = emptyList())
-        val enemyImperiled = BattleEnemy(
-            name = "Goblin",
-            hp = "1000",
+        val eliteNoDebuff = BattleEnemy(name = "Boss Goblin", hp = "10000", targetIndex = 1, isElite = true, effects = emptyList())
+        val trashNoDebuff = BattleEnemy(name = "Goblin", hp = "1000", targetIndex = 2, isElite = false, effects = emptyList())
+        val eliteImperiled = BattleEnemy(
+            name = "Boss Goblin",
+            hp = "10000",
             targetIndex = 1,
+            isElite = true,
             effects = listOf(BattleEffect(name = "Imperiled")),
         )
+        val buffsReady = listOf(
+            BattleEffect(name = "Arcane Focus", durationTurns = 200),
+            BattleEffect(name = "Regen", durationTurns = 200),
+        )
 
-        // 1. Target missing Imperil -> nested child rule fires Imperil
+        // 1. Elite target missing Imperil -> nested child rule fires Imperil
         val d1 = BattleRuleEngine.evaluate(
             rules,
             BattleRuleContext(
                 equippedWeapon = windStaff,
-                playerVitals = BattleVitals(hpPercent = 90),
-                selectedEnemy = enemyNoDebuff,
-                allEnemies = listOf(enemyNoDebuff),
+                playerVitals = BattleVitals(hpPercent = 90, mpPercent = 90),
+                playerEffects = buffsReady,
+                selectedEnemy = eliteNoDebuff,
+                allEnemies = listOf(eliteNoDebuff, trashNoDebuff),
                 quickSkills = sampleSkills(),
             ),
         )
         assertTrue(d1 is BattleRuleDecision.CastQuickSkill)
         assertEquals("Imperil", (d1 as BattleRuleDecision.CastQuickSkill).skill.name)
 
-        // 2. Target already Imperiled, T3 ready -> casts T3 (Storms of Njord)
-        val d2 = BattleRuleEngine.evaluate(
+        // 2. Non-elite trash mob missing Imperil -> skips Imperil and casts T3 directly on packs
+        val dTrash = BattleRuleEngine.evaluate(
             rules,
             BattleRuleContext(
                 equippedWeapon = windStaff,
-                playerVitals = BattleVitals(hpPercent = 90),
-                selectedEnemy = enemyImperiled,
-                allEnemies = listOf(enemyImperiled),
-                quickSkills = sampleSkills(t3Ready = true, t2Ready = true, t1Ready = true),
+                playerVitals = BattleVitals(hpPercent = 90, mpPercent = 90),
+                playerEffects = buffsReady,
+                selectedEnemy = trashNoDebuff,
+                allEnemies = listOf(eliteImperiled, trashNoDebuff),
+                quickSkills = sampleSkills(),
             ),
         )
-        assertEquals("Storms of Njord", (d2 as BattleRuleDecision.CastQuickSkill).skill.name)
+        assertEquals("Storms of Njord", (dTrash as BattleRuleDecision.CastQuickSkill).skill.name)
 
-        // 3. T3 on cooldown -> sequence picks T2 (Downburst)
+        // 3. Multi-enemy with T3 on cooldown -> sequence picks T2 (Downburst)
         val d3 = BattleRuleEngine.evaluate(
             rules,
             BattleRuleContext(
                 equippedWeapon = windStaff,
-                playerVitals = BattleVitals(hpPercent = 90),
-                selectedEnemy = enemyImperiled,
-                allEnemies = listOf(enemyImperiled),
+                playerVitals = BattleVitals(hpPercent = 90, mpPercent = 90),
+                playerEffects = buffsReady,
+                selectedEnemy = eliteImperiled,
+                allEnemies = listOf(eliteImperiled, trashNoDebuff),
                 quickSkills = sampleSkills(t3Ready = false, t2Ready = true, t1Ready = true),
             ),
         )
         assertEquals("Downburst", (d3 as BattleRuleDecision.CastQuickSkill).skill.name)
 
-        // 4. T3 & T2 on cooldown -> sequence picks T1 (Gale)
+        // 4. Single enemy with MP >= 20% -> saves MP by casting T1 (Gale) first
         val d4 = BattleRuleEngine.evaluate(
             rules,
             BattleRuleContext(
                 equippedWeapon = windStaff,
-                playerVitals = BattleVitals(hpPercent = 90),
-                selectedEnemy = enemyImperiled,
-                allEnemies = listOf(enemyImperiled),
-                quickSkills = sampleSkills(t3Ready = false, t2Ready = false, t1Ready = true),
+                playerVitals = BattleVitals(hpPercent = 90, mpPercent = 90),
+                playerEffects = buffsReady,
+                selectedEnemy = eliteImperiled,
+                allEnemies = listOf(eliteImperiled),
+                quickSkills = sampleSkills(t3Ready = true, t2Ready = true, t1Ready = true),
             ),
         )
         assertEquals("Gale", (d4 as BattleRuleDecision.CastQuickSkill).skill.name)
@@ -132,7 +142,8 @@ class BattleRuleEngineTest {
             targetIndex = 1,
             effects = listOf(BattleEffect(name = "Imperiled")),
         )
-        // Fire staff now matches the built-in fire mage branch
+        val enemy2 = BattleEnemy(name = "Goblin 2", hp = "1000", targetIndex = 2)
+        // Fire staff now matches the built-in fire mage branch on packs
         val fireSkills = sampleSkills() + listOf(
             QuickSkill(113, "Flames of Loki", "", isFriendly = false, isAvailable = true),
             QuickSkill(112, "Inferno", "", isFriendly = false, isAvailable = true),
@@ -142,9 +153,9 @@ class BattleRuleEngineTest {
             rules,
             BattleRuleContext(
                 equippedWeapon = fireStaff,
-                playerVitals = BattleVitals(hpPercent = 95),
+                playerVitals = BattleVitals(hpPercent = 95, mpPercent = 95),
                 selectedEnemy = enemyImperiled,
-                allEnemies = listOf(enemyImperiled),
+                allEnemies = listOf(enemyImperiled, enemy2),
                 quickSkills = fireSkills,
             ),
         )
@@ -308,16 +319,89 @@ class BattleRuleEngineTest {
             Spell(skillId = 142, name = "Downburst", iconUrl = "", isAvailable = true),
             Spell(skillId = 141, name = "Gale", iconUrl = "", isAvailable = true),
         )
+        val enemy2 = BattleEnemy(name = "Slime 2", hp = "10,000", targetIndex = 2)
         val ctx = BattleRuleContext(
             equippedWeapon = weapon,
+            playerVitals = BattleVitals(hpPercent = 90, mpPercent = 90),
             selectedEnemy = enemy,
-            allEnemies = listOf(enemy),
+            allEnemies = listOf(enemy, enemy2),
             quickSkills = quickSkills,
             spells = spells,
         )
         val decision = BattleRuleEngine.evaluate(elementalTestRules(), ctx)
         assertTrue(decision is BattleRuleDecision.CastQuickSkill)
         assertEquals("Downburst", (decision as BattleRuleDecision.CastQuickSkill).skill.name)
+    }
+
+    @Test
+    fun safeSustainAndMeleePresets_doNotSpamDraughtsOrHeartseekerAndMatchStunned() {
+        val sustainRule = BattleRuleEngine.basicPresets().first { it.id == "tpl_low_hp_auto_heal" }.buildRule()
+        val meleeRule = BattleRuleEngine.basicPresets().first { it.id == "tpl_melee_basic" }.buildRule()
+
+        val sword = EquippedWeaponSnapshot.fromRawName("Peerless Savage Wakizashi of Slaughter")
+        val stunnedEnemy = BattleEnemy(
+            name = "Goblin",
+            hp = "5000",
+            hpPercent = 80,
+            targetIndex = 1,
+            effects = listOf(BattleEffect(name = "Stunned")),
+        )
+        val activeDraughtsAndBuffs = listOf(
+            BattleEffect(name = "Regeneration", durationTurns = 40),
+            BattleEffect(name = "Replenishment", durationTurns = 40),
+            BattleEffect(name = "Refreshment", durationTurns = 40),
+            BattleEffect(name = "Heartseeker", durationTurns = 300),
+            BattleEffect(name = "Regen", durationTurns = 300),
+        )
+        val items = listOf(
+            BattleItem(ikey = "ikey_1", name = "Health Draught", skillId = 1, isAvailable = true),
+            BattleItem(ikey = "ikey_2", name = "Mana Draught", skillId = 2, isAvailable = true),
+            BattleItem(ikey = "ikey_3", name = "Spirit Draught", skillId = 3, isAvailable = true),
+            BattleItem(ikey = "ikey_4", name = "Health Elixir", skillId = 4, isAvailable = true),
+            BattleItem(ikey = "ikey_5", name = "Last Elixir", skillId = 5, isAvailable = true),
+        )
+        val skills = listOf(
+            QuickSkill(skillId = 311, name = "Heartseeker", iconUrl = "", isFriendly = true, isAvailable = true),
+            QuickSkill(skillId = 312, name = "Regen", iconUrl = "", isFriendly = true, isAvailable = true),
+            QuickSkill(skillId = 401, name = "Vital Strike", iconUrl = "", isFriendly = false, isAvailable = true),
+        )
+
+        // 1. With draughts & Heartseeker active, sustain must NOT re-drink draughts and melee must NOT re-cast Heartseeker;
+        //    instead it should fire Vital Strike on the Stunned enemy!
+        val decision = BattleRuleEngine.evaluate(
+            listOf(sustainRule, meleeRule),
+            BattleRuleContext(
+                equippedWeapon = sword,
+                battleType = BattleType.ARENA,
+                playerVitals = BattleVitals(hpPercent = 90, mpPercent = 80, spPercent = 80, overchargePercent = 100),
+                playerEffects = activeDraughtsAndBuffs,
+                selectedEnemy = stunnedEnemy,
+                allEnemies = listOf(stunnedEnemy),
+                items = items,
+                quickSkills = skills,
+            ),
+        )
+        assertTrue(decision is BattleRuleDecision.CastQuickSkill)
+        assertEquals("Vital Strike", (decision as BattleRuleDecision.CastQuickSkill).skill.name)
+
+        // 2. When HP <= 40% with only Elixirs left, safe sustain stops & alerts instead of burning Elixirs
+        val lowHpDecisions = BattleRuleEngine.evaluateAll(
+            listOf(sustainRule),
+            BattleRuleContext(
+                equippedWeapon = sword,
+                battleType = BattleType.ARENA,
+                playerVitals = BattleVitals(hpPercent = 35, mpPercent = 90, spPercent = 90),
+                playerEffects = activeDraughtsAndBuffs,
+                selectedEnemy = stunnedEnemy,
+                allEnemies = listOf(stunnedEnemy),
+                items = listOf(
+                    BattleItem(ikey = "ikey_4", name = "Health Elixir", skillId = 4, isAvailable = true),
+                    BattleItem(ikey = "ikey_5", name = "Last Elixir", skillId = 5, isAvailable = true),
+                ),
+            ),
+        )
+        assertTrue(lowHpDecisions.none { it is BattleRuleDecision.UseBattleItem })
+        assertTrue(lowHpDecisions.any { it is BattleRuleDecision.ShowGuiAlert })
     }
     @Test
     fun effectDurationCondition_treatsMissingBuffAsZeroTurns() {

@@ -53,6 +53,7 @@ object PrefKeys {
     val BATTLE_SHOW_MONSTER_HP = booleanPreferencesKey("battle_show_monster_hp")
     val BATTLE_SHORTEN_MONSTER_HP_BARS = booleanPreferencesKey("battle_shorten_monster_hp_bars")
     val BATTLE_QUICK_BAR_AUTO_COMPACT = booleanPreferencesKey("battle_quick_bar_auto_compact")
+    val BATTLE_DISABLE_SPARK_ALERT = booleanPreferencesKey("battle_disable_spark_alert")
     val BATTLE_SHOW_STATUS_BAR = booleanPreferencesKey("battle_show_status_bar")
     val BATTLE_SHOW_ENEMY_LIST = booleanPreferencesKey("battle_show_enemy_list")
     val BATTLE_SHOW_QUICK_BAR = booleanPreferencesKey("battle_show_quick_bar")
@@ -198,6 +199,8 @@ data class AppPreferences(
     val battleShowMonsterHp: Boolean = true,
     val battleShortenMonsterHpBars: Boolean = true,
     val battleQuickBarAutoCompact: Boolean = true,
+    /** 危险开关：关闭爆生命火花时的强提醒弹窗与中断（默认关闭）。 */
+    val battleDisableSparkAlert: Boolean = false,
     val battleShowStatusBar: Boolean = true,
     val battleShowEnemyList: Boolean = true,
     val battleShowQuickBar: Boolean = true,
@@ -341,6 +344,7 @@ class AppPreferencesRepository @Inject constructor(
             battleShowMonsterHp = p[PrefKeys.BATTLE_SHOW_MONSTER_HP] ?: true,
             battleShortenMonsterHpBars = p[PrefKeys.BATTLE_SHORTEN_MONSTER_HP_BARS] ?: true,
             battleQuickBarAutoCompact = p[PrefKeys.BATTLE_QUICK_BAR_AUTO_COMPACT] ?: true,
+            battleDisableSparkAlert = p[PrefKeys.BATTLE_DISABLE_SPARK_ALERT] ?: false,
             battleShowStatusBar = p[PrefKeys.BATTLE_SHOW_STATUS_BAR] ?: true,
             battleShowEnemyList = p[PrefKeys.BATTLE_SHOW_ENEMY_LIST] ?: true,
             battleShowQuickBar = p[PrefKeys.BATTLE_SHOW_QUICK_BAR] ?: true,
@@ -467,6 +471,8 @@ class AppPreferencesRepository @Inject constructor(
         context.dataStore.edit { it[PrefKeys.BATTLE_SHORTEN_MONSTER_HP_BARS] = enabled }
     suspend fun setBattleQuickBarAutoCompact(enabled: Boolean) =
         context.dataStore.edit { it[PrefKeys.BATTLE_QUICK_BAR_AUTO_COMPACT] = enabled }
+    suspend fun setBattleDisableSparkAlert(enabled: Boolean) =
+        context.dataStore.edit { it[PrefKeys.BATTLE_DISABLE_SPARK_ALERT] = enabled }
     suspend fun setBattleShowStatusBar(enabled: Boolean) =
         context.dataStore.edit { it[PrefKeys.BATTLE_SHOW_STATUS_BAR] = enabled }
     suspend fun setBattleShowEnemyList(enabled: Boolean) =
@@ -625,6 +631,7 @@ class AppPreferencesRepository @Inject constructor(
         battleShowEnemyList: Boolean,
         battleShowQuickBar: Boolean,
         battleQuickBarAutoCompact: Boolean = true,
+        battleDisableSparkAlert: Boolean = false,
         battleShowActionBar: Boolean,
         battleShowLogDrawer: Boolean,
         battleShowCustomBar: Boolean,
@@ -658,6 +665,7 @@ class AppPreferencesRepository @Inject constructor(
         p[PrefKeys.BATTLE_SHOW_ENEMY_LIST] = battleShowEnemyList
         p[PrefKeys.BATTLE_SHOW_QUICK_BAR] = battleShowQuickBar
         p[PrefKeys.BATTLE_QUICK_BAR_AUTO_COMPACT] = battleQuickBarAutoCompact
+        p[PrefKeys.BATTLE_DISABLE_SPARK_ALERT] = battleDisableSparkAlert
         p[PrefKeys.BATTLE_SHOW_ACTION_BAR] = battleShowActionBar
         p[PrefKeys.BATTLE_SHOW_LOG_DRAWER] = battleShowLogDrawer
         p[PrefKeys.BATTLE_SHOW_CUSTOM_BAR] = battleShowCustomBar

@@ -250,38 +250,69 @@ object MageDamageCalculator {
         equipPage: CharacterEquipmentPage?,
         overviewPage: CharacterOverviewPage?,
     ): MageStatSnapshot {
-        val statMap = linkedMapOf<String, String>()
-        equipPage?.statSections.orEmpty().forEach { sec: CharacterStatSection ->
-            sec.rows.forEach { (label, value) ->
-                val key = label.trim().lowercase()
-                if (key.isNotEmpty() && !statMap.containsKey(key)) {
-                    statMap[key] = value.trim()
-                }
+        // 按分组名 + 行名建立二级索引，避免 Mainhand Attack 与 Magic Attack 的 "Accuracy" / "Crit Multiplier"
+        // 以及 Damage Mitigation 与 Spell Damage Bonus 的 "Fire/Cold/Elec/Wind/Holy/Dark" 互相覆盖。
+        val sectionMap = linkedMapOf<String, LinkedHashMap<String, String>>()
+        val flatMap = linkedMapOf<String, String>()
+
+        fun putRow(sectionTitle: String, rowLabel: String, rowValue: String) {
+            val secKey = sectionTitle.trim().lowercase()
+            val rowKey = rowLabel.trim().lowercase()
+            val valStr = rowValue.trim()
+            if (rowKey.isEmpty() || valStr.isEmpty() || valStr == "-") return
+            if (secKey.isNotEmpty()) {
+                val sec = sectionMap.getOrPut(secKey) { linkedMapOf() }
+                if (!sec.containsKey(rowKey)) sec[rowKey] = valStr
+            }
+            if (!flatMap.containsKey(rowKey)) {
+                flatMap[rowKey] = valStr
             }
         }
+
+        // 装备页 #stats_scrollable 随套装切换实时变化，优先级最高
+        equipPage?.statSections.orEmpty().forEach { sec: CharacterStatSection ->
+            sec.rows.forEach { (label, value) -> putRow(sec.title, label, value) }
+        }
+        // 概览页 combatStatGroups 作为兜底
         overviewPage?.combatStatGroups.orEmpty().forEach { grp ->
-            grp.entries.forEach { entry ->
-                val key = entry.label.trim().lowercase()
-                if (key.isNotEmpty() && !statMap.containsKey(key)) {
-                    statMap[key] = entry.value.trim()
+            grp.entries.forEach { entry -> putRow(grp.title, entry.label, entry.value) }
+        }
+
+        fun lookupInSection(sectionKeyword: String, vararg rowAliases: String): Double? {
+            val secKey = sectionKeyword.lowercase()
+            val matchingSections = sectionMap.entries
+                .filter { it.key == secKey || it.key.contains(secKey) }
+                .map { it.value }
+            for (sec in matchingSections) {
+                for (a in rowAliases) {
+                    val low = a.lowercase()
+                    sec[low]?.let { parseNumber(it) }?.let { return it }
+                }
+                for (a in rowAliases) {
+                    val low = a.lowercase()
+                    sec.entries.firstOrNull { it.key.contains(low) }?.value
+                        ?.let { parseNumber(it) }?.let { return it }
                 }
             }
+            return null
         }
 
         fun lookup(vararg aliases: String): Double? {
             for (a in aliases) {
                 val low = a.lowercase()
-                statMap[low]?.let { parseNumber(it) }?.let { return it }
+                flatMap[low]?.let { parseNumber(it) }?.let { return it }
             }
             for (a in aliases) {
                 val low = a.lowercase()
-                statMap.entries.firstOrNull { it.key.contains(low) }?.value
+                flatMap.entries.firstOrNull { it.key.contains(low) }?.value
                     ?.let { parseNumber(it) }?.let { return it }
             }
             return null
         }
 
         fun lookupProf(name: String): Double {
+            // 优先使用 Effective Proficiency（包含装备与护符加成，且随套装切换实时更新）
+            lookupInSection("effective proficiency", name)?.let { return it }
             overviewPage?.magicProficiencies.orEmpty()
                 .firstOrNull { it.label.equals(name, ignoreCase = true) || it.label.contains(name, ignoreCase = true) }
                 ?.let { parseNumber(it.value) }
@@ -290,22 +321,24 @@ object MageDamageCalculator {
         }
 
         fun lookupAttr(key: String, label: String): Double {
+            // 优先使用 Effective Primary Stats（包含装备/护符/称号等有效属性）
+            lookupInSection("effective primary stats", label, key)?.let { return it }
             overviewPage?.attributes.orEmpty()
                 .firstOrNull { it.key.equals(key, ignoreCase = true) || it.name.equals(label, ignoreCase = true) }
                 ?.let { return (it.base + it.redBonus + it.blueBonus).toDouble() }
             return lookup(label) ?: 0.0
         }
 
-        // 从已穿戴装备详情中汇总元素法伤加成作为兜底（若 statSections 未拆分单元素行）
+        // 精准读取 Spell Damage Bonus 分组（绝不误读 Damage Mitigation 的抗性行）
         val elemBonuses = linkedMapOf(
-            MageElement.FIRE to (lookup("fire spell damage", "fire damage", "fire") ?: 0.0),
-            MageElement.COLD to (lookup("cold spell damage", "cold damage", "cold") ?: 0.0),
-            MageElement.ELEC to (lookup("elec spell damage", "electricity", "elec damage", "elec") ?: 0.0),
-            MageElement.WIND to (lookup("wind spell damage", "wind damage", "wind") ?: 0.0),
-            MageElement.HOLY to (lookup("holy spell damage", "holy damage", "holy") ?: 0.0),
-            MageElement.DARK to (lookup("dark spell damage", "dark damage", "dark") ?: 0.0),
+            MageElement.FIRE to (lookupInSection("spell damage bonus", "fire") ?: 0.0),
+            MageElement.COLD to (lookupInSection("spell damage bonus", "cold") ?: 0.0),
+            MageElement.ELEC to (lookupInSection("spell damage bonus", "elec", "electricity") ?: 0.0),
+            MageElement.WIND to (lookupInSection("spell damage bonus", "wind") ?: 0.0),
+            MageElement.HOLY to (lookupInSection("spell damage bonus", "holy") ?: 0.0),
+            MageElement.DARK to (lookupInSection("spell damage bonus", "dark") ?: 0.0),
         )
-        // 如果右侧表没有单列元素伤害，从已装备槽位 inlineDetail 的「Spell Damage」分组精准累加（避免与抗性分组混淆）
+        // 如果右侧表没有 Spell Damage Bonus 分组，从已装备槽位 inlineDetail 的「Spell Damage」分组精准累加
         if (elemBonuses.values.all { it == 0.0 } && equipPage != null) {
             equipPage.slots.forEach { slot ->
                 val detail = slot.inlineDetail ?: return@forEach
@@ -347,7 +380,8 @@ object MageDamageCalculator {
             }
         }
 
-        val critMultRaw = lookup("magic crit damage", "magic critical damage")
+        val critMultRaw = lookupInSection("magic attack", "crit multiplier", "magic crit damage", "critical multiplier")
+            ?: lookup("magic crit damage", "magic critical damage")
         val critMult = when {
             critMultRaw == null -> 1.5
             critMultRaw in 1.0..10.0 -> critMultRaw
@@ -358,12 +392,21 @@ object MageDamageCalculator {
             playerLevel = overviewPage?.levelNumber ?: 1,
             intelligence = lookupAttr("int", "Intelligence"),
             wisdom = lookupAttr("wis", "Wisdom"),
-            magicDamageBase = lookup("magic base damage", "spell base damage", "magic damage") ?: 0.0,
-            spellDamageBonusPct = lookup("spell damage bonus", "magic damage bonus") ?: 0.0,
-            magicAccuracy = lookup("magic accuracy", "macc") ?: 0.0,
-            magicCritChancePct = (lookup("magic crit chance", "magic critical") ?: 5.0).coerceIn(0.0, 100.0),
+            magicDamageBase = lookupInSection("magic attack", "damage bonus", "magic base damage", "spell base damage")
+                ?: lookup("magic base damage", "spell base damage", "magic damage")
+                ?: 0.0,
+            spellDamageBonusPct = lookupInSection("magic attack", "spell damage bonus", "magic damage bonus")
+                ?: 0.0,
+            magicAccuracy = lookupInSection("magic attack", "accuracy", "magic accuracy")
+                ?: lookup("magic accuracy", "macc")
+                ?: 0.0,
+            magicCritChancePct = (lookupInSection("magic attack", "crit chance", "magic crit chance")
+                ?: lookup("magic crit chance", "magic critical")
+                ?: 5.0).coerceIn(0.0, 100.0),
             magicCritDamageMult = critMult.coerceAtLeast(1.0),
-            castingSpeedPct = lookup("casting speed", "cast speed") ?: 0.0,
+            castingSpeedPct = lookupInSection("magic attack", "cast speed bonus", "casting speed", "cast speed")
+                ?: lookup("cast speed bonus", "casting speed", "cast speed")
+                ?: 0.0,
             elementalProf = lookupProf("Elemental"),
             divineProf = lookupProf("Divine"),
             forbiddenProf = lookupProf("Forbidden"),
