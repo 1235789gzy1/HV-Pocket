@@ -580,10 +580,9 @@ class AppPreferencesRepository @Inject constructor(
         p[PrefKeys.PROXY_USER]    = user
         p[PrefKeys.PROXY_PASS]    = pass
         if (scope != null) {
-            p[PrefKeys.PROXY_SCOPE] = when (scope) {
-                "hv", "eh" -> scope
-                else -> "both"
-            }
+            p[PrefKeys.PROXY_SCOPE] = com.hv.pocket.core.network.ProxyTarget.serializeScope(
+                com.hv.pocket.core.network.ProxyTarget.parseScope(scope),
+            )
         }
         if (ehBaseUrl != null) {
             p[PrefKeys.EH_BASE_URL] = AppPreferences.normalizeEhBaseUrl(ehBaseUrl)

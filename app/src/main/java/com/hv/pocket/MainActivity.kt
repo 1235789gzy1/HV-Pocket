@@ -66,6 +66,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var preferencesRepository: AppPreferencesRepository
 
+    @Inject
+    lateinit var battleWorldSession: com.hv.pocket.feature.battle.data.BattleWorldSession
+
     private lateinit var dawnHomeSessionId: String
     private val pendingEquipDeepLink = MutableStateFlow<Pair<Long, String>?>(null)
     private val pendingEnterEncounter = MutableStateFlow(false)
@@ -236,12 +239,28 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun consumeSwitchWorldIntent(intent: Intent?) {
-        val isSwitchAction = intent?.action == HentaiverseApplication.ACTION_SWITCH_WORLD
+        val action = intent?.action
+        val isPersistentAction = action == HentaiverseApplication.ACTION_SWITCH_PERSISTENT
+        val isIsekaiAction = action == HentaiverseApplication.ACTION_SWITCH_ISEKAI
+        val isLegacySwitchAction = action == HentaiverseApplication.ACTION_SWITCH_WORLD
         val hasExtra = intent?.hasExtra(HentaiverseApplication.EXTRA_TARGET_ISEKAI) == true
-        if (isSwitchAction || hasExtra) {
-            val toIsekai = intent?.getBooleanExtra(HentaiverseApplication.EXTRA_TARGET_ISEKAI, false) ?: false
+        if (isPersistentAction || isIsekaiAction || isLegacySwitchAction || hasExtra) {
+            val toIsekai = when {
+                isPersistentAction -> false
+                isIsekaiAction -> true
+                else -> {
+                    val boolVal = intent?.getBooleanExtra(HentaiverseApplication.EXTRA_TARGET_ISEKAI, false) == true
+                    val strVal = intent?.getStringExtra(HentaiverseApplication.EXTRA_TARGET_ISEKAI)
+                        ?.equals("true", ignoreCase = true) == true
+                    boolVal || strVal
+                }
+            }
             intent?.removeExtra(HentaiverseApplication.EXTRA_TARGET_ISEKAI)
-            if (isSwitchAction) intent?.action = Intent.ACTION_MAIN
+            if (isPersistentAction || isIsekaiAction || isLegacySwitchAction) {
+                intent?.action = Intent.ACTION_MAIN
+            }
+            // 强制清除战斗世界锁（避免卡在异世界战斗会话中切不回主世界）
+            battleWorldSession.clear()
             lifecycleScope.launch {
                 preferencesRepository.setIsekaiMode(toIsekai)
             }

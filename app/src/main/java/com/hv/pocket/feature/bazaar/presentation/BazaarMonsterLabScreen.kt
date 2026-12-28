@@ -1175,6 +1175,38 @@ private fun gaugeColor(percent: Int, defaultColor: Color): Color = when {
     else -> defaultColor
 }
 
+private enum class MonsterGiftCategory(val zhLabel: String, val enLabel: String) {
+    CRYSTALS("水晶与触媒", "Crystals & Catalysts"),
+    POTIONS("饮剂 / 药水 / 秘药", "Draughts, Potions & Elixirs"),
+    SCROLLS("卷轴与魔药", "Scrolls & Infusions"),
+    CRAFTING("强化材料与口粮", "Crafting & Monster Food"),
+    TROPHIES("奖杯 / 令牌 / 收藏", "Trophies, Tokens & Collectibles"),
+    OTHER("其他礼物", "Other Gifts"),
+    ;
+
+    fun label(isZh: Boolean): String = if (isZh) zhLabel else enLabel
+}
+
+private fun classifyMonsterGiftItem(rawName: String): MonsterGiftCategory {
+    val low = rawName.trim().lowercase(Locale.US)
+    return when {
+        low.contains("crystal") || low.contains("catalyst") -> MonsterGiftCategory.CRYSTALS
+        low.contains("draught") || low.contains("potion") || low.contains("elixir") ||
+            low.contains("energy drink") || low.contains("caffeinated") ||
+            low.contains("bubble-gum") || low.contains("flower vase") -> MonsterGiftCategory.POTIONS
+        low.contains("scroll") || low.contains("infusion") -> MonsterGiftCategory.SCROLLS
+        low.contains("trophy") || low.contains("token") || low.contains("figurine") ||
+            low.contains("artifact") || low.contains("figure") || low.contains("voucher") ||
+            low.contains("gift") || low.contains("stocking") -> MonsterGiftCategory.TROPHIES
+        low.contains("monster") || low.contains("happy pill") || low.contains("binding") ||
+            low.contains("shard") || low.contains("scrap") || low.contains("fragment") ||
+            low.contains("leather") || low.contains("cloth") || low.contains("wood") ||
+            low.contains("metal") || low.contains("ore") || low.contains("gem") ||
+            low.contains("essence") || low.contains("dust") || low.contains("crystal") -> MonsterGiftCategory.CRAFTING
+        else -> MonsterGiftCategory.OTHER
+    }
+}
+
 @Composable
 private fun MonsterLabSummaryDialog(
     data: MonsterLabPersistedData,
@@ -1185,174 +1217,432 @@ private fun MonsterLabSummaryDialog(
     onRequestReset: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val isZh = HvDictionary.isZh(language)
+    val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+        android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val elapsedDays = max(
         0.1,
         (System.currentTimeMillis() - data.trackingStartedAtMillis) / (1000.0 * 60.0 * 60.0 * 24.0),
     )
     var showAllMaterials by remember { mutableStateOf(false) }
+    var collapsedCategories by remember { mutableStateOf<Set<MonsterGiftCategory>>(emptySet()) }
     val totalGiftsValue = remember(data.totalItemsSummary, prices) {
         calculateItemsValue(data.totalItemsSummary, prices)
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.monsterlab_summary_dialog_title)) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                // Summary stats
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val itemsToShow = remember(data.totalItemsSummary, showAllMaterials) {
+        if (showAllMaterials) {
+            val merged = linkedMapOf<String, Int>()
+            MonsterLabParser.KNOWN_MATERIALS.forEach { merged[it] = data.totalItemsSummary[it] ?: 0 }
+            data.totalItemsSummary.forEach { (k, v) -> if (!merged.containsKey(k)) merged[k] = v }
+            merged.entries.toList()
+        } else {
+            data.totalItemsSummary.entries.sortedByDescending { it.value }
+        }
+    }
+
+    val groupedGifts = remember(itemsToShow) {
+        val buckets = linkedMapOf<MonsterGiftCategory, MutableList<Map.Entry<String, Int>>>()
+        MonsterGiftCategory.entries.forEach { buckets[it] = mutableListOf() }
+        itemsToShow.forEach { entry ->
+            buckets.getValue(classifyMonsterGiftItem(entry.key)).add(entry)
+        }
+        buckets.filterValues { it.isNotEmpty() }.map { (cat, list) ->
+            cat to list.sortedByDescending { it.value }
+        }
+    }
+
+    val allCollapsed = groupedGifts.isNotEmpty() && groupedGifts.all { it.first in collapsedCategories }
+
+    @Composable
+    fun GiftsSectionContent() {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.monsterlab_item_totals),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (groupedGifts.isNotEmpty()) {
+                    TextButton(
+                        onClick = {
+                            collapsedCategories = if (allCollapsed) {
+                                emptySet()
+                            } else {
+                                groupedGifts.map { it.first }.toSet()
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
                         Text(
-                            stringResource(R.string.monsterlab_tracking_since, dateTimeFmt.format(Date(data.trackingStartedAtMillis))),
-                            style = MaterialTheme.typography.bodySmall,
+                            text = if (allCollapsed) {
+                                if (isZh) "展开全部" else "Expand All"
+                            } else {
+                                if (isZh) "折叠全部" else "Collapse All"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
                         )
-                        Text(
-                            stringResource(
-                                R.string.monsterlab_summary_totals,
-                                data.totalGiftsCount,
-                                String.format(locale, "%.1f", elapsedDays),
-                                String.format(locale, "%.1f", data.totalGiftsCount / elapsedDays),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        if (totalGiftsValue > 0.0) {
-                            Text(
-                                text = "${stringResource(R.string.mlc_est_value_credits, formatCredits(totalGiftsValue))} · " +
-                                    stringResource(R.string.mlc_est_value_per_day, formatCredits(totalGiftsValue / elapsedDays)),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.tertiary,
-                            )
+                    }
+                }
+                TextButton(
+                    onClick = { showAllMaterials = !showAllMaterials },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        if (showAllMaterials) stringResource(R.string.monsterlab_only_received)
+                        else stringResource(R.string.monsterlab_show_all_materials),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
+        }
+
+        if (groupedGifts.isEmpty()) {
+            Text(
+                stringResource(R.string.monsterlab_no_logs_yet),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            groupedGifts.forEach { (category, entries) ->
+                val isCollapsed = category in collapsedCategories
+                val catTotalCount = entries.sumOf { it.value }
+                val catTotalValue = entries.sumOf { (name, count) ->
+                    if (count > 0) (prices[name]?.takeIf { it > 0.0 } ?: 0.0) * count else 0.0
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    collapsedCategories = if (isCollapsed) {
+                                        collapsedCategories - category
+                                    } else {
+                                        collapsedCategories + category
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(
+                                    text = if (isCollapsed) "▶" else "▼",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = category.label(isZh),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = "(${entries.size})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (catTotalValue > 0.0) {
+                                    Text(
+                                        text = stringResource(R.string.mlc_est_value_credits, formatCredits(catTotalValue)),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.tertiary,
+                                    )
+                                }
+                                Text(
+                                    text = "x$catTotalCount",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+
+                        if (!isCollapsed) {
+                            HorizontalDivider(thickness = 0.5.dp)
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                entries.forEach { (name, count) ->
+                                    val displayName = HvDictionary.item(name, language)
+                                    val itemValue = if (count > 0) (prices[name]?.takeIf { it > 0.0 } ?: 0.0) * count else 0.0
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = displayName,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            if (itemValue > 0.0) {
+                                                Text(
+                                                    text = stringResource(R.string.mlc_est_value_credits, formatCredits(itemValue)),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.tertiary,
+                                                )
+                                            }
+                                            Text(
+                                                text = "x$count",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
+            }
+        }
+    }
 
-                // Item totals
+    @Composable
+    fun LogsSectionContent() {
+        Text(
+            stringResource(R.string.monsterlab_recent_logs),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        if (data.rewardLogs.isEmpty()) {
+            Text(
+                stringResource(R.string.monsterlab_no_logs_yet),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            data.rewardLogs.take(50).forEach { entry ->
+                val itemsText = entry.items.entries.joinToString(", ") {
+                    "${it.value}x ${HvDictionary.item(it.key, language)}"
+                }
+                val entryValue = calculateItemsValue(entry.items, prices)
+                val headerText = if (entryValue > 0.0) {
+                    "${entry.utcDate} · ${entry.monsterName} (${entry.totalCount}) · " +
+                        stringResource(R.string.mlc_est_value_credits, formatCredits(entryValue))
+                } else {
+                    "${entry.utcDate} · ${entry.monsterName} (${entry.totalCount})"
+                }
+                Column(Modifier.padding(vertical = 3.dp)) {
+                    Text(
+                        headerText,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        itemsText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                HorizontalDivider(thickness = 0.5.dp)
+            }
+        }
+    }
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .fillMaxHeight(if (isLandscape) 0.92f else 0.86f),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                // 顶部固定标题栏
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        stringResource(R.string.monsterlab_item_totals),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
+                        text = stringResource(R.string.monsterlab_summary_dialog_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
                     )
-                    TextButton(onClick = { showAllMaterials = !showAllMaterials }) {
-                        Text(
-                            if (showAllMaterials) stringResource(R.string.monsterlab_only_received)
-                            else stringResource(R.string.monsterlab_show_all_materials),
-                            style = MaterialTheme.typography.labelSmall,
-                        )
+                    TextButton(
+                        onClick = onDismiss,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text(stringResource(R.string.common_close))
                     }
                 }
 
-                val itemsToShow = if (showAllMaterials) {
-                    val merged = linkedMapOf<String, Int>()
-                    MonsterLabParser.KNOWN_MATERIALS.forEach { merged[it] = data.totalItemsSummary[it] ?: 0 }
-                    data.totalItemsSummary.forEach { (k, v) -> if (!merged.containsKey(k)) merged[k] = v }
-                    merged.entries.toList()
-                } else {
-                    data.totalItemsSummary.entries.sortedByDescending { it.value }
-                }
-
-                if (itemsToShow.isEmpty()) {
-                    Text(
-                        stringResource(R.string.monsterlab_no_logs_yet),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    itemsToShow.forEach { (name, count) ->
-                        val displayName = HvDictionary.item(name, language)
-                        val itemValue = if (count > 0) (prices[name]?.takeIf { it > 0.0 } ?: 0.0) * count else 0.0
+                // 顶部固定：周期与收益汇总卡片（不随下方滚动）
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                ) {
+                    if (isLandscape) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(displayName, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                if (itemValue > 0.0) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+                                Text(
+                                    stringResource(R.string.monsterlab_tracking_since, dateTimeFmt.format(Date(data.trackingStartedAtMillis))),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Text(
+                                    stringResource(
+                                        R.string.monsterlab_summary_totals,
+                                        data.totalGiftsCount,
+                                        String.format(locale, "%.1f", elapsedDays),
+                                        String.format(locale, "%.1f", data.totalGiftsCount / elapsedDays),
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            if (totalGiftsValue > 0.0) {
+                                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
-                                        text = stringResource(R.string.mlc_est_value_credits, formatCredits(itemValue)),
+                                        text = stringResource(R.string.mlc_est_value_credits, formatCredits(totalGiftsValue)),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.tertiary,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.mlc_est_value_per_day, formatCredits(totalGiftsValue / elapsedDays)),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.tertiary,
                                     )
                                 }
-                                Text("x$count", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    } else {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                stringResource(R.string.monsterlab_tracking_since, dateTimeFmt.format(Date(data.trackingStartedAtMillis))),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.monsterlab_summary_totals,
+                                    data.totalGiftsCount,
+                                    String.format(locale, "%.1f", elapsedDays),
+                                    String.format(locale, "%.1f", data.totalGiftsCount / elapsedDays),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            if (totalGiftsValue > 0.0) {
+                                Text(
+                                    text = "${stringResource(R.string.mlc_est_value_credits, formatCredits(totalGiftsValue))} · " +
+                                        stringResource(R.string.mlc_est_value_per_day, formatCredits(totalGiftsValue / elapsedDays)),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                )
                             }
                         }
                     }
                 }
 
-                HorizontalDivider()
-
-                // Recent chronological logs
-                Text(
-                    stringResource(R.string.monsterlab_recent_logs),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                if (data.rewardLogs.isEmpty()) {
-                    Text(
-                        stringResource(R.string.monsterlab_no_logs_yet),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                // 中间可滚动主内容区：横屏双列（左分类礼物 / 右收礼日志），竖屏单列
+                if (isLandscape) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            GiftsSectionContent()
+                        }
+                        VerticalDivider(thickness = 0.5.dp)
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            LogsSectionContent()
+                        }
+                    }
                 } else {
-                    data.rewardLogs.take(30).forEach { entry ->
-                        val itemsText = entry.items.entries.joinToString(", ") {
-                            "${it.value}x ${HvDictionary.item(it.key, language)}"
-                        }
-                        val entryValue = calculateItemsValue(entry.items, prices)
-                        val headerText = if (entryValue > 0.0) {
-                            "${entry.utcDate} · ${entry.monsterName} (${entry.totalCount}) · " +
-                                stringResource(R.string.mlc_est_value_credits, formatCredits(entryValue))
-                        } else {
-                            "${entry.utcDate} · ${entry.monsterName} (${entry.totalCount})"
-                        }
-                        Column(Modifier.padding(vertical = 2.dp)) {
-                            Text(
-                                headerText,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                itemsText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        HorizontalDivider(thickness = 0.5.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        GiftsSectionContent()
+                        Spacer(Modifier.height(4.dp))
+                        HorizontalDivider()
+                        LogsSectionContent()
+                    }
+                }
+
+                // 底部固定操作栏
+                HorizontalDivider(thickness = 0.5.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = onRequestReset,
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) {
+                        Icon(Icons.Default.DeleteOutline, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.monsterlab_reset_btn))
+                    }
+                    FilledTonalButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.common_close))
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.common_close))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onRequestReset,
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            ) {
-                Icon(Icons.Default.DeleteOutline, null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.monsterlab_reset_btn))
-            }
-        },
-    )
+        }
+    }
 }
 
 @Composable

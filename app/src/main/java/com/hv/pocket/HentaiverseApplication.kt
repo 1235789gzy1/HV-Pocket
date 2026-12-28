@@ -135,6 +135,7 @@ class HentaiverseApplication : Application(), Configuration.Provider {
             val mailIntent = Intent(this, MainActivity::class.java).apply {
                 action = HvNotificationManager.ACTION_OPEN_MAIL
                 putExtra(HvNotificationManager.EXTRA_OPEN_MAIL, true)
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
             val mailShortcut = ShortcutInfo.Builder(this, "open_moogle_mail")
                 .setShortLabel(localized.getString(R.string.shortcut_mail_short))
@@ -144,8 +145,9 @@ class HentaiverseApplication : Application(), Configuration.Provider {
                 .build()
 
             val persistentIntent = Intent(this, MainActivity::class.java).apply {
-                action = ACTION_SWITCH_WORLD
+                action = ACTION_SWITCH_PERSISTENT
                 putExtra(EXTRA_TARGET_ISEKAI, false)
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
             val persistentShortcut = ShortcutInfo.Builder(this, "switch_world_persistent")
                 .setShortLabel(localized.getString(R.string.shortcut_persistent_short))
@@ -155,8 +157,9 @@ class HentaiverseApplication : Application(), Configuration.Provider {
                 .build()
 
             val isekaiIntent = Intent(this, MainActivity::class.java).apply {
-                action = ACTION_SWITCH_WORLD
+                action = ACTION_SWITCH_ISEKAI
                 putExtra(EXTRA_TARGET_ISEKAI, true)
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
             val isekaiShortcut = ShortcutInfo.Builder(this, "switch_world_isekai")
                 .setShortLabel(localized.getString(R.string.shortcut_isekai_short))
@@ -171,6 +174,8 @@ class HentaiverseApplication : Application(), Configuration.Provider {
 
     companion object {
         const val ACTION_SWITCH_WORLD = "com.hv.pocket.action.SWITCH_WORLD"
+        const val ACTION_SWITCH_PERSISTENT = "com.hv.pocket.action.SWITCH_PERSISTENT"
+        const val ACTION_SWITCH_ISEKAI = "com.hv.pocket.action.SWITCH_ISEKAI"
         const val EXTRA_TARGET_ISEKAI = "extra_target_isekai"
     }
 }
