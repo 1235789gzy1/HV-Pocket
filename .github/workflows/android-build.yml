@@ -88,34 +88,26 @@ jobs:
 
             专为 [HentaiVerse](https://hentaiverse.org) 打造的原生 Android 客户端（Kotlin + Jetpack Compose + Material 3），支持 **Android 8.0+（arm64-v8a）**。
 
-            > ⚠️ **关于「一键换装助手」的特别声明**：一键配装结果**不是绝对正确的**，受限于角色加点、护符、战斗场景与个人习惯差异，具体配装逻辑与权重仍有待实战观察和持续改进，请当作辅助参考、切勿盲信。
-
             ### ✨ 新功能与体验升级
-            - **HV 2026 装备综合评分系统**：
-              - 彻底取代原仅按 Base Roll 百分位评级的误导性 `SSS~D` 标签，接入基于 0.91 社区共识的 **33 条装备底材规则 + 33 组词缀协同加减分**，综合「底材契合 + 前后缀分级 + 品质 + 平均 Roll + 协同」透明打分并给出 `S+ / S / A / B / C / D` 评级。
-              - 列表行同时独立展示 **综合评级** 与灰底 **`Roll XX.X%`** 均值徽章，装备详情页新增 6 维度透明得分拆解卡；自动识别 `Astral / Quintessential` 等旧版收藏装备并标为 **`收藏`**。
-            - **换装助手（实验性 / 仅供参考）**：
-              - 位于「角色 → 装备」页，扫描 7 槽位后按**当前主副手与仓库最优武器**自动高亮适配流派（支持 1~310 开荒、单手盾、双手、双持、物理二天、火/冰/雷/风/圣/暗法及单手法师）。
-              - 支持日常/竞技场、塔楼/高难 IW、异世界场景与现穿/胚子模式切换，支持槽位锁定、3 件套护甲激活、法师 PF / MACC 校验、**点击单件直接与当前穿戴对比**，以及一键应用换装。
-              - ⚠️ 一键配装并非绝对正确，具体逻辑还有待观察和改进。
-            - **法师伤害计算与面板评分（HVU 同款）**：
-              - 「角色 → 装备」页新增可折叠的法师伤害计算面板，支持 13 种怪物类别、DD0~DD5、塔楼层数、IMP 与暴击开关，实时计算 PF、穿抗所需 MACC、T1/T2/T3 单发伤害与一击秒杀率。
-            - **内置战斗预设全面重构 & JPX-PLUS 社区策略商店**：
-              - 修复三长效饮剂、觅心者与眩晕状态名匹配错误；移除日常场无脑吃神秘宝石、乱烧秘药与对普通小怪逐个补陷危的问题；新增双手开荒与物理二天预设。
-              - 预设页新增 **「JPX-PLUS 商店」** 标签页，只读直连社区策略库（`MeiYongAI/JPX-PLUS-Configs`），支持主/异世界筛选、搜索、SHA-256 校验、原帖署名跳转、积木预览编辑与一键导入。
-            - **战斗设置新增「关闭生命火花弹窗」（危险功能）**：
-              - 战斗设置与通用设置中新增红色高危开关，允许高级玩家关闭生命火花触发时的强制中断弹窗（支持 JSON / WebDAV 备份同步）。
-            - **稳定版 / Beta 更新通道与结构化版本号**：
-              - 设置与关于页新增 **「更新通道」** 切换（支持自由选择仅接收稳定版，或接收 Beta 测试版与正式版）；`versionCode` 升级为结构化自动编码，Beta 版与正式版可无缝覆盖升级。
+            - **积木编辑器拖拽边缘自动滚动**：
+              - 长按拖动规则积木、条件或动作靠近屏幕顶部 / 底部边缘时，画布自动平滑滚动，跨多屏长距离调整位置更加顺手。
+            - **积木三段式「穿插插入 + 交换」与上方快捷插入**：
+              - 拖动子积木悬停到目标顶盖时，自动区分 **上 30% 插到上方 / 中间 40% 交换 / 下 30% 插到下方**（带青色穿插线提示，支持跨层级穿插并自动防循环嵌套）。
+              - 长按点选模式新增 **「↑ 插到上方 / ↓ 插到下方 / ⇄ 交换位置」** 切换，可自由滚动后一键远距离穿插；子积木菜单新增 **「➕ 在上方插入子积木」**。
+            - **怪物实验室后台收礼补弹送礼弹窗**：
+              - 后台自动巡检收到新礼物后会自动暂存未查看批次，下次进入怪物实验室时自动补弹完整送礼详情与集市估值弹窗，不再因后台提前收礼而错过开箱体验。
 
             ### 🐛 问题修复
-            - **修复法师面板 MACC 始终为 0 的问题**：改为按装备页 `#stats_scrollable` 分组精确读取 `Magic Attack`、`Spell Damage Bonus`、`Effective Primary Stats` 与 `Effective Proficiency`，同步修正基础魔伤、法暴倍率、单元素法伤及换装助手 MACC 基线。
+            - **修复装备详情偶发提示「缺少装备密钥」**：
+              - 修复军械库 / 系统商店流式加载中断后缓存丢失 `dynjs` 链接的问题；点开装备详情时支持先查多级缓存、缺失时按需补拉 `dynjs` 获取密钥与属性，不再直接报错。
+            - **修复规则编辑器三长效饮剂状态图标错配**：
+              - 修正 `Regeneration`（生命饮剂）误显示为 `Regen`（细胞活化）图标的问题，三长效饮剂现已准确显示官方三色药水瓶图标。
 
             ### 安装说明
             - 推荐直接下载已签名的 **arm64-v8a Release APK** 安装（支持 Android 8.0 及以上设备）。
             - **包名变更提示**：本应用已更名为 **HV Pocket**（`applicationId = com.hv.pocket`），原 **HentaiverseAPP** 老用户请先在设置中通过 JSON / WebDAV 导出备份，安装 HV Pocket 后再导入恢复（数据与账号配置完全兼容）。
 
-            [官方网站与教程](https://1235789gzy1.github.io/HV-Pocket/) · [HV 贴吧](https://tieba.baidu.com/f?kw=hv%E7%BD%91%E9%A1%B5%E6%B8%B8%E6%88%8F) · [Telegram 频道](https://t.me/HV_Pocket) · [中文说明](https://github.com/1235789gzy1/HV-Pocket/blob/${{ github.ref_name }}/README.zh-CN.md) · [English README](https://github.com/1235789gzy1/HV-Pocket/blob/${{ github.ref_name }}/README.md)
+            [官方网站与教程](https://1235789gzy1.github.io/HV-Pocket/) · [HV 贴吧](https://tieba.baidu.com/f?kw=hv%E7%BD%91%E9%A1%B5%E6%B8%B8%E6%88%8F) · [Telegram 频道](https://t.me/HV_Pocket) · [Telegram 交流群](https://t.me/HV_Pocket_Chat) · [中文说明](https://github.com/1235789gzy1/HV-Pocket/blob/${{ github.ref_name }}/README.zh-CN.md) · [English README](https://github.com/1235789gzy1/HV-Pocket/blob/${{ github.ref_name }}/README.md)
           files: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk

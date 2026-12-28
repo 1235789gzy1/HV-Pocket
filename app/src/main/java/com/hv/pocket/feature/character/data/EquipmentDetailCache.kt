@@ -48,6 +48,10 @@ class EquipmentDetailCache @Inject constructor(
     fun get(equipId: Long, equipKey: String?): EquipmentDetail? {
         val key = equipKey.orEmpty()
         val worldTag = if (currentWorldIsekai) "isk" else "per"
-        return map["$worldTag:$equipId:$key"] ?: map["$worldTag:$equipId:"]
+        val otherTag = if (currentWorldIsekai) "per" else "isk"
+        return map["$worldTag:$equipId:$key"]
+            ?: map["$worldTag:$equipId:"]
+            // 若显式提供了 equipKey，则 eid+key 全局唯一，冷启动世界标志尚未同步完成时也可安全回退命中
+            ?: if (key.isNotBlank()) map["$otherTag:$equipId:$key"] else null
     }
 }

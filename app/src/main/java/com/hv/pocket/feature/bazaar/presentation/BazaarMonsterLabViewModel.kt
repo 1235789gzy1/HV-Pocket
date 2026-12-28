@@ -147,8 +147,22 @@ class BazaarMonsterLabViewModel @Inject constructor(
     private val _giftPopupBatches = MutableStateFlow<List<MonsterGiftBatch>>(emptyList())
     val giftPopupBatches: StateFlow<List<MonsterGiftBatch>> = _giftPopupBatches.asStateFlow()
 
+    init {
+        // 后台巡检收到礼物时会将批次暂存在 unviewedGiftBatches；打开怪物实验室时自动补弹送礼弹窗
+        viewModelScope.launch {
+            repository.data.collect { persisted ->
+                if (persisted.unviewedGiftBatches.isNotEmpty() && _giftPopupBatches.value.isEmpty()) {
+                    _giftPopupBatches.value = persisted.unviewedGiftBatches
+                }
+            }
+        }
+    }
+
     fun dismissGiftPopup() {
         _giftPopupBatches.value = emptyList()
+        viewModelScope.launch {
+            repository.clearUnviewedGiftBatches()
+        }
     }
 
     private var batchJob: Job? = null

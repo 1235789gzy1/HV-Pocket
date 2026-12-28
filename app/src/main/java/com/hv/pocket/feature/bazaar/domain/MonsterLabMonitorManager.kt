@@ -171,7 +171,7 @@ class MonsterLabMonitorManager @Inject constructor(
 
             val now = System.currentTimeMillis()
             val prevHash = monsterLabRepository.data.first().lastPopupHash
-            monsterLabRepository.applyParsedPage(parsed, nowMillis = now)
+            monsterLabRepository.applyParsedPage(parsed, nowMillis = now, markUnviewed = true)
 
             prefsStore.edit().putLong(KEY_LAST_CHECKED, now).apply()
 

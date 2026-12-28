@@ -115,6 +115,7 @@ class BazaarArmoryViewModel @Inject constructor(
      */
     private data class CachedArmoryPage(
         val page: ArmoryListPage,
+        val pendingDynUrls: List<String> = emptyList(),
         val cachedAtMillis: Long,
     )
 
@@ -184,30 +185,41 @@ class BazaarArmoryViewModel @Inject constructor(
         setShopQualityFilter(emptySet())
     }
 
-    private fun getCachedPage(screen: ArmoryScreenTab, filter: ArmoryFilter): ArmoryListPage? {
-        if (screen == ArmoryScreenTab.PURCHASE) {
+    private fun getCachedPage(screen: ArmoryScreenTab, filter: ArmoryFilter): CachedArmoryPage? {
+        val raw = if (screen == ArmoryScreenTab.PURCHASE) {
             val shopEntry = sharedShopPageCache[currentIsIsekai to filter]
-            if (shopEntry != null) {
-                if (System.currentTimeMillis() - shopEntry.cachedAtMillis <= SHOP_CACHE_WINDOW_MS) {
-                    return shopEntry.page
-                }
+            if (shopEntry != null && System.currentTimeMillis() - shopEntry.cachedAtMillis > SHOP_CACHE_WINDOW_MS) {
                 sharedShopPageCache.remove(currentIsIsekai to filter)
-            }
-            return null
+                null
+            } else shopEntry
+        } else {
+            val key = Triple(currentIsIsekai, screen, filter)
+            val entry = sharedArmoryPageCache[key]
+            if (entry != null && System.currentTimeMillis() - entry.cachedAtMillis > CACHE_WINDOW_MS) {
+                sharedArmoryPageCache.remove(key)
+                null
+            } else entry
+        } ?: return null
+        // 命中页面缓存时顺便用最新的内存详情缓存回填（避免之前未拉完 dynjs 的条目继续缺 equipKey）
+        val rehydrated = hydrateAndCacheDetails(raw.page)
+        val remainingDynUrls = if (rehydrated.items.any { it.inlineDetail == null || it.equipKey.isNullOrBlank() }) {
+            raw.pendingDynUrls
+        } else {
+            emptyList()
         }
-        val key = Triple(currentIsIsekai, screen, filter)
-        val entry = sharedArmoryPageCache[key] ?: return null
-        if (System.currentTimeMillis() - entry.cachedAtMillis > CACHE_WINDOW_MS) {
-            sharedArmoryPageCache.remove(key)
-            return null
-        }
-        return entry.page
+        return raw.copy(page = rehydrated, pendingDynUrls = remainingDynUrls)
     }
 
-    private fun putCachedPage(screen: ArmoryScreenTab, filter: ArmoryFilter, page: ArmoryListPage) {
+    private fun putCachedPage(
+        screen: ArmoryScreenTab,
+        filter: ArmoryFilter,
+        page: ArmoryListPage,
+        pendingDynUrls: List<String> = emptyList(),
+    ) {
         if (!page.isLoggedIn) return
         val cached = CachedArmoryPage(
             page = page.copy(filter = filter),
+            pendingDynUrls = pendingDynUrls,
             cachedAtMillis = System.currentTimeMillis(),
         )
         if (screen == ArmoryScreenTab.PURCHASE) {
@@ -335,7 +347,7 @@ class BazaarArmoryViewModel @Inject constructor(
             if (!forceRefresh) {
                 getCachedPage(screen, filter)?.let { cached ->
                     _uiState.update { it.copy(categoryLoadDone = 0, categoryLoadTotal = 0) }
-                    applyLoadedPage(cached, filter, pendingDynUrls = emptyList())
+                    applyLoadedPage(cached.page, filter, pendingDynUrls = cached.pendingDynUrls)
                     return@launch
                 }
             }
@@ -351,7 +363,9 @@ class BazaarArmoryViewModel @Inject constructor(
                 loadAllCategoriesStreaming(screen, forceRefresh = forceRefresh)
                 return@launch
             }
-            val result = fetchListPageFast(screen, filter)?.also { putCachedPage(screen, filter, it.page) }
+            val result = fetchListPageFast(screen, filter)?.also {
+                putCachedPage(screen, filter, it.page, pendingDynUrls = it.pendingDynUrls)
+            }
             if (result == null) {
                 _uiState.update {
                     it.copy(isLoading = false, errorMessage = "加载军械库失败")
@@ -478,7 +492,12 @@ class BazaarArmoryViewModel @Inject constructor(
                         )
                     }
                     if (updatedPage != null && updatedPage.screen == screen && updatedPage.filter == filter) {
-                        putCachedPage(screen, filter, updatedPage)
+                        val remainUrls = if (isDone && updatedPage.items.none { it.inlineDetail == null || it.equipKey.isNullOrBlank() }) {
+                            emptyList()
+                        } else {
+                            pendingDynUrls
+                        }
+                        putCachedPage(screen, filter, updatedPage, pendingDynUrls = remainUrls)
                     }
                     cur.copy(
                         page = updatedPage ?: cur.page,
@@ -567,7 +586,7 @@ class BazaarArmoryViewModel @Inject constructor(
         return withContext(Dispatchers.Default) {
             val base = armoryParser.parseArmoryListPage(res.body, screen, filter, emptyMap())
             val hydrated = hydrateAndCacheDetails(base)
-            val needsDyn = hydrated.items.any { it.inlineDetail == null }
+            val needsDyn = hydrated.items.any { it.inlineDetail == null || it.equipKey.isNullOrBlank() }
             val dynUrls = if (needsDyn) equipmentParser.extractDynJsUrls(res.body).distinct() else emptyList()
             FetchedArmoryResult(page = hydrated, pendingDynUrls = dynUrls)
         }
@@ -578,12 +597,18 @@ class BazaarArmoryViewModel @Inject constructor(
             sharedShopDetailCache.clear()
         }
         val hydrated = page.items.map { row ->
-            val detail = row.inlineDetail ?: sharedShopDetailCache[row.equipId]
+            val detail = row.inlineDetail
+                ?: sharedShopDetailCache[row.equipId]
+                ?: detailCache.get(row.equipId, row.equipKey)
             if (row.inlineDetail != null) {
                 sharedShopDetailCache[row.equipId] = row.inlineDetail
+                detailCache.put(row.inlineDetail)
             }
-            if (detail != null && row.inlineDetail == null) {
-                row.copy(inlineDetail = detail, equipKey = row.equipKey ?: detail.equipKey)
+            if (detail != null && (row.inlineDetail == null || row.equipKey.isNullOrBlank())) {
+                row.copy(
+                    inlineDetail = row.inlineDetail ?: detail,
+                    equipKey = row.equipKey?.takeIf { it.isNotBlank() } ?: detail.equipKey,
+                )
             } else {
                 row
             }
@@ -626,14 +651,19 @@ class BazaarArmoryViewModel @Inject constructor(
         }
         val pagesByFilter = linkedMapOf<ArmoryFilter, ArmoryListPage>()
         val toFetch = mutableListOf<ArmoryFilter>()
+        val dynUrlSet = linkedSetOf<String>()
         for (f in filters) {
             val cached = if (!forceRefresh) getCachedPage(screen, f) else null
-            if (cached != null) pagesByFilter[f] = cached else toFetch += f
+            if (cached != null) {
+                pagesByFilter[f] = cached.page
+                dynUrlSet.addAll(cached.pendingDynUrls)
+            } else {
+                toFetch += f
+            }
         }
 
         val totalCats = filters.size
         var loadedCats = pagesByFilter.size
-        val dynUrlSet = linkedSetOf<String>()
 
         fun buildMergedPage(): ArmoryListPage? {
             val ordered = filters.mapNotNull { pagesByFilter[it] }
@@ -693,12 +723,12 @@ class BazaarArmoryViewModel @Inject constructor(
                 if (body != null) {
                     val (parsed, urls) = withContext(Dispatchers.Default) {
                         val p = hydrateAndCacheDetails(armoryParser.parseArmoryListPage(body, screen, f, emptyMap()))
-                        val u = if (p.items.any { it.inlineDetail == null }) {
+                        val u = if (p.items.any { it.inlineDetail == null || it.equipKey.isNullOrBlank() }) {
                             equipmentParser.extractDynJsUrls(body)
                         } else emptyList()
                         p to u
                     }
-                    putCachedPage(screen, f, parsed)
+                    putCachedPage(screen, f, parsed, pendingDynUrls = urls)
                     pagesByFilter[f] = parsed
                     dynUrlSet.addAll(urls)
                     buildMergedPage()?.let { partial ->
@@ -729,7 +759,7 @@ class BazaarArmoryViewModel @Inject constructor(
             return@coroutineScope
         }
         val finalWithMsg = if (overrideStatusMessage != null) finalPage.copy(message = overrideStatusMessage) else finalPage
-        putCachedPage(screen, ArmoryFilter.ALL, finalPage)
+        putCachedPage(screen, ArmoryFilter.ALL, finalPage, pendingDynUrls = dynUrlSet.toList())
         _uiState.update { it.copy(categoryLoadDone = 0, categoryLoadTotal = 0) }
         applyLoadedPage(finalWithMsg, ArmoryFilter.ALL, pendingDynUrls = dynUrlSet.toList())
     }
@@ -910,7 +940,7 @@ class BazaarArmoryViewModel @Inject constructor(
                         equipmentParser.extractDynJsUrls(body).distinct()
                     } else emptyList()
                 }
-                putCachedPage(page.screen, page.filter, parsed)
+                putCachedPage(page.screen, page.filter, parsed, pendingDynUrls = dynUrls)
                 applyLoadedPage(parsed.copy(message = actionMsg), page.filter, pendingDynUrls = dynUrls)
             }
         }
@@ -1258,30 +1288,109 @@ class BazaarArmoryViewModel @Inject constructor(
     }
 
     fun openEquipmentDetail(row: ArmoryEquipRow) {
-        val inline = row.inlineDetail
-        val key = row.equipKey
-        if (inline == null && key.isNullOrBlank()) {
+        val cachedInline = row.inlineDetail
+            ?: sharedShopDetailCache[row.equipId]
+            ?: detailCache.get(row.equipId, row.equipKey)
+        val initialKey = row.equipKey?.takeIf { it.isNotBlank() }
+            ?: cachedInline?.equipKey?.takeIf { it.isNotBlank() }
+
+        // 若因流式加载尚未完成或品质过滤跳过了 dynjs，先尝试按需拉取 dynjs 补齐 equipKey 与内联详情，不直接报 no_key
+        if (cachedInline == null && initialKey.isNullOrBlank()) {
             _uiState.update {
                 it.copy(
                     detailSheetOpen = true,
-                    isLoadingDetail = false,
                     activeDetail = null,
-                    detailError = "no_key",
+                    detailError = null,
+                    isLoadingDetail = true,
                 )
+            }
+            viewModelScope.launch {
+                val curPage = _uiState.value.page
+                val candidateUrls = lastPendingDynUrls.ifEmpty {
+                    val screen = curPage?.screen ?: _uiState.value.selectedScreen
+                    val filter = curPage?.filter ?: _uiState.value.selectedFilter
+                    val fallbackUrl = buildListUrl(screen, if (filter == ArmoryFilter.ALL) ArmoryFilter.ALL else filter)
+                    val html = runCatching { httpClient.get(fallbackUrl) }.getOrNull()
+                        ?.takeIf { it.isSuccess }?.body.orEmpty()
+                    if (html.isNotBlank()) equipmentParser.extractDynJsUrls(html).distinct() else emptyList()
+                }
+                val dynMap = fetchDynEquipMapFromUrls(candidateUrls)
+                val dyn = dynMap[row.equipId]
+                val resolvedKey = dyn?.key?.takeIf { it.isNotBlank() }
+                val resolvedInline = if (dyn != null && dyn.detailHtml.isNotBlank()) {
+                    val q = if (dyn.qualityGrade > 0) EquipmentQuality.fromGrade(dyn.qualityGrade) else row.quality
+                    equipmentParser.parseDetailFragment(
+                        detailHtml = dyn.detailHtml,
+                        equipId = row.equipId,
+                        equipKey = resolvedKey,
+                        name = dyn.title.ifBlank { row.name },
+                        quality = q,
+                    ).also {
+                        sharedShopDetailCache[row.equipId] = it
+                        detailCache.put(it)
+                    }
+                } else null
+
+                if (resolvedInline == null && resolvedKey.isNullOrBlank()) {
+                    _uiState.update {
+                        it.copy(isLoadingDetail = false, activeDetail = null, detailError = "no_key")
+                    }
+                    return@launch
+                }
+                // 回写已补齐的详情与 key 到列表状态，避免下次再缺失
+                _uiState.update { cur ->
+                    val updated = cur.page?.let { p ->
+                        p.copy(
+                            items = p.items.map { item ->
+                                if (item.equipId == row.equipId) {
+                                    item.copy(
+                                        inlineDetail = resolvedInline ?: item.inlineDetail,
+                                        equipKey = resolvedKey ?: item.equipKey,
+                                    )
+                                } else item
+                            },
+                        )
+                    }
+                    cur.copy(
+                        page = updated ?: cur.page,
+                        activeDetail = resolvedInline,
+                        detailError = null,
+                        isLoadingDetail = !resolvedKey.isNullOrBlank(),
+                    )
+                }
+                if (!resolvedKey.isNullOrBlank()) {
+                    val res = httpClient.get("$BASE_URL/equip/${row.equipId}/$resolvedKey")
+                    if (!res.isSuccess) {
+                        _uiState.update {
+                            it.copy(
+                                isLoadingDetail = false,
+                                detailError = if (it.activeDetail == null) (res.errorMessage ?: "HTTP ${res.statusCode}") else null,
+                            )
+                        }
+                        return@launch
+                    }
+                    val detail = equipmentParser.parseEquipDetailPage(res.body, row.equipId, resolvedKey)
+                    sharedShopDetailCache[row.equipId] = detail
+                    detailCache.put(detail)
+                    _uiState.update {
+                        it.copy(isLoadingDetail = false, activeDetail = detail, detailError = null)
+                    }
+                }
             }
             return
         }
+
         _uiState.update {
             it.copy(
                 detailSheetOpen = true,
-                activeDetail = inline,
+                activeDetail = cachedInline,
                 detailError = null,
-                isLoadingDetail = !key.isNullOrBlank(),
+                isLoadingDetail = !initialKey.isNullOrBlank(),
             )
         }
-        if (!key.isNullOrBlank()) {
+        if (!initialKey.isNullOrBlank()) {
             viewModelScope.launch {
-                val res = httpClient.get("$BASE_URL/equip/${row.equipId}/$key")
+                val res = httpClient.get("$BASE_URL/equip/${row.equipId}/$initialKey")
                 if (!res.isSuccess) {
                     _uiState.update {
                         it.copy(
@@ -1291,7 +1400,9 @@ class BazaarArmoryViewModel @Inject constructor(
                     }
                     return@launch
                 }
-                val detail = equipmentParser.parseEquipDetailPage(res.body, row.equipId, key)
+                val detail = equipmentParser.parseEquipDetailPage(res.body, row.equipId, initialKey)
+                sharedShopDetailCache[row.equipId] = detail
+                detailCache.put(detail)
                 _uiState.update {
                     it.copy(isLoadingDetail = false, activeDetail = detail, detailError = null)
                 }

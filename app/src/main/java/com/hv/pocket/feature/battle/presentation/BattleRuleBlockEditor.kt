@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -185,9 +186,9 @@ internal val BUFF_PRESETS: List<EffectPresetOption> = listOf(
     EffectPresetOption("觅心者", "/y/e/heartseeker.png", "Heartseeker"),
     EffectPresetOption("海扁（泡泡糖）", "/y/e/kickingass.png", "Kicking Ass"),
     EffectPresetOption("御谜士的祝福", "/y/e/riddlemaster.png", "Riddlemaster's Blessing"),
-    EffectPresetOption("生命恢复", "/y/e/healthpot.png", "Health Restoration"),
-    EffectPresetOption("魔力恢复", "/y/e/manapot.png", "Mana Restoration"),
-    EffectPresetOption("灵力恢复", "/y/e/spiritpot.png", "Spirit Restoration"),
+    EffectPresetOption("生命恢复", "/y/e/healthpot.png", "Regeneration"),
+    EffectPresetOption("魔力恢复", "/y/e/manapot.png", "Replenishment"),
+    EffectPresetOption("灵力恢复", "/y/e/spiritpot.png", "Refreshment"),
     EffectPresetOption("火焰注入", "/y/e/infusion_fire.png", "Fire Infusion"),
     EffectPresetOption("冰霜缠绕", "/y/e/infusion_cold.png", "Cold Infusion"),
     EffectPresetOption("雷电缠身", "/y/e/infusion_elec.png", "Elec Infusion"),
@@ -490,10 +491,15 @@ private fun resolveEffectIconUrl(effectQuery: String): String? {
     val q = effectQuery.trim().lowercase()
     if (q.isEmpty()) return null
     val all = DEBUFF_PRESETS + BUFF_PRESETS
-    all.firstOrNull { it.label.equals(q, ignoreCase = true) }?.let { return it.iconUrl }
+    all.firstOrNull {
+        it.label.equals(q, ignoreCase = true) || it.enLabel.equals(q, ignoreCase = true)
+    }?.let { return it.iconUrl }
     val zh = BattleLogTranslator.displayEffectName(effectQuery, "zh").trim().lowercase()
     all.firstOrNull { it.label.equals(zh, ignoreCase = true) }?.let { return it.iconUrl }
     return when {
+        q == "regeneration" || zh == "生命饮剂" || zh == "生命恢复" -> "/y/e/healthpot.png"
+        q == "replenishment" || zh == "魔力饮剂" || zh == "法力饮剂" || zh == "魔力恢复" -> "/y/e/manapot.png"
+        q == "refreshment" || zh == "灵力饮剂" || zh == "灵力恢复" -> "/y/e/spiritpot.png"
         q.contains("imperil") -> "/y/e/imperil.png"
         q.contains("weaken") -> "/y/a/0333.png"
         q.contains("slow") -> "/y/a/0233.png"
@@ -501,7 +507,7 @@ private fun resolveEffectIconUrl(effectQuery: String): String? {
         q.contains("silence") -> "/y/a/0833.png"
         q.contains("blind") -> "/y/a/0933.png"
         q.contains("spark") -> "/y/e/sparklife.png"
-        q.contains("regen") -> "/y/e/regen.png"
+        q == "regen" || zh == "细胞活化" || zh == "再生" -> "/y/e/regen.png"
         q.contains("haste") -> "/y/e/haste.png"
         q.contains("shadow") -> "/y/e/shadowveil.png"
         q.contains("channel") -> "/y/e/channeling.png"
@@ -598,19 +604,35 @@ private fun ruleDragKey(source: RuleDragSource): String = when (source) {
     is RuleDragSource.Action -> "act:${source.nodeId}:${source.index}"
 }
 
+/** 积木层级落点模式：插到目标上方 / 与目标交换 / 插到目标下方。 */
+private enum class NodeDropMode {
+    INSERT_BEFORE,
+    SWAP,
+    INSERT_AFTER,
+}
+
 /** 一次拖动结束请求：把 [source] 放到 [targetKey] 所在位置。 */
-private data class RuleDropRequest(val source: RuleDragSource, val targetKey: String)
+private data class RuleDropRequest(
+    val source: RuleDragSource,
+    val targetKey: String,
+    val dropMode: NodeDropMode = NodeDropMode.SWAP,
+)
 
 /**
  * 规则积木的拖动状态（编辑页单实例）。
- * 所有可拖动块把自己 bounds 按 [ruleDragKey] 登记进来；拖动结束用「自块中心 + 位移」命中目标块。
+ * 所有可拖动块把自己 bounds 按 [ruleDragKey] 登记进来；拖动结束用当前指针屏幕坐标命中目标块，
+ * 并支持拖近视口顶部/底部自动平滑滚动与三段式落点（上 30% 插到上方 / 中间 40% 交换 / 下 30% 插到下方）。
  */
 private object RuleDragTracker {
     val bounds: MutableMap<String, androidx.compose.ui.geometry.Rect> = mutableMapOf()
     var source by mutableStateOf<RuleDragSource?>(null)
     var offsetX by mutableStateOf(0f)
     var offsetY by mutableStateOf(0f)
+    /** 当前手指在屏幕（root）坐标系中的位置，用于边缘自动滚动与落点命中。 */
+    var pointerX by mutableStateOf(0f)
+    var pointerY by mutableStateOf(0f)
     var targetKey by mutableStateOf<String?>(null)
+    var targetDropMode by mutableStateOf(NodeDropMode.SWAP)
     var dropRequest by mutableStateOf<RuleDropRequest?>(null)
     /** 每次拖放结束且实际发生过位移时递增，通知外层自动退出选中态（即使松手放回原位）。 */
     var draggedEndToken by mutableStateOf(0L)
@@ -618,9 +640,7 @@ private object RuleDragTracker {
     @Volatile
     private var suppressClickUntil: Long = 0L
 
-    /** 拖动起点的中心坐标与自身原始区域（固定值，避免块自身位移污染命中测试）。 */
-    private var startCenterX: Float = 0f
-    private var startCenterY: Float = 0f
+    /** 拖动起点的自身原始区域（固定值，避免块自身位移污染命中测试）。 */
     private var startRect: androidx.compose.ui.geometry.Rect? = null
     private var maxDragDistSq: Float = 0f
 
@@ -629,12 +649,13 @@ private object RuleDragTracker {
         offsetX = 0f
         offsetY = 0f
         targetKey = null
+        targetDropMode = NodeDropMode.SWAP
         maxDragDistSq = 0f
         val rect = bounds[ruleDragKey(src)]
         startRect = rect
         if (rect != null) {
-            startCenterX = rect.left + rect.width / 2f
-            startCenterY = rect.center.y
+            pointerX = rect.left + rect.width / 2f
+            pointerY = rect.center.y
         }
     }
 
@@ -647,17 +668,12 @@ private object RuleDragTracker {
         }
     }
 
-    /** 2D 拖动命中测试：指针仍在自身原位区域内时返回 null（松手放回原位）；否则命中面积最小的兼容目标。 */
-    fun drag(deltaX: Float, deltaY: Float): Boolean {
-        offsetX += deltaX
-        offsetY += deltaY
-        val distSq = offsetX * offsetX + offsetY * offsetY
-        if (distSq > maxDragDistSq) maxDragDistSq = distSq
+    private fun updateHitTest(): Boolean {
         val src = source ?: return false
         val selfKey = ruleDragKey(src)
-        val pt = Offset(startCenterX + offsetX, startCenterY + offsetY)
-        // 指针仍停留在原位矩形内 -> 放回原位，不触发误交换
-        val nextTarget = if (startRect?.contains(pt) == true) {
+        val pt = Offset(pointerX, pointerY)
+        // 指针仍在原位矩形内且尚未滚离原位 -> 放回原位，不触发误交换
+        val hit = if (startRect?.contains(pt) == true && maxDragDistSq < 1600f) {
             null
         } else {
             bounds.entries
@@ -666,19 +682,53 @@ private object RuleDragTracker {
                     key != selfKey && isCompatibleTarget(src, key) && rect.contains(pt)
                 }
                 .minByOrNull { (_, rect) -> rect.width * rect.height }
-                ?.key
         }
-        val changed = nextTarget != targetKey && nextTarget != null
+        val nextTarget = hit?.key
+        val nextMode = if (src is RuleDragSource.Node && hit != null) {
+            val rect = hit.value
+            val ratio = if (rect.height > 1f) ((pt.y - rect.top) / rect.height).coerceIn(0f, 1f) else 0.5f
+            when {
+                ratio < 0.30f -> NodeDropMode.INSERT_BEFORE
+                ratio > 0.70f -> NodeDropMode.INSERT_AFTER
+                else -> NodeDropMode.SWAP
+            }
+        } else {
+            NodeDropMode.SWAP
+        }
+        val changed = (nextTarget != targetKey || nextMode != targetDropMode) && nextTarget != null
         targetKey = nextTarget
+        targetDropMode = nextMode
         return changed
+    }
+
+    /** 2D 拖动命中测试。 */
+    fun drag(deltaX: Float, deltaY: Float): Boolean {
+        offsetX += deltaX
+        offsetY += deltaY
+        pointerX += deltaX
+        pointerY += deltaY
+        val distSq = offsetX * offsetX + offsetY * offsetY
+        if (distSq > maxDragDistSq) maxDragDistSq = distSq
+        return updateHitTest()
+    }
+
+    /** 自动滚动消费了 scrolledY 像素后，补偿 offsetY 使被拖动块紧跟手指，并重算落点。 */
+    fun onAutoScroll(scrolledY: Float) {
+        if (source == null || scrolledY == 0f) return
+        offsetY += scrolledY
+        startRect = startRect?.translate(0f, -scrolledY)
+        val distSq = offsetX * offsetX + offsetY * offsetY
+        if (distSq > maxDragDistSq) maxDragDistSq = distSq
+        updateHitTest()
     }
 
     fun end() {
         val src = source
         val target = targetKey
+        val mode = targetDropMode
         val wasDragged = maxDragDistSq > 256f // 实际拖动超过 16px
         if (src != null && target != null && target != ruleDragKey(src)) {
-            dropRequest = RuleDropRequest(src, target)
+            dropRequest = RuleDropRequest(src, target, mode)
         }
         if (wasDragged) {
             draggedEndToken += 1L
@@ -696,6 +746,7 @@ private object RuleDragTracker {
         offsetX = 0f
         offsetY = 0f
         targetKey = null
+        targetDropMode = NodeDropMode.SWAP
         startRect = null
         maxDragDistSq = 0f
     }
@@ -813,16 +864,74 @@ private fun swapRuleActions(root: BattleRule, nodeAId: String, nodeBId: String):
     return updateNodeById(step1, nodeBId) { it.withActions(actA) }
 }
 
-/** 拖动落点分发：把拖动的块放到命中位置上。 */
-private fun applyRuleDrop(root: BattleRule, source: RuleDragSource, targetKey: String): BattleRule {
+/** 将 [newNode] 插入到 [targetId] 所在父级中的上方或下方。 */
+private fun insertChildRelativeToTarget(
+    current: BattleRule,
+    targetId: String,
+    newNode: BattleRule,
+    insertBefore: Boolean,
+): BattleRule? {
+    val idx = current.childRules.indexOfFirst { it.id == targetId }
+    if (idx >= 0) {
+        val list = current.childRules.toMutableList()
+        val insertIdx = if (insertBefore) idx else idx + 1
+        list.add(insertIdx.coerceIn(0, list.size), newNode)
+        return current.copy(childRules = list)
+    }
+    for (i in current.childRules.indices) {
+        val updated = insertChildRelativeToTarget(current.childRules[i], targetId, newNode, insertBefore)
+        if (updated != null) {
+            val nextChildren = current.childRules.toMutableList()
+            nextChildren[i] = updated
+            return current.copy(childRules = nextChildren)
+        }
+    }
+    return null
+}
+
+/** 穿插移动：把 [sourceId] 从原位置移出，插到 [targetId] 上方或下方（支持跨层级，自动防循环嵌套）。 */
+private fun insertRuleNodeRelative(
+    root: BattleRule,
+    sourceId: String,
+    targetId: String,
+    insertBefore: Boolean,
+): BattleRule {
+    if (sourceId == targetId || sourceId == root.id) return root
+    val sourceNode = findNodeById(root, sourceId) ?: return root
+    if (isDescendant(sourceNode, targetId)) return root
+    val withoutSource = removeNodeById(root, sourceId)
+    if (targetId == withoutSource.id) {
+        val nextChildren = if (insertBefore) {
+            listOf(sourceNode) + withoutSource.childRules
+        } else {
+            withoutSource.childRules + sourceNode
+        }
+        return withoutSource.copy(childRules = nextChildren)
+    }
+    return insertChildRelativeToTarget(withoutSource, targetId, sourceNode, insertBefore) ?: root
+}
+
+/** 拖动落点分发：把拖动的块放到命中位置上（层级节点支持穿插上方/下方或交换）。 */
+private fun applyRuleDrop(
+    root: BattleRule,
+    source: RuleDragSource,
+    targetKey: String,
+    dropMode: NodeDropMode = NodeDropMode.SWAP,
+): BattleRule {
     val parts = targetKey.split(":")
     val targetType = parts.getOrNull(0)
     val targetNodeId = parts.getOrNull(1)
     val targetIndex = parts.getOrNull(2)?.toIntOrNull()
     if (targetNodeId.isNullOrBlank()) return root
     return when (source) {
-        is RuleDragSource.Node ->
-            if (targetType == "node") swapRuleNodes(root, source.nodeId, targetNodeId) else root
+        is RuleDragSource.Node -> {
+            if (targetType != "node") return root
+            when (dropMode) {
+                NodeDropMode.INSERT_BEFORE -> insertRuleNodeRelative(root, source.nodeId, targetNodeId, insertBefore = true)
+                NodeDropMode.INSERT_AFTER -> insertRuleNodeRelative(root, source.nodeId, targetNodeId, insertBefore = false)
+                NodeDropMode.SWAP -> swapRuleNodes(root, source.nodeId, targetNodeId)
+            }
+        }
         is RuleDragSource.Condition -> when (targetType) {
             "cond" -> if (targetIndex != null) {
                 swapRuleConditions(root, source.nodeId, source.index, targetNodeId, targetIndex)
@@ -930,6 +1039,11 @@ fun BattleRuleEditPage(
     var mergeTargetParentId by remember { mutableStateOf<String?>(null) }
 
     var swapSelection by remember { mutableStateOf<RuleSwapSelection?>(null) }
+    var tapNodePlacementMode by remember { mutableStateOf(NodeDropMode.INSERT_BEFORE) }
+    val editorScrollState = rememberScrollState()
+    var viewportTopY by remember { mutableStateOf(0f) }
+    var viewportBottomY by remember { mutableStateOf(0f) }
+    val edgeScrollZonePx = with(androidx.compose.ui.platform.LocalDensity.current) { 84.dp.toPx() }
     var undoStack by remember(existingRule?.id) { mutableStateOf<List<BattleRule>>(emptyList()) }
     var redoStack by remember(existingRule?.id) { mutableStateOf<List<BattleRule>>(emptyList()) }
     var recentlyLandedNodeId by remember { mutableStateOf<String?>(null) }
@@ -977,8 +1091,37 @@ fun BattleRuleEditPage(
         }
     }
 
-    // 拖动过程命中新目标时触发一次轻触觉反馈，明确告知玩家「松手即可交换」
-    LaunchedEffect(RuleDragTracker.targetKey) {
+    // 拖动过程靠近视口顶部 / 底部边缘时自动平滑滚动，方便长距离穿插与交换
+    LaunchedEffect(RuleDragTracker.source) {
+        while (RuleDragTracker.source != null) {
+            val top = viewportTopY
+            val bottom = viewportBottomY
+            if (bottom > top + edgeScrollZonePx) {
+                val py = RuleDragTracker.pointerY
+                val scrollDelta = when {
+                    py < top + edgeScrollZonePx -> {
+                        val factor = ((top + edgeScrollZonePx - py) / edgeScrollZonePx).coerceIn(0.15f, 1.5f)
+                        -(10f + 22f * factor)
+                    }
+                    py > bottom - edgeScrollZonePx -> {
+                        val factor = ((py - (bottom - edgeScrollZonePx)) / edgeScrollZonePx).coerceIn(0.15f, 1.5f)
+                        10f + 22f * factor
+                    }
+                    else -> 0f
+                }
+                if (scrollDelta != 0f) {
+                    val consumed = editorScrollState.scrollBy(scrollDelta)
+                    if (consumed != 0f) {
+                        RuleDragTracker.onAutoScroll(consumed)
+                    }
+                }
+            }
+            kotlinx.coroutines.delay(16L)
+        }
+    }
+
+    // 拖动过程命中新目标或切换穿插/交换区时触发一次轻触觉反馈
+    LaunchedEffect(RuleDragTracker.targetKey, RuleDragTracker.targetDropMode) {
         if (RuleDragTracker.source != null && RuleDragTracker.targetKey != null) {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
@@ -991,14 +1134,17 @@ fun BattleRuleEditPage(
         }
     }
 
-    // 拖动结束：按落点类型把块交换/移动到目标位置，并记录撤销栈 + 高亮落点
+    // 拖动结束：按落点类型把块穿插/交换/移动到目标位置，并记录撤销栈 + 高亮落点
     LaunchedEffect(RuleDragTracker.dropRequest) {
         val request = RuleDragTracker.dropRequest ?: return@LaunchedEffect
         RuleDragTracker.dropRequest = null
-        val targetNodeId = request.targetKey.split(':').getOrNull(1)
+        val highlightId = when (val s = request.source) {
+            is RuleDragSource.Node -> s.nodeId
+            else -> request.targetKey.split(':').getOrNull(1)
+        }
         commitRuleChange(
-            next = applyRuleDrop(rootRule, request.source, request.targetKey),
-            highlightNodeId = targetNodeId,
+            next = applyRuleDrop(rootRule, request.source, request.targetKey, request.dropMode),
+            highlightNodeId = highlightId,
         )
         swapSelection = null
     }
@@ -1044,7 +1190,12 @@ fun BattleRuleEditPage(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
+                .onGloballyPositioned { coords ->
+                    val rect = coords.boundsInRoot()
+                    viewportTopY = rect.top
+                    viewportBottomY = rect.bottom
+                }
+                .verticalScroll(editorScrollState)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1181,8 +1332,8 @@ fun BattleRuleEditPage(
             Text(
                 text = btr(
                     isZh,
-                    "长按拖动可调整位置（拖回原位松手即可取消）；点选后再次点自身或「取消」可放下；右上角支持随时撤销 / 重做。",
-                    "Long-press and drag to reorder (release over original spot to cancel); tap again or Cancel to deselect; Undo / Redo available in top-right.",
+                    "长按拖动靠近屏幕顶/底部会自动滚动；拖到目标上/下缘可穿插插入，拖到中间交换；也可长按点选后自由滚动再点目标穿插。",
+                    "Drag near top/bottom edge to auto-scroll; drop on top/bottom edge to insert before/after, center to swap; or long-press select, scroll freely, and tap target.",
                 ),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1190,6 +1341,15 @@ fun BattleRuleEditPage(
 
             if (RuleDragTracker.source != null) {
                 val hasTarget = RuleDragTracker.targetKey != null
+                val dropHint = when {
+                    !hasTarget -> btr(isZh, "拖动中：移近顶/底部自动滚动，松手放回原位", "Dragging: move near top/bottom to auto-scroll, release to cancel")
+                    RuleDragTracker.source is RuleDragSource.Node -> when (RuleDragTracker.targetDropMode) {
+                        NodeDropMode.INSERT_BEFORE -> btr(isZh, "↑ 已瞄准上方穿插位：松手插到该积木之前", "↑ Insert Before: release to insert above target")
+                        NodeDropMode.INSERT_AFTER -> btr(isZh, "↓ 已瞄准下方穿插位：松手插到该积木之后", "↓ Insert After: release to insert below target")
+                        NodeDropMode.SWAP -> btr(isZh, "⇄ 已瞄准目标：松手交换位置", "⇄ Target locked: release to swap")
+                    }
+                    else -> btr(isZh, "已瞄准目标：松手交换 / 移入位置", "Target locked: release to swap / move")
+                }
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = if (hasTarget) Color(0xFF004D40) else MaterialTheme.colorScheme.surfaceVariant,
@@ -1197,11 +1357,7 @@ fun BattleRuleEditPage(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = if (hasTarget) {
-                            btr(isZh, "已瞄准目标：松手交换 / 移入位置", "Target locked: release to swap / move")
-                        } else {
-                            btr(isZh, "拖动中：松手放回原位（不会改变位置）", "Dragging: release here to return to original position")
-                        },
+                        text = dropHint,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = if (hasTarget) Color(0xFF64FFDA) else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1211,7 +1367,11 @@ fun BattleRuleEditPage(
             } else {
             swapSelection?.let { sel ->
                 val bannerText = when (sel) {
-                    is RuleSwapSelection.Node -> btr(isZh, "已选中层级：点按另一个「如果 / 子如果」顶盖交换；再点自身或「取消」放回原位", "Block selected: tap another If/Sub-If header to swap; tap itself or Cancel to release")
+                    is RuleSwapSelection.Node -> btr(
+                        isZh,
+                        "已选中层级（可自由滚动后点按目标）：",
+                        "Block selected (scroll freely & tap target):",
+                    )
                     is RuleSwapSelection.Condition -> btr(isZh, "已选中触发器：点按目标交换/移入；再点自身或「取消」放回原位", "Condition selected: tap target to swap/move; tap itself or Cancel to release")
                     is RuleSwapSelection.Action -> btr(isZh, "已选中操作：点按目标交换/移入；再点自身或「取消」放回原位", "Action selected: tap target to swap/move; tap itself or Cancel to release")
                 }
@@ -1221,23 +1381,46 @@ fun BattleRuleEditPage(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text(
-                            text = bannerText,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(
-                            onClick = { swapSelection = null },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(btr(isZh, "取消", "Cancel"), style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                text = bannerText,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                onClick = { swapSelection = null },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            ) {
+                                Text(btr(isZh, "取消", "Cancel"), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        if (sel is RuleSwapSelection.Node) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                listOf(
+                                    NodeDropMode.INSERT_BEFORE to btr(isZh, "↑ 插到上方", "↑ Insert Above"),
+                                    NodeDropMode.INSERT_AFTER to btr(isZh, "↓ 插到下方", "↓ Insert Below"),
+                                    NodeDropMode.SWAP to btr(isZh, "⇄ 交换位置", "⇄ Swap"),
+                                ).forEach { (mode, label) ->
+                                    FilterChip(
+                                        selected = tapNodePlacementMode == mode,
+                                        onClick = { tapNodePlacementMode = mode },
+                                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1306,6 +1489,22 @@ fun BattleRuleEditPage(
                         highlightNodeId = newChild.id,
                     )
                 },
+                onInsertNodeAbove = { targetNodeId ->
+                    swapSelection = null
+                    val newChild = BattleRule(
+                        id = UUID.randomUUID().toString(),
+                        name = "",
+                        enabled = true,
+                        logic = ConditionLogic.ALL,
+                        conditions = emptyList(),
+                        childRules = emptyList(),
+                        action = null,
+                    )
+                    val updated = insertChildRelativeToTarget(rootRule, targetNodeId, newChild, insertBefore = true)
+                    if (updated != null) {
+                        commitRuleChange(updated, highlightNodeId = newChild.id)
+                    }
+                },
                 onOpenMergeBlock = { parentId ->
                     swapSelection = null
                     mergeTargetParentId = parentId
@@ -1348,7 +1547,12 @@ fun BattleRuleEditPage(
                     when (val sel = swapSelection) {
                         is RuleSwapSelection.Node -> {
                             if (sel.nodeId != targetNodeId) {
-                                commitRuleChange(swapRuleNodes(rootRule, sel.nodeId, targetNodeId), highlightNodeId = targetNodeId)
+                                val next = when (tapNodePlacementMode) {
+                                    NodeDropMode.INSERT_BEFORE -> insertRuleNodeRelative(rootRule, sel.nodeId, targetNodeId, insertBefore = true)
+                                    NodeDropMode.INSERT_AFTER -> insertRuleNodeRelative(rootRule, sel.nodeId, targetNodeId, insertBefore = false)
+                                    NodeDropMode.SWAP -> swapRuleNodes(rootRule, sel.nodeId, targetNodeId)
+                                }
+                                commitRuleChange(next, highlightNodeId = sel.nodeId)
                             }
                             swapSelection = null
                         }
@@ -1739,6 +1943,7 @@ private fun RuleCBlockNode(
     onRemoveCondition: (String, Int) -> Unit,
     onOpenConditionToolbox: (String, Int?) -> Unit,
     onAddNestedBlock: (String) -> Unit,
+    onInsertNodeAbove: (String) -> Unit = {},
     onOpenMergeBlock: (String) -> Unit,
     onCopyNodeToClipboard: (String) -> Unit,
     onRequestExtractNode: (String) -> Unit,
@@ -1763,9 +1968,16 @@ private fun RuleCBlockNode(
     val isNodePicked = swapSelection == RuleSwapSelection.Node(node.id)
     val isNodeSwapTarget = swapSelection != null && !isNodePicked
 
-    // 长按拖动：块浮起放大带阴影跟随手指、悬停目标高亮描边 + 轻震动反馈，松手即交换/调整层级
+    // 长按拖动：块浮起放大带阴影跟随手指、悬停目标高亮描边 + 穿插指示线，松手即穿插/交换
     val dragActive = RuleDragTracker.isDragging(RuleDragSource.Node(node.id))
     val dragTarget = RuleDragTracker.targetKey == "node:${node.id}"
+    val dragDropMode = if (dragTarget && RuleDragTracker.source is RuleDragSource.Node) {
+        RuleDragTracker.targetDropMode
+    } else {
+        NodeDropMode.SWAP
+    }
+    val showInsertBeforeLine = dragTarget && RuleDragTracker.source is RuleDragSource.Node && dragDropMode == NodeDropMode.INSERT_BEFORE
+    val showInsertAfterLine = dragTarget && RuleDragTracker.source is RuleDragSource.Node && dragDropMode == NodeDropMode.INSERT_AFTER
     val anyDragging = RuleDragTracker.source != null
 
     val isRecentlyLanded = recentlyLandedNodeId == node.id
@@ -1803,6 +2015,15 @@ private fun RuleCBlockNode(
                 alpha = animatedAlpha
             },
     ) {
+        if (showInsertBeforeLine) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 3.dp)
+                    .height(4.dp)
+                    .background(Color(0xFF64FFDA), RoundedCornerShape(2.dp)),
+            )
+        }
         // 1. C 型积木顶盖（bounds 仅登记顶盖区域，避免父级大框吞掉子积木的落点命中！）
         Surface(
             shape = RoundedCornerShape(
@@ -1833,7 +2054,7 @@ private fun RuleCBlockNode(
             modifier = Modifier
                 .fillMaxWidth()
                 .onGloballyPositioned {
-                    if (RuleDragTracker.source == null) {
+                    if (!dragActive) {
                         RuleDragTracker.bounds["node:${node.id}"] = it.boundsInRoot()
                     }
                 }
@@ -1907,7 +2128,13 @@ private fun RuleCBlockNode(
                                 color = Color(0xFF64FFDA),
                             ) {
                                 Text(
-                                    text = btr(isZh, "松手交换", "Release to Swap"),
+                                    text = when {
+                                        RuleDragTracker.source is RuleDragSource.Node && dragDropMode == NodeDropMode.INSERT_BEFORE ->
+                                            if (isRoot) btr(isZh, "↘ 移到最前", "↘ Move to Top") else btr(isZh, "↑ 插到上方", "↑ Insert Above")
+                                        RuleDragTracker.source is RuleDragSource.Node && dragDropMode == NodeDropMode.INSERT_AFTER ->
+                                            if (isRoot) btr(isZh, "↘ 移到末尾", "↘ Move to End") else btr(isZh, "↓ 插到下方", "↓ Insert Below")
+                                        else -> btr(isZh, "⇄ 松手交换", "⇄ Release to Swap")
+                                    },
                                     color = Color(0xFF00382E),
                                     fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.labelSmall,
@@ -1964,6 +2191,13 @@ private fun RuleCBlockNode(
                                     expanded = moreMenuOpen,
                                     onDismissRequest = { moreMenuOpen = false },
                                 ) {
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text(btr(isZh, "➕ 在上方插入子积木", "➕ Insert Sub-Block Above")) },
+                                        onClick = {
+                                            moreMenuOpen = false
+                                            onInsertNodeAbove(node.id)
+                                        },
+                                    )
                                     androidx.compose.material3.DropdownMenuItem(
                                         text = { Text(btr(isZh, "📋 复制子积木到剪贴板", "📋 Copy Sub-Block to Clipboard")) },
                                         onClick = {
@@ -2038,7 +2272,7 @@ private fun RuleCBlockNode(
                                     }
                                 }
                                 .onGloballyPositioned {
-                                    if (RuleDragTracker.source == null) {
+                                    if (!condDragging) {
                                         RuleDragTracker.bounds[condKey] = it.boundsInRoot()
                                     }
                                 }
@@ -2131,6 +2365,7 @@ private fun RuleCBlockNode(
                         onRemoveCondition = onRemoveCondition,
                         onOpenConditionToolbox = onOpenConditionToolbox,
                         onAddNestedBlock = onAddNestedBlock,
+                        onInsertNodeAbove = onInsertNodeAbove,
                         onOpenMergeBlock = onOpenMergeBlock,
                         onCopyNodeToClipboard = onCopyNodeToClipboard,
                         onRequestExtractNode = onRequestExtractNode,
@@ -2175,7 +2410,7 @@ private fun RuleCBlockNode(
                                 }
                             }
                             .onGloballyPositioned {
-                                if (RuleDragTracker.source == null) {
+                                if (!actionDragging) {
                                     RuleDragTracker.bounds[actionKey] = it.boundsInRoot()
                                 }
                             }
@@ -2303,6 +2538,15 @@ private fun RuleCBlockNode(
                 .fillMaxWidth()
                 .height(14.dp),
         ) {}
+        if (showInsertAfterLine) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 3.dp)
+                    .height(4.dp)
+                    .background(Color(0xFF64FFDA), RoundedCornerShape(2.dp)),
+            )
+        }
     }
 }
 

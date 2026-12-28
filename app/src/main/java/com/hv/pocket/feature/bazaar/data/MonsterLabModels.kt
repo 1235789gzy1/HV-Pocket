@@ -87,6 +87,8 @@ data class MonsterLabPersistedData(
     val unlockSlotStock: Int? = null,
     /** User-saved custom upgrade & rename presets */
     val upgradePresets: List<MonsterUpgradePreset> = emptyList(),
+    /** 后台自动巡检收到的未查看送礼批次：玩家下次点进怪物实验室时自动补弹送礼弹窗，关闭后清空。 */
+    val unviewedGiftBatches: List<MonsterGiftBatch> = emptyList(),
 ) {
     val totalGiftsCount: Int get() = totalItemsSummary.values.sum()
 
@@ -159,7 +161,11 @@ class MonsterLabRepository @Inject constructor(
         }
     }
 
-    suspend fun applyParsedPage(parsed: ParsedMonsterLabPage, nowMillis: Long = System.currentTimeMillis()) {
+    suspend fun applyParsedPage(
+        parsed: ParsedMonsterLabPage,
+        nowMillis: Long = System.currentTimeMillis(),
+        markUnviewed: Boolean = false,
+    ) {
         context.monsterLabDataStore.edit { prefs ->
             val current = prefs[dataKey]?.let {
                 runCatching { json.decodeFromString<MonsterLabPersistedData>(it) }.getOrNull()
@@ -175,6 +181,7 @@ class MonsterLabRepository @Inject constructor(
             var popupHash = current.lastPopupHash
             var popupUtcDate = current.lastPopupUtcDate
             var popupSummary = current.latestPopupSummary
+            var unviewedBatches = current.unviewedGiftBatches
 
             // Record popup gift batches only if this popup content hasn't been counted yet
             if (parsed.giftBatches.isNotEmpty() && parsed.popupHash != null &&
@@ -211,6 +218,9 @@ class MonsterLabRepository @Inject constructor(
                 val totalMobs = parsed.giftBatches.size
                 val totalItems = parsed.giftBatches.sumOf { it.items.values.sum() }
                 popupSummary = MonsterGiftPopupSummary(totalMobs, totalItems)
+                if (markUnviewed) {
+                    unviewedBatches = unviewedBatches + parsed.giftBatches
+                }
             }
 
             val mergedMonsters = if (parsed.hasSlotList) {
@@ -253,8 +263,19 @@ class MonsterLabRepository @Inject constructor(
                 feedCost = if (parsed.hasSlotList) parsed.feedCost else current.feedCost,
                 unlockSlotCost = if (parsed.hasSlotList) parsed.unlockSlotCost else current.unlockSlotCost,
                 unlockSlotStock = if (parsed.hasSlotList) parsed.unlockSlotStock else current.unlockSlotStock,
+                unviewedGiftBatches = unviewedBatches,
             )
             prefs[dataKey] = json.encodeToString(updated)
+        }
+    }
+
+    suspend fun clearUnviewedGiftBatches() {
+        context.monsterLabDataStore.edit { prefs ->
+            val current = prefs[dataKey]?.let {
+                runCatching { json.decodeFromString<MonsterLabPersistedData>(it) }.getOrNull()
+            } ?: return@edit
+            if (current.unviewedGiftBatches.isEmpty()) return@edit
+            prefs[dataKey] = json.encodeToString(current.copy(unviewedGiftBatches = emptyList()))
         }
     }
 
