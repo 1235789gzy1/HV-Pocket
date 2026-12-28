@@ -23,7 +23,12 @@ import kotlin.math.roundToLong
  */
 object HvDictionary {
 
-    fun isZh(language: String): Boolean = language.startsWith("zh", ignoreCase = true)
+    fun isZh(language: String): Boolean = when {
+        language.startsWith("zh", ignoreCase = true) -> true
+        language.equals("system", ignoreCase = true) || language.isBlank() ->
+            java.util.Locale.getDefault().language.startsWith("zh", ignoreCase = true)
+        else -> false
+    }
 
     /** 查询奖杯 / 分级礼券的献祭等级（T2~T10），非奖杯返回 null。 */
     fun trophyTier(name: String): Int? {

@@ -267,11 +267,32 @@ fun BattleSettingsFullScreenHost(
                 val tapOnlyRules = activeRules.filter {
                     it.triggerKind == com.hv.pocket.feature.battle.domain.RuleTriggerKind.ENEMY_TAP
                 }
+                val displayedWeapon = remember(
+                    editingIsekaiWorld,
+                    prefs.isekaiMode,
+                    prefs.lastMainHandName,
+                    prefs.lastMainHandCategory,
+                    prefs.lastMainHandNameIsekai,
+                    prefs.lastMainHandCategoryIsekai,
+                    equippedWeapon,
+                ) {
+                    if (editingIsekaiWorld == prefs.isekaiMode && equippedWeapon.isKnown) {
+                        equippedWeapon
+                    } else {
+                        val raw = if (editingIsekaiWorld) prefs.lastMainHandNameIsekai else prefs.lastMainHandName
+                        val cat = if (editingIsekaiWorld) prefs.lastMainHandCategoryIsekai else prefs.lastMainHandCategory
+                        if (raw.isNotBlank()) {
+                            EquippedWeaponSnapshot.fromRawName(rawName = raw, slotCategoryHint = cat)
+                        } else {
+                            EquippedWeaponSnapshot()
+                        }
+                    }
+                }
                 BattleRulesPage(
                     rules = tapOnlyRules,
                     worldLabel = worldLabel,
                     onRequestSync = { showSyncConfirmDialog = true },
-                    equippedWeapon = equippedWeapon,
+                    equippedWeapon = displayedWeapon,
                     carriedItems = carriedItems,
                     listState = rulesListState,
                     onBack = { currentPage = BattleSettingsSubPage.Root },

@@ -269,9 +269,13 @@ class EquipmentParser @Inject constructor() {
     ): EquipmentDetail {
         val doc = Jsoup.parse(html)
         val showEquip = doc.selectFirst(".showequip") ?: doc.body()
-        val titleLink = showEquip.selectFirst("a")
-        val name = titleLink?.text()?.trim()
-            ?: showEquip.children().firstOrNull()?.text()?.trim().orEmpty()
+        // 仅在首个子块（装备标题栏）内查找标题与改造链接：
+        // 当装备归属商店或其他玩家时，标题栏不是 <a>，若全树 selectFirst("a") 会误抓底部归属栏的玩家名链接！
+        val headerEl = showEquip.children().firstOrNull()
+        val titleLink = headerEl?.selectFirst("a")
+        val name = titleLink?.text()?.trim()?.takeIf { it.isNotBlank() }
+            ?: headerEl?.text()?.trim()?.takeIf { it.isNotBlank() }
+            ?: doc.selectFirst("#equip_extended")?.previousElementSibling()?.text()?.trim().orEmpty()
 
         val modifyUrl = titleLink?.attr("onclick")?.let { onclick ->
             MODIFY_URL_REGEX.find(onclick)?.groupValues?.get(1)

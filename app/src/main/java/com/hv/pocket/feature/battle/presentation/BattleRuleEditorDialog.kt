@@ -483,9 +483,14 @@ fun BattleRulesPage(
                 ) {
                     Text(
                         text = if (equippedWeapon.isKnown) {
+                            val localizedWeaponName = if (isZh) {
+                                HvDictionary.equipment(equippedWeapon.rawName, "zh")
+                            } else {
+                                equippedWeapon.rawName
+                            }
                             stringResource(
                                 R.string.battle_rule_current_weapon,
-                                equippedWeapon.rawName,
+                                localizedWeaponName,
                                 if (isZh) equippedWeapon.category.zhLabel else equippedWeapon.category.enLabel,
                                 if (isZh) {
                                     equippedWeapon.prefixZh.ifBlank { equippedWeapon.prefixEn.ifBlank { "-" } }

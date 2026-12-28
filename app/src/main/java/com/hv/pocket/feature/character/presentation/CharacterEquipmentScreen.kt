@@ -111,8 +111,23 @@ fun CharacterEquipmentScreen(navController: NavController) {
     val language = LocalConfiguration.current.locales[0]?.language ?: "en"
     val isZh = HvDictionary.isZh(language)
 
+    val equipmentDirty by (
+        navController.currentBackStackEntry
+            ?.savedStateHandle
+            ?.getStateFlow("equipment_dirty", false)
+            ?.collectAsState()
+            ?: remember { mutableStateOf(false) }
+        )
+
     LaunchedEffect(Unit) {
         viewModel.ensureLoaded()
+    }
+
+    LaunchedEffect(equipmentDirty) {
+        if (equipmentDirty) {
+            navController.currentBackStackEntry?.savedStateHandle?.set("equipment_dirty", false)
+            viewModel.refresh()
+        }
     }
 
     val subTabs = characterSubTabs()

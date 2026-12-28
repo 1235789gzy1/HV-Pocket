@@ -373,11 +373,7 @@ class HvHttpClient @Inject constructor(
         return ProxyConfig(
             enabled = proxyEnabled,
             type = if (proxyType.equals("socks5", ignoreCase = true)) ProxyType.SOCKS else ProxyType.HTTP,
-            scope = when (proxyScope) {
-                "hv" -> ProxyScope.HV_ONLY
-                "eh" -> ProxyScope.EH_ONLY
-                else -> ProxyScope.BOTH
-            },
+            targets = ProxyTarget.parseScope(proxyScope),
             host = proxyHost.trim(),
             port = proxyPort,
             username = proxyUser.takeIf { it.isNotBlank() },

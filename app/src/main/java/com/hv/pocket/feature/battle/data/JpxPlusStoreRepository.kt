@@ -80,11 +80,33 @@ object JpxPlusStoreRepository {
         isLenient = true
     }
 
-    private val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .build()
+    @Volatile
+    private var proxyConfigProvider: (suspend () -> com.hv.pocket.core.network.ProxyConfig?)? = null
+
+    @Volatile
+    private var cachedProxyConfig: com.hv.pocket.core.network.ProxyConfig? = null
+
+    @Volatile
+    private var cachedClient: OkHttpClient? = null
+
+    fun bindProxyProvider(provider: suspend () -> com.hv.pocket.core.network.ProxyConfig?) {
+        proxyConfigProvider = provider
+    }
+
+    private suspend fun getClient(): OkHttpClient {
+        val cfg = runCatching { proxyConfigProvider?.invoke() }.getOrNull()
+        val cur = cachedClient
+        if (cur != null && cachedProxyConfig == cfg) return cur
+        return synchronized(this) {
+            if (cachedClient != null && cachedProxyConfig == cfg) {
+                cachedClient!!
+            } else {
+                com.hv.pocket.core.network.HttpClientFactory.createPlain(cfg).also {
+                    cachedProxyConfig = cfg
+                    cachedClient = it
+                }
+            }
+        }
     }
 
     @Volatile
@@ -134,15 +156,15 @@ object JpxPlusStoreRepository {
             }
         }
 
-    private fun httpGetText(url: String): String = httpGetBytes(url).toString(Charsets.UTF_8)
+    private suspend fun httpGetText(url: String): String = httpGetBytes(url).toString(Charsets.UTF_8)
 
-    private fun httpGetBytes(url: String): ByteArray {
+    private suspend fun httpGetBytes(url: String): ByteArray {
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", "HV-Pocket-Android")
             .get()
             .build()
-        client.newCall(req).execute().use { resp ->
+        getClient().newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) error("HTTP ${resp.code}")
             return resp.body?.bytes() ?: error("空响应内容")
         }

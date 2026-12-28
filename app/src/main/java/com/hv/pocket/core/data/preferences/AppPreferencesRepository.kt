@@ -388,10 +388,9 @@ class AppPreferencesRepository @Inject constructor(
             pingTimeoutMs = (p[PrefKeys.PING_TIMEOUT_MS] ?: AppPreferences.DEFAULT_PING_TIMEOUT_MS).coerceIn(500L, 60_000L),
             proxyEnabled = p[PrefKeys.PROXY_ENABLED] ?: false,
             proxyType    = p[PrefKeys.PROXY_TYPE]    ?: "http",
-            proxyScope   = when (p[PrefKeys.PROXY_SCOPE]) {
-                "hv", "eh" -> p[PrefKeys.PROXY_SCOPE]!!
-                else -> "both"
-            },
+            proxyScope   = com.hv.pocket.core.network.ProxyTarget.serializeScope(
+                com.hv.pocket.core.network.ProxyTarget.parseScope(p[PrefKeys.PROXY_SCOPE]),
+            ),
             proxyHost    = p[PrefKeys.PROXY_HOST]    ?: "",
             proxyPort    = p[PrefKeys.PROXY_PORT]    ?: 7890,
             proxyUser    = p[PrefKeys.PROXY_USER]    ?: "",
@@ -677,10 +676,9 @@ class AppPreferencesRepository @Inject constructor(
         p[PrefKeys.EH_BASE_URL] = AppPreferences.normalizeEhBaseUrl(ehBaseUrl)
         p[PrefKeys.PROXY_ENABLED] = proxyEnabled
         p[PrefKeys.PROXY_TYPE] = proxyType
-        p[PrefKeys.PROXY_SCOPE] = when (proxyScope) {
-            "hv", "eh" -> proxyScope
-            else -> "both"
-        }
+        p[PrefKeys.PROXY_SCOPE] = com.hv.pocket.core.network.ProxyTarget.serializeScope(
+            com.hv.pocket.core.network.ProxyTarget.parseScope(proxyScope),
+        )
         p[PrefKeys.PROXY_HOST] = proxyHost
         p[PrefKeys.PROXY_PORT] = proxyPort
         p[PrefKeys.PROXY_USER] = proxyUser

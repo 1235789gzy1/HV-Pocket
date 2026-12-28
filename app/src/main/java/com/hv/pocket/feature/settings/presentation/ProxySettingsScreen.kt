@@ -224,34 +224,55 @@ fun ProxySettingsScreen(
                         ) {
                             HorizontalDivider(thickness = 0.5.dp)
 
-                            // 代理范围选择（HV / EH / 两者）
+                            // 代理范围多选（可自由点亮任意组合：HV / EH / JPX-PLUS 商店）
+                            val isZh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language?.startsWith("zh") == true
+                            val selectedTargets = remember(scope) {
+                                com.hv.pocket.core.network.ProxyTarget.parseScope(scope)
+                            }
+                            fun toggleTarget(target: com.hv.pocket.core.network.ProxyTarget) {
+                                val next = if (target in selectedTargets) {
+                                    selectedTargets - target
+                                } else {
+                                    selectedTargets + target
+                                }
+                                scope = com.hv.pocket.core.network.ProxyTarget.serializeScope(next)
+                                saved = false
+                            }
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(stringResource(R.string.proxy_scope_title), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                val activeLabels = buildList {
+                                    if (com.hv.pocket.core.network.ProxyTarget.HV in selectedTargets) add(if (isZh) "HV 主站/异世界" else "HV")
+                                    if (com.hv.pocket.core.network.ProxyTarget.EH in selectedTargets) add(if (isZh) "EH 站/登录" else "EH")
+                                    if (com.hv.pocket.core.network.ProxyTarget.JPXP in selectedTargets) add(if (isZh) "JPX-PLUS 商店" else "JPX-PLUS Store")
+                                    if (com.hv.pocket.core.network.ProxyTarget.UPDATE in selectedTargets) add(if (isZh) "更新检测" else "Update Check")
+                                }
                                 Text(
-                                    text = stringResource(
-                                        when (scope) {
-                                            "hv" -> R.string.proxy_scope_hv_desc
-                                            "eh" -> R.string.proxy_scope_eh_desc
-                                            else -> R.string.proxy_scope_both_desc
-                                        },
-                                    ),
+                                    text = if (activeLabels.isEmpty()) {
+                                        if (isZh) "当前未点亮任何项目（所有流量均直连），点亮下方按钮以选择走代理的流量。"
+                                        else "No targets selected (all traffic goes direct). Tap chips below to route traffic through proxy."
+                                    } else {
+                                        if (isZh) "点亮按钮自由组合走代理的流量，当前已启用：${activeLabels.joinToString("、")}（未点亮的直连）。"
+                                        else "Tap chips to toggle proxied traffic. Active: ${activeLabels.joinToString(", ")} (others direct)."
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                Row(
+                                @OptIn(ExperimentalLayoutApi::class)
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     listOf(
-                                        "both" to stringResource(R.string.proxy_scope_opt_both),
-                                        "hv" to stringResource(R.string.proxy_scope_opt_hv),
-                                        "eh" to stringResource(R.string.proxy_scope_opt_eh),
-                                    ).forEach { (code, label) ->
+                                        com.hv.pocket.core.network.ProxyTarget.HV to (if (isZh) "HV 主站/异世界" else "HV"),
+                                        com.hv.pocket.core.network.ProxyTarget.EH to (if (isZh) "EH 站 / 登录" else "EH / Login"),
+                                        com.hv.pocket.core.network.ProxyTarget.JPXP to (if (isZh) "JPX-PLUS 商店" else "JPX-PLUS Store"),
+                                        com.hv.pocket.core.network.ProxyTarget.UPDATE to (if (isZh) "更新检测" else "Update Check"),
+                                    ).forEach { (target, label) ->
                                         FilterChip(
-                                            selected = scope == code,
-                                            onClick = { scope = code; saved = false },
+                                            selected = target in selectedTargets,
+                                            onClick = { toggleTarget(target) },
                                             label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                                            modifier = Modifier.weight(1f),
                                         )
                                     }
                                 }

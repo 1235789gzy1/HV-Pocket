@@ -297,10 +297,17 @@ fun SettingsHomeScreen(
                 icon = Icons.Outlined.Router,
                 title = stringResource(R.string.settings_proxy),
                 subtitle = if (prefs.proxyEnabled && prefs.proxyHost.isNotBlank()) {
-                    val scopeLabel = when (prefs.proxyScope) {
-                        "hv" -> stringResource(R.string.proxy_scope_opt_hv)
-                        "eh" -> stringResource(R.string.proxy_scope_opt_eh)
-                        else -> "HV + EH"
+                    val isZhUi = com.hv.pocket.core.hv.HvDictionary.isZh(prefs.language)
+                    val targets = com.hv.pocket.core.network.ProxyTarget.parseScope(prefs.proxyScope)
+                    val scopeLabel = if (targets.isEmpty()) {
+                        if (isZhUi) "全部直连" else "Direct"
+                    } else {
+                        buildList {
+                            if (com.hv.pocket.core.network.ProxyTarget.HV in targets) add("HV")
+                            if (com.hv.pocket.core.network.ProxyTarget.EH in targets) add("EH")
+                            if (com.hv.pocket.core.network.ProxyTarget.JPXP in targets) add("JPXP")
+                            if (com.hv.pocket.core.network.ProxyTarget.UPDATE in targets) add(if (isZhUi) "更新" else "Update")
+                        }.joinToString(" + ")
                     }
                     "${prefs.proxyType.uppercase()} · ${prefs.proxyHost}:${prefs.proxyPort} ($scopeLabel)"
                 } else {

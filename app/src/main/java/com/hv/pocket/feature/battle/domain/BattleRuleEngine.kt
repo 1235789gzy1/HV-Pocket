@@ -874,6 +874,39 @@ object BattleRuleEngine {
     private fun uid(): String = java.util.UUID.randomUUID().toString()
 
     /**
+     * 将内置预设中的弹窗标题、正文与停止循环提示按当前界面语言本地化（兼容已保存的老预设）。
+     * 用户自定义文本原样保留。
+     */
+    fun localizePresetText(text: String, isZh: Boolean): String {
+        if (isZh || text.isBlank()) return text
+        return PRESET_ALERT_TEXT_ZH_TO_EN[text.trim()] ?: text
+    }
+
+    private val PRESET_ALERT_TEXT_ZH_TO_EN: Map<String, String> = mapOf(
+        "血量过低警告" to "Low HP Warning",
+        "生命过低警告" to "Low HP Warning",
+        "灵力过低警告" to "Low SP Warning",
+        "魔力过低警告" to "Low MP Warning",
+        "JPX 规则暂停" to "JPX Rule Paused",
+        "HP < 30% 已停止所有循环" to "HP < 30%: all loops stopped",
+        "当前生命值低于 30%，请及时使用回复道具或治疗法术！" to "HP is below 30%. Please use a healing item or spell!",
+        "灵力 ≤ 35% 且无可用灵力药水" to "SP ≤ 35% with no Spirit Potion available",
+        "SP ≤ 35% 且无可用灵力药水，已暂停循环（未自动消耗秘药）！" to "SP ≤ 35% and no Spirit Potion available. Loops paused (Elixirs not auto-consumed).",
+        "生命 ≤ 40% 且无法通过治疗或药水回复" to "HP ≤ 40% with no heal or Health Potion available",
+        "HP ≤ 40% 且无可用治疗与生命药水，已暂停循环（未自动消耗秘药）！" to "HP ≤ 40% and no heal or Health Potion available. Loops paused (Elixirs not auto-consumed).",
+        "魔力 ≤ 10% 且无可用法力药水" to "MP ≤ 10% with no Mana Potion available",
+        "MP ≤ 10% 且无可用法力药水，已暂停循环（未自动消耗秘药）！" to "MP ≤ 10% and no Mana Potion available. Loops paused (Elixirs not auto-consumed).",
+        // 兼容旧版内置预设已落盘的文案
+        "灵力过低且无法使用灵力秘药" to "Low SP and no Spirit Elixir available",
+        "生命过低且无法使用生命秘药" to "Low HP and no Health Elixir available",
+        "魔力过低且无法使用魔力秘药" to "Low MP and no Mana Elixir available",
+        "SP ≤ 40% 且无法使用灵力秘药，已停止循环！" to "SP ≤ 40% and no Spirit Elixir available. Loops stopped!",
+        "SP ≤ 60% 且无法使用灵力秘药，已停止循环！" to "SP ≤ 60% and no Spirit Elixir available. Loops stopped!",
+        "HP ≤ 40% 且无法使用治疗与生命秘药，已停止循环！" to "HP ≤ 40% and no heal or Health Elixir available. Loops stopped!",
+        "MP ≤ 10% 且无法使用魔力秘药，已停止循环！" to "MP ≤ 10% and no Mana Elixir available. Loops stopped!",
+    )
+
+    /**
      * 首次安装默认自带的唯一保底规则：低血量弹窗提醒 (HP < 30%) + 暂停长按连击。
      * 其余流派循环与快捷按钮均由用户按需从「基础预设」中添加。
      */

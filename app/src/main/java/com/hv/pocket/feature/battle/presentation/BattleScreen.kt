@@ -1156,6 +1156,7 @@ fun BattleScreen(
         }
 
         uiState.ruleAlert?.let { alert ->
+            val alertIsZh = HvDictionary.isZh(prefs.language)
             AlertDialog(
                 onDismissRequest = { viewModel.dismissRuleAlert() },
                 modifier = Modifier.rotateDialogWithDevice(),
@@ -1166,7 +1167,7 @@ fun BattleScreen(
                 },
                 title = {
                     Text(
-                        text = alert.title,
+                        text = com.hv.pocket.feature.battle.domain.BattleRuleEngine.localizePresetText(alert.title, alertIsZh),
                         fontWeight = FontWeight.Bold,
                         color = if (alert.severity == GuiAlertSeverity.CRITICAL) {
                             MaterialTheme.colorScheme.onErrorContainer
@@ -1175,7 +1176,7 @@ fun BattleScreen(
                         },
                     )
                 },
-                text = { Text(alert.message) },
+                text = { Text(com.hv.pocket.feature.battle.domain.BattleRuleEngine.localizePresetText(alert.message, alertIsZh)) },
                 confirmButton = {
                     Button(onClick = { viewModel.dismissRuleAlert() }) {
                         Text(stringResource(R.string.eqa_confirm))

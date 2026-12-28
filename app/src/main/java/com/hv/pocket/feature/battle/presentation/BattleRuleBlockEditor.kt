@@ -95,6 +95,7 @@ import com.hv.pocket.feature.battle.data.EquippedBattleItemsCache
 import com.hv.pocket.feature.battle.data.RuleSkillCatalogEntry
 import com.hv.pocket.feature.battle.domain.BattleMacroEngine
 import com.hv.pocket.feature.battle.domain.BattleRule
+import com.hv.pocket.feature.battle.domain.BattleRuleEngine
 import com.hv.pocket.feature.battle.domain.ButtonGestureMode
 import com.hv.pocket.feature.battle.domain.CompareOp
 import com.hv.pocket.feature.battle.domain.BattleType
@@ -425,7 +426,11 @@ private fun formatActionLocal(a: RuleAction, language: String, isZh: Boolean): S
         val t = formatTargetFilterLocal(a.targetFilter, language, isZh)
         if (t.isNotBlank()) "$m $t" else m
     }
-    is RuleAction.GuiAlert -> "${btr(isZh, "弹窗", "Alert")}: [${a.title}] ${a.message}"
+    is RuleAction.GuiAlert -> {
+        val locTitle = BattleRuleEngine.localizePresetText(a.title, isZh)
+        val locMsg = BattleRuleEngine.localizePresetText(a.message, isZh)
+        "${btr(isZh, "弹窗", "Alert")}: [$locTitle] $locMsg"
+    }
     is RuleAction.GuiToast -> "${btr(isZh, "提示", "Toast")}: ${a.message}"
     is RuleAction.PauseHoldAttack -> btr(isZh, "暂停长按连击", "Pause Hold-Attack")
     is RuleAction.StopAllLoops -> btr(isZh, "停止所有循环", "Stop All Loops")
@@ -2902,8 +2907,10 @@ private fun ActionStackBlock(
                         Text(modeLabel, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     is RuleAction.GuiAlert -> {
+                        val locTitle = BattleRuleEngine.localizePresetText(action.title, isZh)
+                        val locMsg = BattleRuleEngine.localizePresetText(action.message, isZh)
                         Text(
-                            text = if (isZh) "【${action.title}】${action.message}" else "[${action.title}] ${action.message}",
+                            text = if (isZh) "【$locTitle】$locMsg" else "[$locTitle] $locMsg",
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -2921,8 +2928,9 @@ private fun ActionStackBlock(
                         )
                     }
                     is RuleAction.StopAllLoops -> {
+                        val locMsg = BattleRuleEngine.localizePresetText(action.message, isZh)
                         Text(
-                            text = action.message.ifBlank { btr(isZh, "触发后立即停止所有本轮循环与长按连击", "Immediately stops all round loops and hold-attack") },
+                            text = locMsg.ifBlank { btr(isZh, "触发后立即停止所有本轮循环与长按连击", "Immediately stops all round loops and hold-attack") },
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,

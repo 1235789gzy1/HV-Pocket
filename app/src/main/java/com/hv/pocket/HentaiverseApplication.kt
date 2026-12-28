@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -105,6 +106,22 @@ class HentaiverseApplication : Application(), Configuration.Provider {
         newsMonitorManager.startMonitoring()
         mailMonitorManager.startMonitoring()
         monsterLabMonitorManager.startMonitoring()
+        com.hv.pocket.feature.battle.data.JpxPlusStoreRepository.bindProxyProvider {
+            val prefs = preferencesRepository.prefs.first()
+            com.hv.pocket.core.network.ProxyConfig(
+                enabled = prefs.proxyEnabled,
+                type = if (prefs.proxyType.equals("socks5", ignoreCase = true)) {
+                    com.hv.pocket.core.network.ProxyType.SOCKS
+                } else {
+                    com.hv.pocket.core.network.ProxyType.HTTP
+                },
+                targets = com.hv.pocket.core.network.ProxyTarget.parseScope(prefs.proxyScope),
+                host = prefs.proxyHost.trim(),
+                port = prefs.proxyPort,
+                username = prefs.proxyUser.takeIf { it.isNotBlank() },
+                password = prefs.proxyPass.takeIf { it.isNotBlank() },
+            )
+        }
         SingletonImageLoader.setSafe { imageLoader }
     }
 

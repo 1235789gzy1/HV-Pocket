@@ -386,6 +386,7 @@ fun LoadoutAdvisorScreen(
                 Button(
                     onClick = {
                         pendingApplyPlan = null
+                        navController.previousBackStackEntry?.savedStateHandle?.set("equipment_dirty", true)
                         viewModel.applyPlan(plan, isZh)
                     },
                 ) {
