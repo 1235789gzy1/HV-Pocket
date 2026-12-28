@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>评分规则与换装逻辑公示 · HV Pocket</title>
+  <link rel="icon" href="../assets/app-icon.png" type="image/png">
+  <link rel="stylesheet" href="../assets/site.css">
+  <script defer src="../assets/site.js"></script>
+  <style>
+    .formula-box {
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: rgba(124, 109, 240, 0.06);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.65;
+      overflow-x: auto;
+      margin: 10px 0 12px;
+    }
+    .grade-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 10px 0 12px;
+    }
+    .grade-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 700;
+      border: 1px solid var(--border);
+    }
+    .g-sp { background: rgba(255, 193, 7, 0.18); color: #f59e0b; border-color: rgba(245, 158, 11, 0.45); }
+    .g-s  { background: rgba(168, 85, 247, 0.16); color: #a855f7; border-color: rgba(168, 85, 247, 0.45); }
+    .g-a  { background: rgba(59, 130, 246, 0.16); color: #3b82f6; border-color: rgba(59, 130, 246, 0.45); }
+    .g-b  { background: rgba(16, 185, 129, 0.16); color: #10b981; border-color: rgba(16, 185, 129, 0.45); }
+    .g-c  { background: rgba(148, 163, 184, 0.16); color: var(--text-muted); }
+    .g-d  { background: rgba(239, 68, 68, 0.14); color: #ef4444; border-color: rgba(239, 68, 68, 0.35); }
+    .rule-fold {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin: 10px 0;
+      overflow: hidden;
+    }
+    .rule-fold summary {
+      cursor: pointer;
+      padding: 10px 14px;
+      font-weight: 700;
+      font-size: 13.5px;
+      background: rgba(124, 109, 240, 0.05);
+      user-select: none;
+    }
+    .rule-fold-body {
+      padding: 8px 12px 12px;
+      border-top: 1px dashed var(--border);
+    }
+    .layer-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 10px;
+      margin: 12px 0;
+    }
+    .layer-card {
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.02);
+    }
+    .layer-card h4 {
+      margin: 0 0 6px;
+      font-size: 14px;
+      color: var(--accent, #7c6df0);
+    }
+    .layer-card p, .layer-card li {
+      font-size: 12.8px;
+      line-height: 1.55;
+      color: var(--text-muted);
+      margin: 0;
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-bar">
+      <a class="brand" href="../">
+        <span class="brand-icon-slot"><img src="../assets/app-icon.png" alt="HV Pocket" width="36" height="36"></span>
+        <span>HV Pocket</span>
+      </a>
+      <nav class="main-nav" aria-label="主要导航">
+        <a href="../" data-zh="主页" data-en="Home">主页</a>
+        <a href="../screenshots/" data-zh="功能截图" data-en="Screenshots">功能截图</a>
+        <a href="../changelog/" data-zh="更新日志" data-en="Changelog">更新日志</a>
+        <a href="../guide/" data-zh="HV 教程" data-en="HV Guide">HV 教程</a>
+        <a href="../app-guide/" data-zh="APP 教程" data-en="APP Guide">APP 教程</a>
+        <a href="../presets/" data-zh="规则分享" data-en="Presets">规则分享</a>
+        <a href="./" aria-current="page" data-zh="评分与配装" data-en="Rating &amp; Loadout">评分与配装</a>
+      </nav>
+      <div class="header-tools">
+        <a class="icon-btn" href="https://t.me/HV_Pocket" target="_blank" rel="noopener noreferrer">Telegram</a>
+        <button id="lang-toggle" class="icon-btn" type="button">EN</button>
+        <button id="theme-toggle" class="icon-btn" type="button">☀️</button>
+        <a class="icon-btn" href="https://github.com/1235789gzy1/HV-Pocket" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="section wrap">
+      <div class="section-head">
+        <h2 data-zh="装备综合评分与一键换装逻辑公示" data-en="Equipment Rating &amp; Loadout Advisor Spec">装备综合评分与一键换装逻辑公示</h2>
+        <p data-zh="公开透明展示 HV Pocket 客户端内置的「HV 2026 装备综合评分系统」与「实验性一键换装助手」全部计算公式、权重表与约束规则，欢迎老玩家审阅指正。"
+           data-en="Full transparent specification of HV Pocket's built-in HV 2026 Equipment Rating engine and experimental Loadout Advisor rules.">
+          公开透明展示 HV Pocket 客户端内置的「HV 2026 装备综合评分系统」与「实验性一键换装助手」全部计算公式、权重表与约束规则，欢迎老玩家审阅指正。
+        </p>
+      </div>
+
+      <div class="guide-layout">
+        <aside class="guide-toc" aria-label="页面目录">
+          <strong data-zh="目录" data-en="Contents">目录</strong>
+          <a href="#rating-overview">一、装备综合评分总览</a>
+          <a href="#rating-formula">二、六维度公式与评级档位</a>
+          <a href="#rating-synergy">三、33 组词缀协同加减分</a>
+          <a href="#rating-rules">四、33 条装备底材规则表</a>
+          <a href="#loadout-disclaimer">五、一键换装助手声明</a>
+          <a href="#loadout-pipeline">六、换装助手四层求解逻辑</a>
+          <a href="#loadout-builds">七、12 大流派与确定性约束</a>
+          <a href="#feedback">八、勘误与优化反馈</a>
+        </aside>
+
+        <div class="guide-article">
+          <!-- 一、总览 -->
+          <article class="guide-block" id="rating-overview">
+            <h2>一、HV 2026 装备综合评分总览</h2>
+            <p>
+              旧版仅按装备 <code>Base Roll</code> 百分位直接打 <code>SSS ~ D</code> 的方式存在严重误导性（例如一件满 Roll 的垃圾底材或错配词缀也会显示 <code>SSS</code>）。
+              自 <strong>v1.6.1</strong> 起，HV Pocket 在 <code>HvEquipmentRater.kt</code> 中接入基于 0.91 社区共识（<code>HV Default</code> 策略）的<strong>双徽章透明评分体系</strong>：
+            </p>
+            <ul>
+              <li><strong>综合评级徽章（S+ / S / A / B / C / D）</strong>：综合底材契合、前缀、后缀、品质、平均 Roll 与词缀协同打出的 0–100 分。</li>
+              <li><strong>灰底 Roll 徽章（Roll XX.X%）</strong>：独立保留装备各基础属性在同词条理论区间内的平均百分位，用于判断胚子数值高低。</li>
+              <li><strong>收藏标签（收藏）</strong>：自动识别 <code>Astral</code> / <code>Quintessential</code>、旧版金属/宝石等级前缀、<code>Flimsy</code> 及 <code>Priestess</code> 后缀等绝版旧物，不参与普通战力打分。</li>
+            </ul>
+            <div class="guide-callout">
+              <strong>透明可查：</strong>在 APP 内点开任意装备的详情页，均可直接查看 6 个维度的逐项得分与词缀协同命中明细。
+            </div>
+          </article>
+
+          <!-- 二、六维度公式 -->
+          <article class="guide-block" id="rating-formula">
+            <h2>二、六维度评分公式与评级档位</h2>
+            <div class="formula-box">
+总分 = clamp( 底材契合 + 前缀分 + 后缀分 + 品质分 + 平均Roll分 + 阶段基准 + 词缀协同, 0, 100 )
+
+1. 底材契合（满分 25） = 25 × baseWeight × (0.5 + 0.5 × slotWeight)
+2. 前缀分　（满分 15） = 15 × prefixTierWeight
+3. 后缀分　（满分 20） = 20 × suffixTierWeight
+4. 品质分　（满分 15） = 15 × clamp((qualityWeight - 0.25) / 0.75, 0, 1)
+5. 平均Roll（满分 15） = 15 × clamp(avgRollPercent / 100, 0, 1)
+6. 阶段基准（满分 10） = 10 × 1.0（标准终局基准）
+7. 词缀协同（加减分）  = 100 × sum(命中的所有前缀+后缀协同系数)
+            </div>
+
+            <h3>词缀分级系数与品质权重</h3>
+            <div class="guide-table-wrap">
+              <table class="guide-table">
+                <thead>
+                  <tr>
+                    <th>词缀分级</th>
+                    <th>权重系数</th>
+                    <th>品质档位</th>
+                    <th>品质权重</th>
+                    <th>折算品质分（满分 15）</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td><strong>极佳 (Excellent)</strong></td><td><code>1.00</code></td><td>Ultimate / Peerless+ / Peerless</td><td><code>1.00 / 0.98 / 0.95</code></td><td><code>15.0 / 14.6 / 14.0</code></td></tr>
+                  <tr><td><strong>良好 (Good)</strong></td><td><code>0.85</code></td><td>Legendary（传奇）</td><td><code>0.88</code></td><td><code>12.6</code></td></tr>
+                  <tr><td><strong>偏弱 (Useless)</strong></td><td><code>0.45</code></td><td>Magnificent（华丽）</td><td><code>0.78</code></td><td><code>10.6</code></td></tr>
+                  <tr><td><strong>未分级 (Unranked)</strong></td><td><code>0.40</code></td><td>Exquisite（精良）</td><td><code>0.68</code></td><td><code>8.6</code></td></tr>
+                  <tr><td><strong>无词缀 (Missing)</strong></td><td><code>0.30</code></td><td>Superior / Fine（上等）</td><td><code>0.58</code></td><td><code>6.6</code></td></tr>
+                  <tr><td>—</td><td>—</td><td>Average / Fair / Crude</td><td><code>0.48 / 0.38 / 0.25</code></td><td><code>4.6 / 2.6 / 0.0</code></td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3>最终评级阈值</h3>
+            <div class="grade-pills">
+              <span class="grade-pill g-sp">S+ ≥ 90</span>
+              <span class="grade-pill g-s">S ≥ 80</span>
+              <span class="grade-pill g-a">A ≥ 68</span>
+              <span class="grade-pill g-b">B ≥ 52</span>
+              <span class="grade-pill g-c">C ≥ 35</span>
+              <span class="grade-pill g-d">D &lt; 35</span>
+            </div>
+          </article>
+
+          <!-- 三、词缀协同 -->
+          <article class="guide-block" id="rating-synergy">
+            <h2>三、33 组词缀协同加减分</h2>
+            <p>词缀单独分级无法表达「前后缀互相成就」或「异系冲突」，引擎额外内置 33 组协同修正直接叠加到总分：</p>
+            <div class="guide-table-wrap">
+              <table class="guide-table">
+                <thead>
+                  <tr>
+                    <th>类型</th>
+                    <th>前后缀组合</th>
+                    <th>分值修正</th>
+                    <th>说明</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>同系法伤协同</strong></td>
+                    <td><code>Fiery+Surtr</code>、<code>Arctic+Niflheim</code>、<code>Shocking+Mjolnir</code>、<code>Tempestuous+Freyr</code>、<code>Hallowed+Heimdall</code>、<code>Demonic+Fenrir</code></td>
+                    <td><strong>+12 分</strong></td>
+                    <td>六系法伤前后缀完美同系</td>
+                  </tr>
+                  <tr>
+                    <td><strong>物理毕业协同</strong></td>
+                    <td><code>Savage+Slaughter</code> / <code>Savage+Balance</code> / <code>Agile+Slaughter</code></td>
+                    <td><strong>+12 / +8 / +6 分</strong></td>
+                    <td>动力甲/轻甲主流物理输出组合</td>
+                  </tr>
+                  <tr>
+                    <td><strong>异系法伤冲突</strong></td>
+                    <td>四元素前缀 × <code>Fenrir/Heimdall</code>、<code>Hallowed/Demonic</code> × 四元素后缀、<code>Hallowed+Fenrir</code>、<code>Demonic+Heimdall</code>（共 18 组）</td>
+                    <td><strong>-25 分</strong></td>
+                    <td>明显异系错配，直接压低综合评级</td>
+                  </tr>
+                  <tr>
+                    <td><strong>次级错配扣分</strong></td>
+                    <td><code>Hallowed/Demonic+Focus</code>、<code>Charged+Heimdall/Fenrir</code>（-15）；<code>Charged+Heaven-sent/Demon-fiend</code>（-12）</td>
+                    <td><strong>-15 / -12 分</strong></td>
+                    <td>与主流终局路线方向不一致的惩罚</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+
+          <!-- 四、33 条底材规则 -->
+          <article class="guide-block" id="rating-rules">
+            <h2>四、33 条装备底材规则表（按类别展开查看）</h2>
+            <p>以下数据与客户端 <code>HvEquipmentRater.kt</code> 中的 <code>RULES</code> 映射完全一致。</p>
+
+            <details class="rule-fold">
+              <summary>⚔️ 单手武器 &amp; 双手武器（12 条规则）</summary>
+              <div class="rule-fold-body">
+                <div class="guide-table-wrap">
+                  <table class="guide-table">
+                    <thead><tr><th>底材</th><th>底材权重</th><th>极佳前缀 (1.0)</th><th>极佳后缀 (1.0)</th><th>良好后缀 (0.85)</th></tr></thead>
+                    <tbody>
+                      <tr><td>Wakizashi（胁差）</td><td><code>1.00</code></td><td>四元素, Ethereal</td><td>Battlecaster, Nimble</td><td>Slaughter, Balance, Swiftness</td></tr>
+                      <tr><td>Dagger（匕首）</td><td><code>0.90</code></td><td>四元素</td><td>Battlecaster, Focus, Nimble</td><td>—</td></tr>
+                      <tr><td>Shortsword（短剑）</td><td><code>0.85</code></td><td>四元素, Ethereal</td><td>Battlecaster, Focus, Slaughter</td><td>Balance</td></tr>
+                      <tr><td>Rapier（西洋剑）</td><td><code>0.65</code></td><td>Ethereal</td><td>Slaughter</td><td>Balance, Battlecaster</td></tr>
+                      <tr><td>Club（棍）</td><td><code>0.35</code></td><td>Ethereal</td><td>Balance, Slaughter</td><td>—</td></tr>
+                      <tr><td>Axe（单手斧）</td><td><code>0.25</code></td><td>Ethereal</td><td>Slaughter</td><td>Balance</td></tr>
+                      <tr><td>Katana（太刀）</td><td><code>1.00</code></td><td>四元素, Ethereal</td><td>Slaughter, Battlecaster</td><td>Balance</td></tr>
+                      <tr><td>Mace（大锤）</td><td><code>0.90</code></td><td>Ethereal</td><td>Balance</td><td>Slaughter</td></tr>
+                      <tr><td>Estoc（刺剑）</td><td><code>0.65</code></td><td>Ethereal</td><td>Slaughter</td><td>Balance</td></tr>
+                      <tr><td>Scythe / Longsword</td><td><code>0.35</code></td><td>Ethereal</td><td>Slaughter</td><td>Balance</td></tr>
+                      <tr><td>Swordchucks</td><td><code>0.25</code></td><td>Ethereal</td><td>Slaughter</td><td>—</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </details>
+
+            <details class="rule-fold">
+              <summary>🪄 法杖 &amp; 盾牌（9 条规则）</summary>
+              <div class="rule-fold-body">
+                <div class="guide-table-wrap">
+                  <table class="guide-table">
+                    <thead><tr><th>底材</th><th>底材权重</th><th>极佳前缀 (1.0)</th><th>极佳后缀 (1.0)</th><th>良好后缀 (0.85)</th></tr></thead>
+                    <tbody>
+                      <tr><td>Redwood Staff（红木杖）</td><td><code>1.00</code></td><td>四元素</td><td>Destruction, Focus</td><td>四元素法伤, Elementalist</td></tr>
+                      <tr><td>Oak Staff（橡木杖）</td><td><code>0.95</code></td><td>Hallowed, Arctic, Fiery</td><td>Destruction, Focus</td><td>Heimdall</td></tr>
+                      <tr><td>Willow Staff（柳木杖）</td><td><code>0.95</code></td><td>Demonic, Tempestuous, Shocking</td><td>Destruction, Focus</td><td>Fenrir</td></tr>
+                      <tr><td>Katalox Staff（铁木杖）</td><td><code>0.95</code></td><td>Hallowed, Demonic</td><td>Destruction</td><td>Heimdall, Fenrir, Focus, Heaven-sent, Demon-fiend</td></tr>
+                      <tr><td>Ebony Staff（乌木杖）</td><td><code>0.35</code></td><td>—（圣暗四元素均为良好）</td><td>Destruction, Focus</td><td>六系法伤与熟练度</td></tr>
+                      <tr><td>Tower Shield（塔盾）</td><td><code>1.00</code></td><td>Reinforced</td><td>Barrier</td><td>Protection</td></tr>
+                      <tr><td>Kite Shield（鸢盾）</td><td><code>0.95</code></td><td>Reinforced</td><td>Battlecaster, Barrier</td><td>Protection</td></tr>
+                      <tr><td>Buckler（圆盾）</td><td><code>0.40</code></td><td>Reinforced</td><td>Battlecaster, Barrier</td><td>Nimble</td></tr>
+                      <tr><td>Force Shield（力场盾）</td><td><code>0.35</code></td><td>—（六抗前缀良好）</td><td>Protection</td><td>Dampening, Deflection, Stoneskin</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </details>
+
+            <details class="rule-fold">
+              <summary>🛡️ 布甲 / 轻甲 / 重甲（12 条规则）</summary>
+              <div class="rule-fold-body">
+                <div class="guide-table-wrap">
+                  <table class="guide-table">
+                    <thead><tr><th>底材</th><th>底材权重</th><th>极佳前缀 (1.0)</th><th>极佳后缀 (1.0)</th><th>备注</th></tr></thead>
+                    <tbody>
+                      <tr><td>Phase（相位布甲）</td><td><code>1.00</code></td><td>Radiant, Charged, Mystic</td><td>六系法伤, Elementalist, Heaven-sent, Demon-fiend</td><td>法师终局主力</td></tr>
+                      <tr><td>Cotton（棉布）</td><td><code>0.90</code></td><td>Charged</td><td>Elementalist, Heaven-sent, Demon-fiend</td><td>法系熟练度部件</td></tr>
+                      <tr><td>Gossamer（薄纱）</td><td><code>0.60</code></td><td>—</td><td>Elementalist</td><td>过渡布甲</td></tr>
+                      <tr><td>Ironsilk（铁丝）</td><td><code>0.30</code></td><td>Reinforced</td><td>Protection</td><td>非主流布甲</td></tr>
+                      <tr><td>Kevlar（凯夫拉）</td><td><code>0.95</code></td><td>Reinforced</td><td>Battlecaster</td><td>身/腿/鞋槽位权重 0.8</td></tr>
+                      <tr><td>Shade（暗影轻甲）</td><td><code>0.85</code></td><td>Savage</td><td>Shadowdancer, Arcanist</td><td>身/腿/鞋槽位权重 0.8</td></tr>
+                      <tr><td>Drakehide（龙皮）</td><td><code>0.80</code></td><td>—</td><td>Battlecaster</td><td>身/腿/鞋槽位权重 0.75</td></tr>
+                      <tr><td>Leather（皮革）</td><td><code>0.30</code></td><td>Reinforced</td><td>—（Protection 良好）</td><td>过渡轻甲</td></tr>
+                      <tr><td>Power（动力重甲）</td><td><code>1.00</code></td><td>Savage</td><td>Balance, Slaughter</td><td>物理终局主力</td></tr>
+                      <tr><td>Reactive（反应重甲）</td><td><code>0.95</code></td><td>Mithril</td><td>Barrier</td><td>高防防御向</td></tr>
+                      <tr><td>Plate / Chain</td><td><code>0.35 / 0.30</code></td><td>Shielding / Reinforced</td><td>Protection</td><td>过渡重甲</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </details>
+          </article>
+
+          <!-- 五、换装助手声明 -->
+          <article class="guide-block" id="loadout-disclaimer">
+            <h2>五、一键换装助手（实验性）重要声明</h2>
+            <div class="guide-callout">
+              <strong>⚠️ 请务必阅读：</strong>「一键换装助手」并非绝对正确的终局最优解！HV 0.91 的真实战斗表现高度依赖<strong>角色加点、护符插槽（Charms）、具体怪池、出手速度（Tick / 负重）以及个人打法</strong>。本模块彻底放弃“编造虚假离线 DPS”，改用透明的规则与约束筛选，仅作为快速整理仓库装备的辅助参考，具体逻辑仍有待持续观察与改进。
+            </div>
+          </article>
+
+          <!-- 六、四层求解逻辑 -->
+          <article class="guide-block" id="loadout-pipeline">
+            <h2>六、换装助手四层求解逻辑（LoadoutAdvisorEngine）</h2>
+            <p>进入「角色 → 装备 → 换装助手」后，引擎会并发扫描 7 个装备槽位（主手、副手、头、身、手、腿、脚）的所有候选装备，按以下四层流水线求解 Top 3 方案：</p>
+
+            <div class="layer-grid">
+              <div class="layer-card">
+                <h4>第 0 层 · 武器自动流派探测</h4>
+                <p>扫描当前穿戴主副手与仓库最优武器，自动高亮匹配度最高的流派并标注「当前主手匹配 / 仓库有强力武器」，避免新手选错流派。</p>
+              </div>
+              <div class="layer-card">
+                <h4>第 1 层 · 流派与护甲硬过滤</h4>
+                <p>剔除无法装备与旧版收藏品；按流派强制过滤武器与护甲大类（<strong>物理流派严禁布甲、纯法流派严禁重甲/盾牌</strong>），锁定槽位固定保留当前穿戴。</p>
+              </div>
+              <div class="layer-card">
+                <h4>第 2 层 · 槽位规则与场景覆盖评分</h4>
+                <p>以 <code>HvEquipmentRater</code> 综合分为底，叠加流派专属加成（如二天压速模式偏好元素前缀、异世界提升 Focus 法杖权重、塔楼/IW 提升生存与充能权重、现穿模式优先已强化/魂绑装备，胚子模式更看重底材与 Roll）。</p>
+              </div>
+              <div class="layer-card">
+                <h4>第 3 层 · 套装级确定性约束</h4>
+                <p>在各槽位 Top 候选中组合评估，校验：<strong>① 同系护甲 ≥ 3 件激活套装</strong>（支持 3 动力 + 2 暗影混搭）；<strong>② 法师 PF 目标线</strong>（元素 0.79 / 圣暗 1.00）；<strong>③ 法师 MACC 穿抗线</strong>；<strong>④ 物理 Balance 件数配额</strong>，最终输出带人话标签与单件对比的 Top 3 方案。</p>
+              </div>
+            </div>
+          </article>
+
+          <!-- 七、12 大流派约束 -->
+          <article class="guide-block" id="loadout-builds">
+            <h2>七、支持的 12 种流派与核心约束</h2>
+            <div class="guide-table-wrap">
+              <table class="guide-table">
+                <thead>
+                  <tr>
+                    <th>流派</th>
+                    <th>主副手要求</th>
+                    <th>护甲方向</th>
+                    <th>核心校验 / 特色</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td>开荒过渡 (1–310)</td><td>双手大锤优先 / 任意可用武器</td><td>3 动力甲（身腿鞋）+ 2 暗影轻甲（头手）</td><td>低门槛开荒稳过</td></tr>
+                  <tr><td>单手 + 盾物理</td><td>单手武器 + 盾牌</td><td>动力甲 / 反应甲 / 轻甲（禁布甲）</td><td>兼顾输出与格挡/减伤</td></tr>
+                  <tr><td>双手物理 (2H)</td><td>双手武器（副手强制空置）</td><td>动力甲为主（禁布甲）</td><td>平衡件配额 + 杀戮优先</td></tr>
+                  <tr><td>双持物理 (DW)</td><td>主副手单手武器</td><td>动力甲 / 轻甲（禁布甲）</td><td>高攻速输出向</td></tr>
+                  <tr><td>物理二天 (Niten)</td><td>太刀 + 胁差（单手/双手组合）</td><td>动力甲为主（禁布甲）</td><td>可选「压攻速流血模式」偏好元素前缀</td></tr>
+                  <tr><td>火 / 冰 / 雷 / 风法</td><td>对应元素红木/橡木/柳木法杖（副手空）</td><td>相位布甲 + 1–2 件棉布熟练度</td><td>校验 <strong>PF ≥ 0.79</strong> 与穿抗 MACC</td></tr>
+                  <tr><td>神圣法 / 黑暗法</td><td>圣橡/铁木杖（圣）、暗柳/铁木杖（暗）</td><td>相位布甲 + 天堂/恶魔熟练度</td><td>校验 <strong>PF ≥ 1.00</strong> 与穿抗 MACC</td></tr>
+                  <tr><td>单手法师 (1H Mage)</td><td>单手战法武器 + 鸢盾/圆盾</td><td>布甲 / 凯夫拉战法向</td><td>校验 <strong>PF ≥ 0.79</strong> 与 Battlecaster 词缀</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+
+          <!-- 八、反馈 -->
+          <article class="guide-block" id="feedback">
+            <h2>八、勘误与优化反馈</h2>
+            <p>
+              如果你发现某条底材权重、词缀协同或换装约束与当前 HV 0.91 实战共识有出入，欢迎直接通过
+              <a href="https://github.com/1235789gzy1/HV-Pocket/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a>
+              或 <a href="https://t.me/HV_Pocket_Chat" target="_blank" rel="noopener noreferrer">Telegram 交流群</a>
+              提出具体装备样例与理由，我们会持续迭代修正。
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <span>© HV Pocket · Native Android Client for HentaiVerse</span>
+      <div class="footer-links">
+        <a href="https://github.com/1235789gzy1/HV-Pocket" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://t.me/HV_Pocket" target="_blank" rel="noopener noreferrer" data-zh="Telegram 频道" data-en="Telegram Channel">Telegram 频道</a>
+        <a href="https://t.me/HV_Pocket_Chat" target="_blank" rel="noopener noreferrer" data-zh="Telegram 交流群" data-en="Telegram Group">Telegram 交流群</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
