@@ -487,6 +487,8 @@ class BattleParser @Inject constructor() {
     private val quickSkillFallbackId = Regex("""set_(?:friendly|hostile)_skill\(\s*['"]?(\d+)['"]?\s*\)""", RegexOption.IGNORE_CASE)
     private val effectTooltipName = Regex("""set_infopane_effect\(\s*['"]([^'"]+)['"]""")
     private val effectTooltipDesc = Regex("""set_infopane_effect\(\s*['"][^'"]+['"]\s*,\s*'((?:\\'|[^'])*)'""")
+    private val effectStacksRegex = Regex("""\(\s*x\s*(\d+)\s*\)""", RegexOption.IGNORE_CASE)
+    private val effectDurationOnly = Regex(""",\s*['"]?(\d+)['"]?\s*\)\s*;?\s*$""")
     private val effectDuration = Regex("""(?:\(x(\d+)\))?[^(]*,\s*(\d+)\s*\)""")
     /**
      * 火花真正救回玩家的日志（"You gain the effect Spark of Life." 只是开场常驻 buff，不算触发）。
@@ -754,13 +756,16 @@ class BattleParser @Inject constructor() {
         return imgs.mapNotNull { img ->
             val hover = img.attr("onmouseover")
             val src = img.attr("src")
-            val effName = effectTooltipName.find(hover)?.groupValues?.get(1)?.trim()
+            val rawEffName = effectTooltipName.find(hover)?.groupValues?.get(1)?.trim()
                 ?: img.attr("alt").trim().takeIf { it.isNotBlank() }
                 ?: src.substringAfterLast('/').substringBefore('.').takeIf { it.isNotBlank() }
                 ?: return@mapNotNull null
-            val durMatch = effectDuration.find(hover)
-            val stacks = durMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
-            val duration = durMatch?.groupValues?.getOrNull(2)?.toIntOrNull()
+            val stacks = effectStacksRegex.find(rawEffName)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                ?: effectStacksRegex.find(hover)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                ?: effectStacksRegex.find(img.attr("alt"))?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val effName = rawEffName.replace(effectStacksRegex, "").trim().ifBlank { rawEffName }
+            val duration = effectDurationOnly.find(hover.trim())?.groupValues?.getOrNull(1)?.toIntOrNull()
+                ?: effectDuration.find(hover)?.groupValues?.getOrNull(2)?.toIntOrNull()
             val isAutocast = hover.contains("'autocast'", ignoreCase = true) ||
                 hover.contains("\"autocast\"", ignoreCase = true)
             val description = effectTooltipDesc.find(hover)?.groupValues?.getOrNull(1)

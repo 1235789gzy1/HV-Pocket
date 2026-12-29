@@ -1665,11 +1665,11 @@ private fun BattleLayout(
                             macros = macros,
                             onRunMacro = onRunMacro,
                             buttonRules = buttonRules,
+                            shortcutColumns = shortcutColumns,
+                            shortcutRows = shortcutRows,
                             activeLoopRuleId = activeLoopRuleId,
                             onRunButtonRule = onRunButtonRule,
-                            modifier = Modifier
-                                .width(56.dp)
-                                .fillMaxHeight(),
+                            modifier = Modifier.fillMaxHeight(),
                         )
                     }
 
@@ -2186,16 +2186,31 @@ private fun RuleButtonShortcutButton(
                     },
                 )
             }
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = if (isVertical) 4.dp else 6.dp, vertical = if (isVertical) 4.dp else 0.dp),
-            ) {
-                if (isVertical) {
+            if (isVertical) {
+                val verticalLines = remember(displayLabel) { formatVerticalShortcutLabel(displayLabel) }
+                val verticalText = remember(verticalLines) { verticalLines.joinToString("\n") }
+                androidx.compose.foundation.layout.BoxWithConstraints(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 3.dp, vertical = 3.dp),
+                ) {
+                    val lineCount = verticalLines.size.coerceAtLeast(1)
+                    val availDp = maxHeight.value.coerceAtLeast(14f)
+                    val targetLineHeight = (availDp / lineCount).coerceIn(10f, 13.5f)
+                    val fontSizeSp = when {
+                        targetLineHeight >= 13f -> 11f
+                        targetLineHeight >= 11.5f -> 10f
+                        targetLineHeight >= 10.5f -> 9.2f
+                        else -> 8.5f
+                    }
+                    val maxVisibleLines = (availDp / targetLineHeight).toInt().coerceAtLeast(1)
                     Text(
-                        text = displayLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                        text = verticalText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = fontSizeSp.sp,
+                            lineHeight = targetLineHeight.sp,
+                        ),
                         fontWeight = if (isLoopRunning || isActiveConfirm) FontWeight.Bold else FontWeight.SemiBold,
                         color = when {
                             isLoopRunning || customBgColor != null -> Color.White
@@ -2203,10 +2218,17 @@ private fun RuleButtonShortcutButton(
                             else -> MaterialTheme.colorScheme.onPrimaryContainer
                         },
                         textAlign = TextAlign.Center,
-                        maxLines = 3,
+                        maxLines = maxVisibleLines,
                         overflow = TextOverflow.Ellipsis,
                     )
-                } else {
+                }
+            } else {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 6.dp),
+                ) {
                     RotatableGlyphText(
                         text = displayLabel,
                         style = MaterialTheme.typography.labelSmall,
@@ -2221,6 +2243,45 @@ private fun RuleButtonShortcutButton(
             }
         }
     }
+}
+
+/** 将快捷按钮文案转为竖直排列行：按字素（保留完整 Emoji）逐字竖排，短英文/数字（≤4 字符，如 SS、IMP、0.8s）同行保留。 */
+private fun formatVerticalShortcutLabel(raw: String): List<String> {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return emptyList()
+    val result = mutableListOf<String>()
+    val iter = java.text.BreakIterator.getCharacterInstance()
+    iter.setText(trimmed)
+    var start = iter.first()
+    var end = iter.next()
+    val asciiBuf = StringBuilder()
+
+    fun flushAscii() {
+        if (asciiBuf.isEmpty()) return
+        val token = asciiBuf.toString()
+        asciiBuf.setLength(0)
+        if (token.length <= 4) {
+            result += token
+        } else {
+            token.forEach { ch -> result += ch.toString() }
+        }
+    }
+
+    while (end != java.text.BreakIterator.DONE) {
+        val grapheme = trimmed.substring(start, end)
+        if (grapheme.isBlank()) {
+            flushAscii()
+        } else if (grapheme.length == 1 && grapheme[0].code in 0x21..0x7E) {
+            asciiBuf.append(grapheme[0])
+        } else {
+            flushAscii()
+            result += grapheme
+        }
+        start = end
+        end = iter.next()
+    }
+    flushAscii()
+    return result
 }
 
 /** 自定义快捷按钮栏：支持自定义列数（0=自动, 1..4）与行数（1..3, 0=全部换行）以及单按钮颜色/Emoji。 */
@@ -2853,34 +2914,101 @@ private fun VerticalActionBar(
     }
 }
 
-/** 原生横屏专用：竖向 1 列自定义快捷按钮栏（由条件判断引擎统一管理）。 */
+/** 原生横屏专用：自定义快捷按钮栏，与竖屏 2D 网格布局保持一致（行列转置：竖屏行→横屏列，竖屏列→横屏行）。 */
 @Composable
 private fun VerticalCustomShortcutBar(
     macros: List<com.hv.pocket.feature.battle.domain.BattleMacro>,
     onRunMacro: (com.hv.pocket.feature.battle.domain.BattleMacro) -> Unit,
     buttonRules: List<com.hv.pocket.feature.battle.domain.BattleRule> = emptyList(),
+    shortcutColumns: Int = 0,
+    shortcutRows: Int = 1,
     activeLoopRuleId: String? = null,
     onRunButtonRule: (com.hv.pocket.feature.battle.domain.BattleRule) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     if (buttonRules.isEmpty()) return
-    val useScroll = buttonRules.size > 4
-    Column(
+    val hasCustomGrid = buttonRules.any {
+        it.buttonGridRow != null || it.buttonGridCol != null || it.buttonRowSpan > 1 || it.buttonColSpan > 1
+    }
+    // 自动单行模式（与竖屏默认单行一致，按列表顺序从上到下排列）
+    if (shortcutColumns == 0 && shortcutRows == 1 && !hasCustomGrid) {
+        val useScroll = buttonRules.size > 4
+        Column(
+            modifier = modifier
+                .width(56.dp)
+                .then(if (useScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            buttonRules.forEach { rule ->
+                RuleButtonShortcutButton(
+                    rule = rule,
+                    isLoopRunning = activeLoopRuleId == rule.id,
+                    onRunRule = onRunButtonRule,
+                    isVertical = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (useScroll) Modifier.height(72.dp) else Modifier.weight(1f)),
+                )
+            }
+        }
+        return
+    }
+
+    // 自定义 2D 自由网格模式：复用 ShortcutGridLayout.resolve 并转置映射到竖条，保留位置、留空与跨格拉伸
+    val grid = remember(buttonRules, shortcutColumns, shortcutRows) {
+        com.hv.pocket.feature.battle.domain.ShortcutGridLayout.resolve(
+            rules = buttonRules,
+            columnsSetting = shortcutColumns,
+            rowsSetting = shortcutRows,
+        )
+    }
+    val lsCols = grid.rows.coerceAtLeast(1)
+    val lsRows = grid.columns.coerceAtLeast(1)
+    val barWidth = when (lsCols) {
+        1 -> 56.dp
+        2 -> 106.dp
+        else -> (50 * lsCols + 6).coerceAtMost(168).dp
+    }
+    val gap = 4.dp
+    val minCellHeight = 44.dp
+
+    androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = modifier
-            .then(if (useScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            .width(barWidth)
             .padding(horizontal = 4.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        buttonRules.forEach { rule ->
-            RuleButtonShortcutButton(
-                rule = rule,
-                isLoopRunning = activeLoopRuleId == rule.id,
-                onRunRule = onRunButtonRule,
-                isVertical = true,
+        val cellWidth = (maxWidth - gap * (lsCols - 1).coerceAtLeast(0)) / lsCols
+        val fittedCellHeight = (maxHeight - gap * (lsRows - 1).coerceAtLeast(0)) / lsRows
+        val needScroll = fittedCellHeight < minCellHeight
+        val cellHeight = if (needScroll) minCellHeight else fittedCellHeight
+        val contentHeight = cellHeight * lsRows + gap * (lsRows - 1).coerceAtLeast(0)
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (needScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+        ) {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (useScroll) Modifier.height(72.dp) else Modifier.weight(1f)),
-            )
+                    .height(contentHeight),
+            ) {
+                grid.placements.forEach { p ->
+                    val btnW = cellWidth * p.rowSpan + gap * (p.rowSpan - 1)
+                    val btnH = cellHeight * p.colSpan + gap * (p.colSpan - 1)
+                    RuleButtonShortcutButton(
+                        rule = p.rule,
+                        isLoopRunning = activeLoopRuleId == p.rule.id,
+                        onRunRule = onRunButtonRule,
+                        isVertical = true,
+                        modifier = Modifier
+                            .offset(x = (cellWidth + gap) * p.row, y = (cellHeight + gap) * p.col)
+                            .width(btnW)
+                            .height(btnH),
+                    )
+                }
+            }
         }
     }
 }

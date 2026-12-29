@@ -154,15 +154,85 @@
           <article class="guide-block" id="rating-formula">
             <h2>二、六维度评分公式与评级档位</h2>
             <div class="formula-box">
-总分 = clamp( 底材契合 + 前缀分 + 后缀分 + 品质分 + 平均Roll分 + 阶段基准 + 词缀协同, 0, 100 )
+总分 = clamp( 底材契合 + 前缀分 + 后缀分 + 品质分 + 分项加权Roll分 + 阶段基准 + 词缀协同, 0, 100 )
 
-1. 底材契合（满分 25） = 25 × baseWeight × (0.5 + 0.5 × slotWeight)
-2. 前缀分　（满分 15） = 15 × prefixTierWeight
-3. 后缀分　（满分 20） = 20 × suffixTierWeight
-4. 品质分　（满分 15） = 15 × clamp((qualityWeight - 0.25) / 0.75, 0, 1)
-5. 平均Roll（满分 15） = 15 × clamp(avgRollPercent / 100, 0, 1)
-6. 阶段基准（满分 10） = 10 × 1.0（标准终局基准）
-7. 词缀协同（加减分）  = 100 × sum(命中的所有前缀+后缀协同系数)
+1. 底材契合　（满分 25） = 25 × baseWeight × (0.5 + 0.5 × slotWeight)
+2. 前缀分　　（满分 15） = 15 × prefixTierWeight
+3. 后缀分　　（满分 20） = 20 × suffixTierWeight
+4. 品质分　　（满分 15） = 15 × clamp((qualityWeight - 0.25) / 0.75, 0, 1)
+5. 分项加权Roll（满分 15）= 15 × clamp(weightedRollPercent / 100, 0, 1)
+   其中 weightedRollPercent = Σ(单项 BaseRoll% × 属性权重) / Σ(属性权重)
+6. 阶段基准　（满分 10） = 10 × 1.0（标准终局基准）
+7. 词缀协同　（加减分）  = 100 × sum(命中的所有前缀+后缀协同系数)
+            </div>
+
+            <h3>分项属性加权 Roll 权重表（0–5 刻度，对照 HV 0.91 社区矩阵）</h3>
+            <p>
+              相比旧版“所有属性 1:1 等权求平均”，现版本根据装备类型、词缀定位与元素归属，对每一条带 <code>Base: N</code> 的属性按 <strong>0–5 实用度刻度</strong>加权计算 <code>weightedRollPercent</code>：核心输出/防御属性高权重主导得分，无关属性与错配元素权重为 <code>0</code>（不拉高也不拖累 Roll 分）；<strong>0.91 已移除的旧版独立暴击率（Crit Chance）权重恒为 0</strong>。装备详情页拆解卡会同时展示「加权 Roll%」「原始均 Roll%」与「Top 3 核心加权词条」。
+            </p>
+            <div class="guide-table-wrap">
+              <table class="guide-table">
+                <thead>
+                  <tr>
+                    <th>装备大类 / 定位</th>
+                    <th>核心权重 (5.0)</th>
+                    <th>高权重 (4.0–4.5)</th>
+                    <th>中低权重 (1.5–3.5)</th>
+                    <th>无关 / 忽略 (0.0)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>物理武器</strong><br>（单手 / 双手）</td>
+                    <td>攻击伤害、攻击命中、双手特效</td>
+                    <td>攻暴伤(4.5)、攻速(3.5–5)、招架(4–4.5)、单手特效(4.5)、STR/DEX/END/AGI(4)</td>
+                    <td>减伤/回避/抵抗(3)、2H格挡(2)、WIS(2)、属性打击(1.5)、INT(1)</td>
+                    <td>魔伤、魔命、EDB、法术熟练度、旧暴击率</td>
+                  </tr>
+                  <tr>
+                    <td><strong>法杖</strong><br>（按前缀/木材匹配元素）</td>
+                    <td>基础魔伤、<strong>匹配元素 EDB</strong>、魔法命中、匹配法术熟练度</td>
+                    <td>魔暴伤(4)、施法速度(4)、INT/WIS/END/AGI(4)</td>
+                    <td>反抵抗(3)、省蓝(3)、辅助/减益熟练(3)、魔力回流(2)</td>
+                    <td><strong>错元素 EDB</strong>、错系熟练度、攻伤/攻命/招架/格挡</td>
+                  </tr>
+                  <tr>
+                    <td><strong>1H 法武器 &amp; 战法盾</strong><br>（Battlecaster / Focus）</td>
+                    <td>魔法命中、省蓝、施法速度、基础魔伤、匹配 EDB</td>
+                    <td>魔暴伤(4)、格挡(盾4)、INT/WIS/END/AGI(4)</td>
+                    <td>反抵抗/魔减/抵抗(3)、招架/DEX/魔力回流(2)</td>
+                    <td>错元素 EDB、旧暴击率</td>
+                  </tr>
+                  <tr>
+                    <td><strong>布甲</strong><br>（相位 / 棉布 / 薄纱）</td>
+                    <td><strong>匹配元素 EDB</strong>、法术熟练度、魔法命中</td>
+                    <td>基础魔伤(4)、施速(4)、魔暴伤(4)、回避/魔减/抵抗(4)、INT/WIS/END/AGI(4)</td>
+                    <td>省蓝(3)、物减(3)、反抵抗(3)、元素抗性(3)</td>
+                    <td><strong>错元素 EDB</strong>、攻伤/攻命、STR/DEX</td>
+                  </tr>
+                  <tr>
+                    <td><strong>轻甲</strong><br>（物理向 / 秘法战法向）</td>
+                    <td>秘法/战法轻甲：魔命、省蓝、施速、魔伤、匹配 EDB</td>
+                    <td>物理轻甲：攻速/攻命/攻伤(4.5)、攻暴伤/回避(4)、STR/DEX/END/AGI(4)</td>
+                    <td>物减/魔减/招架/抵抗(3.5)、物理三抗(3)、元素抗(2)</td>
+                    <td>物理轻甲忽略魔伤/INT/EDB</td>
+                  </tr>
+                  <tr>
+                    <td><strong>重甲</strong><br>（动力 / 反应 / 板甲）</td>
+                    <td>物理减伤、格挡</td>
+                    <td>攻伤/攻命/攻暴伤(4)、魔减/招架(4)、STR/DEX/END/AGI(4)</td>
+                    <td>物理三抗(3.5)、抵抗/回避(3)、元素抗(2)、WIS(2)</td>
+                    <td>魔伤、INT、EDB、法术熟练度</td>
+                  </tr>
+                  <tr>
+                    <td><strong>盾牌</strong><br>（物理向）</td>
+                    <td>格挡</td>
+                    <td>物理减伤(4)、STR/DEX/END/AGI(4)</td>
+                    <td>物理三抗(3.5)、魔减/抵抗(3)、元素抗(2)</td>
+                    <td>魔伤、INT、旧暴击率</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
 
             <h3>词缀分级系数与品质权重</h3>
@@ -346,8 +416,8 @@
                 <p>以 <code>HvEquipmentRater</code> 综合分为底，叠加流派专属加成（如二天压速模式偏好元素前缀、异世界提升 Focus 法杖权重、塔楼/IW 提升生存与充能权重、现穿模式优先已强化/魂绑装备，胚子模式更看重底材与 Roll）。</p>
               </div>
               <div class="layer-card">
-                <h4>第 3 层 · 套装级确定性约束</h4>
-                <p>在各槽位 Top 候选中组合评估，校验：<strong>① 同系护甲 ≥ 3 件激活套装</strong>（支持 3 动力 + 2 暗影混搭）；<strong>② 法师 PF 目标线</strong>（元素 0.79 / 圣暗 1.00）；<strong>③ 法师 MACC 穿抗线</strong>；<strong>④ 物理 Balance 件数配额</strong>，最终输出带人话标签与单件对比的 Top 3 方案。</p>
+                <h4>第 3 层 · 套装级确定性约束（0.91 规则）</h4>
+                <p>在各槽位 Top 候选中组合评估，校验：<strong>① 同系护甲 ≥ 3 件激活套装</strong>（支持 3 动力 + 2 暗影、单手法师支持 <code>暗影·秘法 + 战法师</code> 且优先脚/腿控干涉）；<strong>② 法师 PF 目标线</strong>（元素 0.79 / 圣暗 1.00）与 <strong>MACC 穿抗线</strong>；<strong>③ 法系双乘区协同</strong>（基础魔伤 × 匹配 EDB 边际平衡）；<strong>④ 0.91 干涉蓝耗（+0.5%/点×省蓝）与负重惩罚（&gt;40 削攻速 / ≥100 回避归零，二天压速豁免）</strong>，最终输出带人话标签与单件对比的 Top 3 方案。</p>
               </div>
             </div>
           </article>

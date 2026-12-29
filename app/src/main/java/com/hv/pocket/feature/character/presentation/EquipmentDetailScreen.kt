@@ -598,8 +598,27 @@ private fun ExcellenceRatingCard(rating: EquipExcellenceRating, isZh: Boolean) {
                         )
                         val sub = buildString {
                             if (bd != null) append(bd.ruleKey)
+                            val wRoll = rating.weightedRollPercent
                             val roll = rating.avgRollPercent
-                            if (roll != null) {
+                            if (wRoll != null) {
+                                if (isNotEmpty()) append(" · ")
+                                append(
+                                    if (isZh) {
+                                        "加权Roll ${String.format(java.util.Locale.US, "%.1f%%", wRoll)}"
+                                    } else {
+                                        "Weighted Roll ${String.format(java.util.Locale.US, "%.1f%%", wRoll)}"
+                                    },
+                                )
+                                if (roll != null && kotlin.math.abs(wRoll - roll) >= 0.2) {
+                                    append(
+                                        if (isZh) {
+                                            " (均 ${String.format(java.util.Locale.US, "%.1f%%", roll)})"
+                                        } else {
+                                            " (Avg ${String.format(java.util.Locale.US, "%.1f%%", roll)})"
+                                        },
+                                    )
+                                }
+                            } else if (roll != null) {
                                 if (isNotEmpty()) append(" · ")
                                 append(
                                     if (isZh) {
@@ -670,6 +689,13 @@ private fun ExcellenceRatingCard(rating: EquipExcellenceRating, isZh: Boolean) {
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (bd.coreStatHighlights.isNotEmpty()) {
+                        Text(
+                            text = (if (isZh) "核心加权：" else "Core Roll: ") + bd.coreStatHighlights.joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     if (bd.synergyHits.isNotEmpty()) {
                         val synColor = if (bd.synergyScore >= 0) {
                             equipToneColor(StatHighlightTone.GOOD)

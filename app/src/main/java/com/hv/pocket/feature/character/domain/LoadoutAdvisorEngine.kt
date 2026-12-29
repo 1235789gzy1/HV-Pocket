@@ -129,6 +129,8 @@ object LoadoutAdvisorEngine {
         val totalMacc: Double?,
         val requiredMacc: Double?,
         val maccPassed: Boolean?,
+        val totalBurden: Double = 0.0,
+        val totalInterference: Double = 0.0,
         val changedSlotCount: Int,
     )
 
@@ -170,6 +172,11 @@ object LoadoutAdvisorEngine {
         val schoolProfValue: Double,
         val maccValue: Double,
         val wisValue: Double,
+        val magicDmgValue: Double,
+        val matchingEdbValue: Double,
+        val burdenValue: Double,
+        val interferenceValue: Double,
+        val manaConPct: Double,
         val isBalanceSuffix: Boolean,
         val reasonZh: String,
         val reasonEn: String,
@@ -460,15 +467,22 @@ object LoadoutAdvisorEngine {
         val suffix = bd?.suffixLabel
         val isLegacy = bd?.isLegacyCollectible == true
         val baseLow = c.name.lowercase(Locale.US)
-        val avgRoll = rating?.avgRollPercent ?: (c.quality.grade * 10.0)
+        val avgRoll = rating?.weightedRollPercent ?: rating?.avgRollPercent ?: (c.quality.grade * 10.0)
         val raterScore = rating?.scorePercent ?: (c.quality.grade * 10.0)
         val raterGrade = rating?.grade ?: "-"
 
-        // 读取法系确定性指标（熟练度、MACC、WIS）
+        // 读取法系与 0.91 确定性指标（熟练度、MACC、WIS、魔伤基础、匹配 EDB、负重、干涉、省蓝）
         var schoolProf = 0.0
         var macc = 0.0
         var wis = 0.0
+        var magicDmg = 0.0
+        var matchingEdb = 0.0
+        var burden = 0.0
+        var interference = 0.0
+        var manaConPct = 0.0
         if (det != null) {
+            burden = parseNum(det.burden)
+            interference = parseNum(det.interference)
             val isUnassigned = EquipmentStatScaler.isUnassignedLevel(det)
             val lv = config.baseline.playerLevel.coerceIn(1, 500)
             fun scaleIfUnassigned(v: Double, label: String, grp: String?): Double =
@@ -476,11 +490,31 @@ object LoadoutAdvisorEngine {
                     v * EquipmentStatScaler.scaleFactorForLevel(0, lv, EquipmentStatScaler.isDamageStat(label))
                 } else v
 
+            det.highlights.forEach { line ->
+                val low = line.lowercase(Locale.US)
+                if (low.contains("magic damage")) {
+                    magicDmg += scaleIfUnassigned(parseNum(line), "Magic Damage", null)
+                }
+            }
             det.combatStats.forEach { st ->
                 val k = st.label.trim().lowercase(Locale.US)
-                if (k.contains("magic accuracy") || k == "macc") {
-                    macc += scaleIfUnassigned(parseNum(st.value), st.label, null)
+                when {
+                    k.contains("magic accuracy") || k == "macc" ->
+                        macc += scaleIfUnassigned(parseNum(st.value), st.label, null)
+                    k.contains("magic damage") && !k.contains("crit") ->
+                        magicDmg += scaleIfUnassigned(parseNum(st.value), st.label, null)
+                    k.contains("mana conservation") ->
+                        manaConPct += parseNum(st.value)
                 }
+            }
+            val targetElemKey = when (config.profile.element) {
+                MageElement.FIRE -> "fire"
+                MageElement.COLD -> "cold"
+                MageElement.ELEC -> "elec"
+                MageElement.WIND -> "wind"
+                MageElement.HOLY -> "holy"
+                MageElement.DARK -> "dark"
+                else -> null
             }
             det.statGroups.forEach { grp ->
                 val gt = grp.title.trim().lowercase(Locale.US)
@@ -492,6 +526,14 @@ object LoadoutAdvisorEngine {
                             MageElement.HOLY -> if (k.contains("divine")) schoolProf += v
                             MageElement.DARK -> if (k.contains("forbidden")) schoolProf += v
                             else -> if (k.contains("elemental")) schoolProf += v
+                        }
+                    }
+                } else if (gt.contains("spell damage")) {
+                    grp.entries.forEach { st ->
+                        val k = st.label.trim().lowercase(Locale.US)
+                        val v = scaleIfUnassigned(parseNum(st.value), st.label, grp.title)
+                        if (targetElemKey == null || k.contains(targetElemKey)) {
+                            matchingEdb += v
                         }
                     }
                 } else if (gt.contains("primary") || gt.contains("attribute")) {
@@ -638,7 +680,9 @@ object LoadoutAdvisorEngine {
                     score += 14.0; reasonZh = "单手法优质盾牌"; reasonEn = "1H Mage core shield"
                 }
                 if (slot in 3..7 && suffix == "Arcanist") {
-                    score += 12.0; reasonZh = "秘法 (智/慧/魔命+)"; reasonEn = "Arcanist (INT/WIS/MACC)"
+                    // 0.91 部位干涉系数：脚(×0.6)/腿(×1)远低于头(×4)/手(×2.4)，秘法轻甲混搭优先脚/腿
+                    val slotBonus = if (slot == 7 || slot == 6) 13.0 else 9.0
+                    score += slotBonus; reasonZh = "秘法 (-75%干涉/魔命+)"; reasonEn = "Arcanist (-75% Interf/MACC)"
                 }
             }
             else -> {
@@ -719,6 +763,11 @@ object LoadoutAdvisorEngine {
             schoolProfValue = schoolProf,
             maccValue = macc,
             wisValue = wis,
+            magicDmgValue = magicDmg,
+            matchingEdbValue = matchingEdb,
+            burdenValue = burden,
+            interferenceValue = interference,
+            manaConPct = manaConPct,
             isBalanceSuffix = suffix == "Balance",
             reasonZh = reasonZh,
             reasonEn = reasonEn,
@@ -813,6 +862,12 @@ object LoadoutAdvisorEngine {
         var sumSchoolProf = 0.0
         var sumMacc = 0.0
         var sumWis = 0.0
+        var sumMagicDmg = 0.0
+        var sumMatchingEdb = 0.0
+        var sumBurden = 0.0
+        var sumInterference = 0.0
+        var sumManaConPct = 0.0
+        var arcanistLightCnt = 0
         var changedCount = 0
 
         // 槽位权重（主手最高，身/腿高于头/手/鞋，让熟练度件自然优先塞进低权重槽位）
@@ -830,10 +885,18 @@ object LoadoutAdvisorEngine {
             sumSchoolProf += item.schoolProfValue
             sumMacc += item.maccValue
             sumWis += item.wisValue
+            sumMagicDmg += item.magicDmgValue
+            sumMatchingEdb += item.matchingEdbValue
+            sumBurden += item.burdenValue
+            sumInterference += item.interferenceValue
+            sumManaConPct += item.manaConPct
             if (slot in 3..7) {
                 when (item.category) {
                     EquipCategoryType.CLOTH -> clothCnt++
-                    EquipCategoryType.LIGHT -> lightCnt++
+                    EquipCategoryType.LIGHT -> {
+                        lightCnt++
+                        if (item.suffix == "Arcanist" || item.suffix == "Battlecaster") arcanistLightCnt++
+                    }
                     EquipCategoryType.HEAVY -> heavyCnt++
                     else -> Unit
                 }
@@ -851,15 +914,28 @@ object LoadoutAdvisorEngine {
         val avgScore = if (weightTotal > 0.0) weightedSum / weightTotal else 0.0
         var setBonus = 0.0
 
-        // 1. 护甲 ≥ 3 件同大类激活规则（物理只认重甲/轻甲，法系只认布甲；绝不给物理穿 3 件布甲算激活！）
-        val validDomCount = if (config.profile.isMage) clothCnt else maxOf(heavyCnt, lightCnt)
+        // 1. 护甲 ≥ 3 件同大类激活规则（物理只认重甲/轻甲，纯法系认布甲，1H 法允许 ≥3 秘法/战法轻甲混搭）
+        val validDomCount = when {
+            config.profile == BuildProfile.MAGE_1H -> maxOf(clothCnt, arcanistLightCnt)
+            config.profile.isMage -> clothCnt
+            else -> maxOf(heavyCnt, lightCnt)
+        }
         val domClass = when {
+            config.profile == BuildProfile.MAGE_1H -> when {
+                clothCnt == 0 && arcanistLightCnt == 0 -> null
+                clothCnt >= arcanistLightCnt -> EquipCategoryType.CLOTH
+                else -> EquipCategoryType.LIGHT
+            }
             config.profile.isMage -> if (clothCnt > 0) EquipCategoryType.CLOTH else null
             heavyCnt == 0 && lightCnt == 0 -> null
             heavyCnt >= lightCnt -> EquipCategoryType.HEAVY
             else -> EquipCategoryType.LIGHT
         }
-        val wrongArmorCount = if (config.profile.isMage) heavyCnt else clothCnt
+        val wrongArmorCount = when {
+            config.profile == BuildProfile.MAGE_1H -> heavyCnt + (lightCnt - arcanistLightCnt).coerceAtLeast(0)
+            config.profile.isMage -> heavyCnt + lightCnt
+            else -> clothCnt
+        }
         val armorSetActive = validDomCount >= 3
         setBonus += when {
             validDomCount >= 5 -> 8.0
@@ -873,7 +949,7 @@ object LoadoutAdvisorEngine {
             setBonus += 8.0 // 3 动力 + 2 影甲经典开荒组合加成
         }
 
-        // 2. 法师确定性 PF 达标与 MACC 校验
+        // 2. 法师确定性 PF 达标、MACC 校验、双乘区协同（基础魔伤 × 匹配EDB）与 0.91 干涉蓝耗惩罚
         var pf: Double? = null
         var targetPf: Double? = null
         var pfPassed: Boolean? = null
@@ -913,10 +989,36 @@ object LoadoutAdvisorEngine {
                 val gapRatio = ((req - maccVal) / max(1.0, req)).coerceIn(0.0, 1.0)
                 setBonus -= gapRatio * 8.0
             }
-        } else if (config.profile == BuildProfile.MELEE_2H || config.profile == BuildProfile.MELEE_1H_SHIELD) {
-            // 物理 2H/1H 动力甲混 1~2 件平衡补命中，超过 2 件收益递减
-            if (balanceCount in 1..2) setBonus += 3.0
-            else if (balanceCount >= 4) setBonus -= 4.0
+
+            // 0.91 双乘区边际协同：基础魔法伤害 × (1 + 匹配EDB/100)
+            if (sumMagicDmg > 0.0 && sumMatchingEdb > 0.0) {
+                val baseFactor = (350.0 + sumMagicDmg) / 350.0
+                val edbFactor = 1.0 + sumMatchingEdb / 100.0
+                val dualGain = (kotlin.math.ln(baseFactor * edbFactor) * 2.2).coerceIn(0.0, 5.5)
+                setBonus += dualGain
+            }
+
+            // 0.91 干涉机制：每点干涉使法术蓝耗 +0.5%，并与魔力消耗降低乘算
+            if (sumInterference > 0.0) {
+                val effManaMult = (1.0 + sumInterference * 0.005) * (1.0 - (sumManaConPct / 100.0).coerceIn(0.0, 0.70))
+                if (effManaMult > 1.08) {
+                    setBonus -= min(12.0, (effManaMult - 1.08) * 22.0)
+                }
+            }
+        } else {
+            if (config.profile == BuildProfile.MELEE_2H || config.profile == BuildProfile.MELEE_1H_SHIELD) {
+                // 物理 2H/1H 动力甲混 1~2 件平衡补命中，超过 2 件收益递减
+                if (balanceCount in 1..2) setBonus += 3.0
+                else if (balanceCount >= 4) setBonus -= 4.0
+            }
+            // 0.91 负重机制：>40 削减近战攻速加成，50 回避-25%，100 回避-100%（压攻速流血模式除外）
+            val speedSensitive = (config.profile == BuildProfile.MELEE_DUAL_WIELD) ||
+                (config.profile == BuildProfile.MELEE_NITEN && !config.nitenSlowSpeedMode)
+            if (speedSensitive && sumBurden > 50.0) {
+                setBonus -= min(10.0, (sumBurden - 50.0) * 0.14)
+            } else if (!config.nitenSlowSpeedMode && sumBurden > 95.0) {
+                setBonus -= min(8.0, (sumBurden - 95.0) * 0.16)
+            }
         }
 
         // 空槽位惩罚（单手/双持/二天/盾流派缺副手或防具）
@@ -952,6 +1054,8 @@ object LoadoutAdvisorEngine {
             totalMacc = totalMacc,
             requiredMacc = reqMacc,
             maccPassed = maccPassed,
+            totalBurden = round1(sumBurden),
+            totalInterference = round1(sumInterference),
             changedSlotCount = changedCount,
         )
     }
@@ -1016,6 +1120,16 @@ object LoadoutAdvisorEngine {
         if (!config.profile.isMage && s.balanceCount > 0) {
             hZh += "含 ${s.balanceCount} 件平衡补命中"
             hEn += "${s.balanceCount} Balance piece(s)"
+        }
+
+        if (config.profile.isMage && s.totalInterference >= 20.0) {
+            val manaInc = round1(s.totalInterference * 0.5)
+            wZh += "总干涉 ${s.totalInterference}（法术基础蓝耗 +${manaInc}%），建议优先布甲或秘法/战法师/轻羽"
+            wEn += "Total Interference ${s.totalInterference} (+${manaInc}% spell mana cost)"
+        }
+        if (!config.profile.isMage && !config.nitenSlowSpeedMode && s.totalBurden >= 100.0) {
+            wZh += "总负重 ${s.totalBurden} ≥ 100（回避大幅归零且显著削减攻速加成）"
+            wEn += "Total Burden ${s.totalBurden} ≥ 100 (heavy evade & attack speed penalty)"
         }
 
         if (s.changedSlotCount == 0) {

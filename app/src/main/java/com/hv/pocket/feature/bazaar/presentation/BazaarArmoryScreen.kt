@@ -2674,6 +2674,56 @@ private fun EquipmentComparePage(
 
     val better = Color(0xFF66BB6A)
     val worse = Color(0xFFEF5350)
+    val isLandscape = LocalIsLandscape.current
+
+    @Composable
+    fun CompareEntryRow(entry: CompareEntry) {
+        val ln = parseStatNumber(entry.left)
+        val rn = parseStatNumber(entry.right)
+        val diff = if (ln != null && rn != null) rn - ln else null
+        val lowerBetter = LOWER_IS_BETTER.any { entry.label.contains(it, ignoreCase = true) }
+        val diffText = when {
+            diff == null -> "—"
+            kotlin.math.abs(diff) < 0.0001 -> "0"
+            else -> (if (diff > 0) "+" else "") + formatCompact(diff)
+        }
+        val diffColor = when {
+            diff == null || kotlin.math.abs(diff) < 0.0001 ->
+                MaterialTheme.colorScheme.onSurfaceVariant
+            (diff > 0) != lowerBetter -> better
+            else -> worse
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = entry.label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1.4f),
+            )
+            Text(
+                text = entry.left ?: "—",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = entry.right ?: "—",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = diffText,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = diffColor,
+                modifier = Modifier.weight(0.9f),
+            )
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -2691,96 +2741,154 @@ private fun EquipmentComparePage(
             )
         },
     ) { ip ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(ip),
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 28.dp),
-        ) {
-            item(key = "names") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    CompareNameRow("当前", left.name, language)
-                    CompareNameRow("候选", right.name, language)
-                    Spacer(Modifier.height(10.dp))
+        if (isLandscape) {
+            // 横屏双列对比：顶部双列展示两件装备名，下方按分组或条目均衡拆分左右两列
+            val (leftSections, rightSections) = remember(sections) {
+                if (sections.size == 1) {
+                    val only = sections.first()
+                    val half = (only.entries.size + 1) / 2
+                    listOf(CompareSection(only.title, only.entries.take(half))) to
+                        listOf(CompareSection(only.title, only.entries.drop(half))).filter { it.entries.isNotEmpty() }
+                } else {
+                    val l = mutableListOf<CompareSection>()
+                    val r = mutableListOf<CompareSection>()
+                    var lWeight = 0
+                    var rWeight = 0
+                    sections.forEach { sec ->
+                        val w = sec.entries.size + if (sec.title != null) 2 else 0
+                        if (lWeight <= rWeight) {
+                            l += sec
+                            lWeight += w
+                        } else {
+                            r += sec
+                            rWeight += w
+                        }
+                    }
+                    l.toList() to r.toList()
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    CompareHeaderCell("属性", 1.4f)
-                    CompareHeaderCell("当前", 1f)
-                    CompareHeaderCell("候选", 1f)
-                    CompareHeaderCell("差值", 0.9f)
-                }
-                HorizontalDivider()
             }
 
-            if (sections.isEmpty()) {
-                item(key = "empty") {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(ip)
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Box(Modifier.weight(1f)) { CompareNameRow("当前", left.name, language) }
+                    Box(Modifier.weight(1f)) { CompareNameRow("候选", right.name, language) }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        CompareHeaderCell("属性", 1.4f)
+                        CompareHeaderCell("当前", 1f)
+                        CompareHeaderCell("候选", 1f)
+                        CompareHeaderCell("差值", 0.9f)
+                    }
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        CompareHeaderCell("属性", 1.4f)
+                        CompareHeaderCell("当前", 1f)
+                        CompareHeaderCell("候选", 1f)
+                        CompareHeaderCell("差值", 0.9f)
+                    }
+                }
+                HorizontalDivider()
+
+                if (sections.isEmpty()) {
                     Text(
                         "这两件装备还没有可对比的属性（需要先加载过它们的详情）",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 16.dp),
                     )
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        @Composable
+                        fun CompareSectionColumn(colSections: List<CompareSection>, modifier: Modifier) {
+                            Column(modifier = modifier.padding(bottom = 20.dp)) {
+                                colSections.forEachIndexed { sIdx, section ->
+                                    if (section.title != null) {
+                                        Text(
+                                            text = section.title,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(top = if (sIdx == 0) 4.dp else 12.dp, bottom = 4.dp),
+                                        )
+                                    }
+                                    section.entries.forEach { entry ->
+                                        CompareEntryRow(entry)
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                                    }
+                                }
+                            }
+                        }
+                        CompareSectionColumn(leftSections, Modifier.weight(1f))
+                        CompareSectionColumn(rightSections, Modifier.weight(1f))
+                    }
                 }
             }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(ip),
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 28.dp),
+            ) {
+                item(key = "names") {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        CompareNameRow("当前", left.name, language)
+                        CompareNameRow("候选", right.name, language)
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        CompareHeaderCell("属性", 1.4f)
+                        CompareHeaderCell("当前", 1f)
+                        CompareHeaderCell("候选", 1f)
+                        CompareHeaderCell("差值", 0.9f)
+                    }
+                    HorizontalDivider()
+                }
 
-            sections.forEachIndexed { sectionIndex, section ->
-                item(key = "section_$sectionIndex") {
-                    if (section.title != null) {
+                if (sections.isEmpty()) {
+                    item(key = "empty") {
                         Text(
-                            text = section.title,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
+                            "这两件装备还没有可对比的属性（需要先加载过它们的详情）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 16.dp),
                         )
-                    } else {
-                        Spacer(Modifier.height(8.dp))
                     }
                 }
-                items(section.entries.size, key = { "${sectionIndex}_$it" }) { index ->
-                    val entry = section.entries[index]
-                    val ln = parseStatNumber(entry.left)
-                    val rn = parseStatNumber(entry.right)
-                    val diff = if (ln != null && rn != null) rn - ln else null
-                    val lowerBetter = LOWER_IS_BETTER.any { entry.label.contains(it, ignoreCase = true) }
-                    val diffText = when {
-                        diff == null -> "—"
-                        kotlin.math.abs(diff) < 0.0001 -> "0"
-                        else -> (if (diff > 0) "+" else "") + formatCompact(diff)
+
+                sections.forEachIndexed { sectionIndex, section ->
+                    item(key = "section_$sectionIndex") {
+                        if (section.title != null) {
+                            Text(
+                                text = section.title,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
+                            )
+                        } else {
+                            Spacer(Modifier.height(8.dp))
+                        }
                     }
-                    val diffColor = when {
-                        diff == null || kotlin.math.abs(diff) < 0.0001 ->
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        (diff > 0) != lowerBetter -> better
-                        else -> worse
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = entry.label,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1.4f),
-                        )
-                        Text(
-                            text = entry.left ?: "—",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = entry.right ?: "—",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = diffText,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = diffColor,
-                            modifier = Modifier.weight(0.9f),
-                        )
+                    items(section.entries.size, key = { "${sectionIndex}_$it" }) { index ->
+                        CompareEntryRow(section.entries[index])
                     }
                 }
             }

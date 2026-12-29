@@ -63,6 +63,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import androidx.compose.ui.platform.LocalConfiguration
 import com.hv.pocket.core.hv.HvDictionary
+import com.hv.pocket.core.ui.layout.LocalIsLandscape
 import com.hv.pocket.core.ui.components.EquipmentStyledName
 import com.hv.pocket.feature.character.data.EquipmentDetail
 import com.hv.pocket.feature.character.domain.LoadoutAdvisorEngine.BuildProfile
@@ -163,6 +164,7 @@ fun LoadoutAdvisorScreen(
             return@Scaffold
         }
 
+        val isLandscape = LocalIsLandscape.current
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(innerPadding),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
@@ -324,21 +326,53 @@ fun LoadoutAdvisorScreen(
                     )
                 }
 
-                // 3. 推荐方案列表
-                items(out.plans, key = { "plan_${it.rank}" }) { plan ->
-                    AdvisorPlanCard(
-                        plan = plan,
-                        currentEquipIds = currentEquipIds,
-                        currentDetailsBySlot = currentDetailsBySlot,
-                        lockedSlots = state.config.lockedSlots,
-                        language = language,
-                        isZh = isZh,
-                        isApplying = state.isApplying,
-                        onToggleLock = { viewModel.toggleLockedSlot(it) },
-                        onCompareSlot = { curDet, candDet -> comparePair = curDet to candDet },
-                        onInspectDetail = { det -> inspectDetail = det },
-                        onApplyClick = { pendingApplyPlan = plan },
-                    )
+                // 3. 推荐方案列表（横屏双列并排 / 竖屏单列）
+                if (isLandscape) {
+                    val planRows = out.plans.chunked(2)
+                    items(planRows, key = { row -> "plan_row_${row.first().rank}" }) { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            pair.forEach { plan ->
+                                Box(modifier = Modifier.weight(1f)) {
+                                    AdvisorPlanCard(
+                                        plan = plan,
+                                        currentEquipIds = currentEquipIds,
+                                        currentDetailsBySlot = currentDetailsBySlot,
+                                        lockedSlots = state.config.lockedSlots,
+                                        language = language,
+                                        isZh = isZh,
+                                        isApplying = state.isApplying,
+                                        onToggleLock = { viewModel.toggleLockedSlot(it) },
+                                        onCompareSlot = { curDet, candDet -> comparePair = curDet to candDet },
+                                        onInspectDetail = { det -> inspectDetail = det },
+                                        onApplyClick = { pendingApplyPlan = plan },
+                                    )
+                                }
+                            }
+                            if (pair.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                } else {
+                    items(out.plans, key = { "plan_${it.rank}" }) { plan ->
+                        AdvisorPlanCard(
+                            plan = plan,
+                            currentEquipIds = currentEquipIds,
+                            currentDetailsBySlot = currentDetailsBySlot,
+                            lockedSlots = state.config.lockedSlots,
+                            language = language,
+                            isZh = isZh,
+                            isApplying = state.isApplying,
+                            onToggleLock = { viewModel.toggleLockedSlot(it) },
+                            onCompareSlot = { curDet, candDet -> comparePair = curDet to candDet },
+                            onInspectDetail = { det -> inspectDetail = det },
+                            onApplyClick = { pendingApplyPlan = plan },
+                        )
+                    }
                 }
             }
 

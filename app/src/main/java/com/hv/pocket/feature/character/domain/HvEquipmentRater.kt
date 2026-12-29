@@ -394,7 +394,9 @@ object HvEquipmentRater {
             }
         }
 
-        val effectiveRoll = (avgRoll ?: 50.0).coerceIn(0.0, 100.0)
+        val weightedRollResult = computeWeightedRoll(detail, rule, parsed)
+        val weightedRoll = weightedRollResult?.weightedPercent
+        val effectiveRoll = (weightedRoll ?: avgRoll ?: 50.0).coerceIn(0.0, 100.0)
         val rollFit = effectiveRoll / 100.0
 
         val baseScore = 25.0 * rule.baseWeight.coerceIn(0.0, 1.0) * (0.5 + 0.5 * slotWeight)
@@ -429,6 +431,7 @@ object HvEquipmentRater {
             evaluatedStats = evaluatedStats,
             tone = tone,
             avgRollPercent = avgRoll,
+            weightedRollPercent = weightedRoll,
             breakdown = EquipRatingBreakdown(
                 ruleKey = rule.key,
                 baseScore = round1(baseScore),
@@ -444,6 +447,8 @@ object HvEquipmentRater {
                 suffixTier = sTier,
                 synergyHits = synergyHits,
                 isLegacyCollectible = false,
+                weightedRollPercent = weightedRoll,
+                coreStatHighlights = weightedRollResult?.coreHighlights.orEmpty(),
             ),
         )
     }
@@ -587,6 +592,306 @@ object HvEquipmentRater {
         detail.combatStats.forEach { if (EquipmentStatScaler.parseBaseRoll(it.baseRoll) != null) count++ }
         detail.statGroups.forEach { g -> g.entries.forEach { if (EquipmentStatScaler.parseBaseRoll(it.baseRoll) != null) count++ } }
         return count
+    }
+
+    // ─── 分项属性加权 Roll 引擎（基于 06_equipment_stat_usefulness.csv 0–5 权重矩阵） ───
+
+    private data class WeightedRollResult(
+        val weightedPercent: Double,
+        val coreHighlights: List<String>,
+    )
+
+    private data class WeightedStatSample(
+        val label: String,
+        val percent: Double,
+        val weight: Double,
+    )
+
+    private val PREFIX_TO_ELEM: Map<String, String> = mapOf(
+        "Fiery" to "fire",
+        "Arctic" to "cold",
+        "Shocking" to "elec",
+        "Tempestuous" to "wind",
+        "Hallowed" to "holy",
+        "Demonic" to "dark",
+    )
+
+    private val SUFFIX_TO_ELEM: Map<String, String> = mapOf(
+        "Surtr" to "fire",
+        "Niflheim" to "cold",
+        "Mjolnir" to "elec",
+        "Freyr" to "wind",
+        "Heimdall" to "holy",
+        "Fenrir" to "dark",
+    )
+
+    private fun computeWeightedRoll(
+        detail: EquipmentDetail,
+        rule: EquipRule,
+        parsed: ParsedItem,
+    ): WeightedRollResult? {
+        val config = EquipmentStatScaler.qualityConfig(detail) ?: return null
+        val matchedElements = resolveItemElements(rule, parsed)
+        val samples = mutableListOf<WeightedStatSample>()
+
+        fun addSample(label: String, groupTitle: String?, base: Double) {
+            val pct = EquipmentStatScaler.computeStatPercent(base, config)
+            val w = statWeightForEquip(
+                rawLabel = label,
+                rawGroupTitle = groupTitle,
+                rule = rule,
+                parsed = parsed,
+                matchedElements = matchedElements,
+            )
+            if (w > 0.0) {
+                samples += WeightedStatSample(label = label, percent = pct, weight = w)
+            }
+        }
+
+        detail.highlights.forEach { line ->
+            val base = EquipmentStatScaler.parseBaseRoll(line) ?: return@forEach
+            val label = line.substringBefore(":").trim().ifBlank { line.substringBefore("(").trim() }
+            addSample(label, "Highlight", base)
+        }
+        detail.combatStats.forEach { entry ->
+            val base = EquipmentStatScaler.parseBaseRoll(entry.baseRoll) ?: return@forEach
+            addSample(entry.label, null, base)
+        }
+        detail.statGroups.forEach { group ->
+            group.entries.forEach { entry ->
+                val base = EquipmentStatScaler.parseBaseRoll(entry.baseRoll) ?: return@forEach
+                addSample(entry.label, group.title, base)
+            }
+        }
+
+        if (samples.isEmpty()) return null
+        val weightSum = samples.sumOf { it.weight }
+        if (weightSum <= 0.0) return null
+        val weightedPct = round1(samples.sumOf { it.percent * it.weight } / weightSum)
+
+        val coreHighlights = samples
+            .sortedWith(compareByDescending<WeightedStatSample> { it.weight }.thenByDescending { it.percent })
+            .take(3)
+            .map { s ->
+                val wLabel = if (s.weight == s.weight.toInt().toDouble()) {
+                    "×${s.weight.toInt()}"
+                } else {
+                    String.format(Locale.US, "×%.1f", s.weight)
+                }
+                "${s.label} ${String.format(Locale.US, "%.0f%%", s.percent)}($wLabel)"
+            }
+
+        return WeightedRollResult(
+            weightedPercent = weightedPct,
+            coreHighlights = coreHighlights,
+        )
+    }
+
+    /** 推断装备对应的有效元素集合（前缀/后缀优先；无元素词缀时按法杖木材天然元素兜底）。 */
+    private fun resolveItemElements(rule: EquipRule, parsed: ParsedItem): Set<String> {
+        val elems = linkedSetOf<String>()
+        parsed.prefix?.let { PREFIX_TO_ELEM[it] }?.let { elems += it }
+        parsed.suffix?.let { SUFFIX_TO_ELEM[it] }?.let { elems += it }
+        if (elems.isNotEmpty()) return elems
+        if (rule.type == "Staff") {
+            return when (rule.name) {
+                "Redwood Staff" -> setOf("fire", "cold", "elec", "wind")
+                "Oak Staff" -> setOf("holy", "fire", "cold")
+                "Willow Staff" -> setOf("dark", "elec", "wind")
+                "Katalox Staff" -> setOf("holy", "dark")
+                else -> setOf("fire", "cold", "elec", "wind", "holy", "dark")
+            }
+        }
+        return emptySet()
+    }
+
+    /**
+     * 按 06_equipment_stat_usefulness.csv（0–5 刻度）为单条带 Base Roll 的装备属性赋权。
+     * 返回 0.0 表示该属性对当前装备定位无关或错元素（不计入加权均值）。
+     */
+    private fun statWeightForEquip(
+        rawLabel: String,
+        rawGroupTitle: String?,
+        rule: EquipRule,
+        parsed: ParsedItem,
+        matchedElements: Set<String>,
+    ): Double {
+        val label = rawLabel.trim().lowercase(Locale.US)
+        val group = rawGroupTitle?.trim()?.lowercase(Locale.US).orEmpty()
+
+        // 0.91 已移除独立暴击率，旧装备若残留 Crit Chance 不再给高权
+        if (label.contains("crit chance") || label == "attack critical" || label == "magic critical") {
+            return 0.0
+        }
+
+        val isSpellDamageGroup = group.contains("spell damage") || group.contains("法伤")
+        val isProfGroup = group.contains("proficiency") || group.contains("熟练")
+        val isPrimaryGroup = group.contains("primary") || group.contains("主属性")
+        val isMitGroup = group.contains("mitigation") || group.contains("抗性") || group.contains("减伤")
+        val isProcOrStrike = group.contains("proc") || group.contains("highlight") ||
+            label.contains("strike") || label.contains("bleed") || label.contains("stun") ||
+            label.contains("penetrat") || label.contains("siphon") || label.contains("ether tap")
+
+        val isMage1HWeapon = rule.type == "One-handed Weapon" &&
+            (parsed.suffix == "Battlecaster" || parsed.suffix == "Focus")
+        val isMageShield = rule.type == "Shield" && parsed.suffix == "Battlecaster"
+        val isMageLightArmor = rule.type == "Light Armor" &&
+            (parsed.suffix == "Arcanist" || parsed.suffix == "Battlecaster")
+
+        fun elemMatches(lbl: String): Boolean {
+            val e = when {
+                lbl.contains("fire") -> "fire"
+                lbl.contains("cold") -> "cold"
+                lbl.contains("elec") -> "elec"
+                lbl.contains("wind") -> "wind"
+                lbl.contains("holy") -> "holy"
+                lbl.contains("dark") -> "dark"
+                else -> null
+            } ?: return true
+            return matchedElements.isEmpty() || e in matchedElements
+        }
+
+        return when {
+            rule.type == "Staff" -> when {
+                label.contains("magic damage") -> 5.0
+                isSpellDamageGroup -> if (elemMatches(label)) 5.0 else 0.0
+                label.contains("magic accuracy") -> 5.0
+                isProfGroup -> when {
+                    label.contains("elemental") -> if (matchedElements.isEmpty() || matchedElements.any { it in setOf("fire", "cold", "elec", "wind") }) 5.0 else 0.0
+                    label.contains("divine") -> if (matchedElements.isEmpty() || "holy" in matchedElements) 5.0 else 0.0
+                    label.contains("forbidden") -> if (matchedElements.isEmpty() || "dark" in matchedElements) 5.0 else 0.0
+                    label.contains("deprecat") || label.contains("support") -> 3.0
+                    else -> 2.0
+                }
+                label.contains("magic crit") -> 4.0
+                label.contains("cast speed") -> 4.0
+                label.contains("counter-resist") -> 3.0
+                label.contains("mana conservation") -> 3.0
+                label.contains("ether tap") -> 2.0
+                isPrimaryGroup -> when {
+                    label.contains("int") || label.contains("wis") || label.contains("end") || label.contains("agi") -> 4.0
+                    else -> 0.5
+                }
+                else -> 0.0
+            }
+
+            isMage1HWeapon -> when {
+                label.contains("magic accuracy") || label.contains("mana conservation") ||
+                    label.contains("cast speed") || label.contains("magic damage") -> 5.0
+                isSpellDamageGroup -> if (elemMatches(label)) 5.0 else 0.0
+                isProfGroup -> if (label.contains("elemental") || label.contains("divine") || label.contains("forbidden")) 5.0 else 2.0
+                label.contains("magic crit") -> 4.0
+                label.contains("counter-resist") || label.contains("resist") || label.contains("magical mitigation") -> 3.0
+                label.contains("parry") || label.contains("ether tap") -> 2.0
+                isPrimaryGroup -> when {
+                    label.contains("int") || label.contains("wis") || label.contains("end") || label.contains("agi") -> 4.0
+                    label.contains("dex") -> 2.0
+                    else -> 1.0
+                }
+                else -> 0.5
+            }
+
+            rule.type == "One-handed Weapon" || rule.type == "Two-handed Weapon" -> when {
+                label.contains("attack damage") || (label.contains("damage") && !label.contains("magic") && !label.contains("crit") && !label.contains("mitigation")) -> 5.0
+                label.contains("attack accuracy") -> 5.0
+                label.contains("attack crit") -> 4.5
+                label.contains("attack speed") -> when (rule.name) {
+                    "Wakizashi", "Dagger" -> 5.0
+                    "Katana", "Estoc", "Mace", "Scythe", "Longsword", "Swordchucks" -> 4.5
+                    else -> 3.5
+                }
+                label.contains("parry") -> if (rule.name == "Wakizashi" || rule.name == "Dagger") 4.5 else 4.0
+                label.contains("block") -> if (rule.type == "Two-handed Weapon") 2.0 else 0.0
+                isProcOrStrike -> when {
+                    label.contains("strike") -> 1.5
+                    label.contains("ether tap") -> 1.0
+                    else -> if (rule.type == "Two-handed Weapon") 5.0 else 4.5
+                }
+                isPrimaryGroup -> when {
+                    label.contains("str") || label.contains("dex") || label.contains("end") || label.contains("agi") -> 4.0
+                    label.contains("wis") -> 2.0
+                    label.contains("int") -> 1.0
+                    else -> 2.0
+                }
+                label.contains("physical mitigation") || label.contains("magical mitigation") || label.contains("evade") || label.contains("resist") -> 3.0
+                else -> 0.0
+            }
+
+            rule.type == "Cloth Armor" -> when {
+                isSpellDamageGroup -> if (elemMatches(label)) 5.0 else 0.0
+                isProfGroup -> if (label.contains("elemental") || label.contains("divine") || label.contains("forbidden")) 5.0 else 3.0
+                label.contains("magic accuracy") -> 5.0
+                label.contains("magic damage") || label.contains("cast speed") || label.contains("magic crit") -> 4.0
+                label.contains("evade") || label.contains("magical mitigation") || label.contains("resist") -> 4.0
+                label.contains("mana conservation") || label.contains("physical mitigation") || label.contains("counter-resist") -> 3.0
+                isMitGroup -> 3.0
+                isPrimaryGroup -> when {
+                    label.contains("int") || label.contains("wis") || label.contains("end") || label.contains("agi") -> 4.0
+                    else -> 1.0
+                }
+                else -> 0.0
+            }
+
+            isMageLightArmor -> when {
+                label.contains("magic accuracy") || label.contains("mana conservation") ||
+                    label.contains("cast speed") || label.contains("magic damage") -> 5.0
+                isSpellDamageGroup -> if (elemMatches(label)) 5.0 else 0.0
+                label.contains("evade") || label.contains("magical mitigation") -> 4.0
+                label.contains("physical mitigation") || label.contains("resist") || isMitGroup -> 3.5
+                isPrimaryGroup -> when {
+                    label.contains("int") || label.contains("wis") || label.contains("end") || label.contains("agi") -> 4.0
+                    else -> 1.5
+                }
+                else -> 1.0
+            }
+
+            rule.type == "Light Armor" -> when {
+                label.contains("attack speed") || label.contains("attack accuracy") || label.contains("attack damage") -> 4.5
+                label.contains("attack crit") || label.contains("evade") -> 4.0
+                label.contains("physical mitigation") || label.contains("magical mitigation") || label.contains("parry") || label.contains("resist") -> 3.5
+                isMitGroup -> if (label.contains("crush") || label.contains("slash") || label.contains("pierc")) 3.0 else 2.0
+                isPrimaryGroup -> when {
+                    label.contains("str") || label.contains("dex") || label.contains("end") || label.contains("agi") -> 4.0
+                    label.contains("wis") -> 2.0
+                    else -> 1.0
+                }
+                else -> 0.0
+            }
+
+            rule.type == "Heavy Armor" -> when {
+                label.contains("physical mitigation") || label.contains("block") -> 5.0
+                label.contains("attack damage") || label.contains("attack accuracy") || label.contains("attack crit") -> 4.0
+                label.contains("magical mitigation") || label.contains("parry") -> 4.0
+                label.contains("resist") || label.contains("evade") -> 3.0
+                isMitGroup -> if (label.contains("crush") || label.contains("slash") || label.contains("pierc")) 3.5 else 2.0
+                isPrimaryGroup -> when {
+                    label.contains("str") || label.contains("dex") || label.contains("end") || label.contains("agi") -> 4.0
+                    label.contains("wis") -> 2.0
+                    else -> 1.0
+                }
+                else -> 0.0
+            }
+
+            isMageShield -> when {
+                label.contains("magic accuracy") || label.contains("mana conservation") || label.contains("cast speed") -> 5.0
+                label.contains("block") -> 4.0
+                label.contains("physical mitigation") || label.contains("magical mitigation") || label.contains("resist") -> 3.0
+                isMitGroup -> 2.5
+                isPrimaryGroup -> if (label.contains("int") || label.contains("wis") || label.contains("end") || label.contains("agi")) 4.0 else 1.0
+                else -> 1.0
+            }
+
+            rule.type == "Shield" -> when {
+                label.contains("block") -> 5.0
+                label.contains("physical mitigation") -> 4.0
+                label.contains("magical mitigation") || label.contains("resist") -> 3.0
+                isMitGroup -> if (label.contains("crush") || label.contains("slash") || label.contains("pierc")) 3.5 else 2.0
+                isPrimaryGroup -> if (label.contains("str") || label.contains("dex") || label.contains("end") || label.contains("agi")) 4.0 else 1.5
+                else -> 0.5
+            }
+
+            else -> 1.0
+        }
     }
 
     private fun round1(v: Double): Double = round(v * 10.0) / 10.0

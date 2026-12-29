@@ -766,6 +766,8 @@ internal fun EquipmentCompareDialog(
             com.hv.pocket.feature.character.data.EquipmentStatScaler.isUnassignedLevel(candidateDetail)
     }
 
+    val isLandscape = LocalIsLandscape.current
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -776,14 +778,14 @@ internal fun EquipmentCompareDialog(
             tonalElevation = 8.dp,
             modifier = Modifier
                 .fillMaxWidth(0.95f)
-                .widthIn(max = 760.dp)
-                .fillMaxHeight(0.88f),
+                .widthIn(max = if (isLandscape) 1040.dp else 760.dp)
+                .fillMaxHeight(if (isLandscape) 0.92f else 0.88f),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 14.dp, vertical = if (isLandscape) 10.dp else 12.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 8.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -795,8 +797,25 @@ internal fun EquipmentCompareDialog(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.eqa_close))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (isLandscape && hasUnassigned && playerLevel != null && playerLevel > 0) {
+                            androidx.compose.material3.FilterChip(
+                                selected = scaleUnassigned,
+                                onClick = { scaleUnassigned = !scaleUnassigned },
+                                label = {
+                                    Text(
+                                        if (scaleUnassigned) "⚡ 按 Lv.$playerLevel 缩放" else "原始数值",
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                },
+                            )
+                        }
+                        TextButton(onClick = onDismiss) {
+                            Text(stringResource(R.string.eqa_close))
+                        }
                     }
                 }
 
@@ -815,40 +834,60 @@ internal fun EquipmentCompareDialog(
                             modifier = Modifier.weight(1f),
                         ) {
                             Column(
-                                modifier = Modifier.padding(8.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = if (isLandscape) 6.dp else 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                Text(
-                                    text = tag,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = tag,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    val lvText = if (scaledLv != null) {
+                                        "Lv.$scaledLv（缩放）"
+                                    } else {
+                                        det.levelOrTier.ifBlank { "-" }
+                                    }
+                                    if (isLandscape) {
+                                        Text(
+                                            text = lvText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (scaledLv != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
                                 EquipmentStyledName(
                                     rawName = det.name,
                                     quality = det.quality,
                                     language = language,
                                     detail = det,
                                     nameStyle = MaterialTheme.typography.labelMedium,
-                                    maxLines = 2,
+                                    maxLines = if (isLandscape) 1 else 2,
                                     showEnglishSubtitle = false,
                                 )
-                                val lvText = if (scaledLv != null) {
-                                    "Lv.$scaledLv（缩放）"
-                                } else {
-                                    det.levelOrTier.ifBlank { "-" }
+                                if (!isLandscape) {
+                                    val lvText = if (scaledLv != null) {
+                                        "Lv.$scaledLv（缩放）"
+                                    } else {
+                                        det.levelOrTier.ifBlank { "-" }
+                                    }
+                                    Text(
+                                        text = lvText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (scaledLv != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
-                                Text(
-                                    text = lvText,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (scaledLv != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
                             }
                         }
                     }
                 }
 
-                // 无等级装备缩放提示与切换
-                if (hasUnassigned && playerLevel != null && playerLevel > 0) {
+                // 竖屏：无等级装备缩放提示与切换（横屏已内联至标题栏）
+                if (!isLandscape && hasUnassigned && playerLevel != null && playerLevel > 0) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -877,31 +916,29 @@ internal fun EquipmentCompareDialog(
                     }
                 }
 
-                // 表头
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                ) {
-                    Text("属性", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.35f))
-                    Text("当前", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.85f))
-                    Text("待选", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.85f))
-                    Text("差值", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.85f))
+                @Composable
+                fun CompareTableHeader(modifier: Modifier = Modifier) {
+                    Row(
+                        modifier = modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    ) {
+                        Text(if (isZh) "属性" else "Stat", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.35f))
+                        Text(if (isZh) "当前" else "Cur", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.85f))
+                        Text(if (isZh) "待选" else "New", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.85f))
+                        Text(if (isZh) "差值" else "Diff", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.85f))
+                    }
                 }
-                HorizontalDivider()
 
-                // 属性逐行对比列表
-                LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                @Composable
+                fun CompareStatRowItem(
+                    row: com.hv.pocket.feature.character.data.EquipmentStatScaler.EquipCompareStatRow,
+                    modifier: Modifier = Modifier,
                 ) {
-                    items(comparison.rows.size) { idx ->
-                        val row = comparison.rows[idx]
-                        val deltaColor = when (row.tone) {
-                            com.hv.pocket.feature.character.data.StatHighlightTone.GOOD -> Color(0xFF4CAF50)
-                            com.hv.pocket.feature.character.data.StatHighlightTone.LOW -> Color(0xFFEF5350)
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+                    val deltaColor = when (row.tone) {
+                        com.hv.pocket.feature.character.data.StatHighlightTone.GOOD -> Color(0xFF4CAF50)
+                        com.hv.pocket.feature.character.data.StatHighlightTone.LOW -> Color(0xFFEF5350)
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Column(modifier = modifier) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -954,6 +991,55 @@ internal fun EquipmentCompareDialog(
                             )
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                    }
+                }
+
+                // 表头（横屏双列 / 竖屏单列）
+                if (isLandscape) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        CompareTableHeader(Modifier.weight(1f))
+                        CompareTableHeader(Modifier.weight(1f))
+                    }
+                } else {
+                    CompareTableHeader(Modifier.fillMaxWidth())
+                }
+                HorizontalDivider()
+
+                // 属性逐行对比列表（横屏双列均分 / 竖屏单列）
+                if (isLandscape) {
+                    val halfCount = (comparison.rows.size + 1) / 2
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        items(halfCount) { idx ->
+                            val leftRow = comparison.rows[idx]
+                            val rightRow = comparison.rows.getOrNull(halfCount + idx)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                CompareStatRowItem(leftRow, Modifier.weight(1f))
+                                if (rightRow != null) {
+                                    CompareStatRowItem(rightRow, Modifier.weight(1f))
+                                } else {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        items(comparison.rows.size) { idx ->
+                            CompareStatRowItem(comparison.rows[idx], Modifier.fillMaxWidth())
+                        }
                     }
                 }
 

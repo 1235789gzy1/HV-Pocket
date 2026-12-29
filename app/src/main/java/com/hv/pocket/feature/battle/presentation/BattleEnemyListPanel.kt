@@ -1049,15 +1049,15 @@ private fun EnemyEffectIconTag(effect: BattleEffect, fallbackName: String) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .background(Color(0xFF1565C0).copy(alpha = 0.88f), RoundedCornerShape(3.dp))
+                    .background(Color(0xFF1565C0).copy(alpha = 0.94f), RoundedCornerShape(3.dp))
                     .padding(horizontal = 2.dp),
             ) {
                 Text(
                     text = "×${effect.stacks}",
                     color = Color.White,
-                    fontSize = 7.sp,
-                    lineHeight = 8.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 7.5.sp,
+                    lineHeight = 8.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
                 )
             }
         }
@@ -1086,6 +1086,11 @@ private fun EnemyEffectTextTag(name: String, durationTurns: Int? = null, stacks:
 
 @Composable
 private fun EnemyEffectBothTag(effect: BattleEffect, name: String) {
+    val label = buildString {
+        append(name)
+        if (effect.stacks != null && effect.stacks > 1) append(" ×${effect.stacks}")
+        if (effect.iconUrl.isBlank() && effect.durationTurns != null) append(" ${effect.durationTurns}T")
+    }
     Surface(
         shape = RoundedCornerShape(4.dp),
         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
@@ -1099,7 +1104,7 @@ private fun EnemyEffectBothTag(effect: BattleEffect, name: String) {
                 EnemyEffectIconTag(effect, name)
             }
             Text(
-                text = name,
+                text = label,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )

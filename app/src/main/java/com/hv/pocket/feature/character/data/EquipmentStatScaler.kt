@@ -51,7 +51,7 @@ data class ScaledHighlightDisplay(
     val tone: StatHighlightTone = StatHighlightTone.NEUTRAL,
 )
 
-/** 装备综合评分的 6 维度透明拆解（源自 HV_Default_rating_strategy + hv_affix_rater）。 */
+/** 装备综合评分的 6 维度透明拆解（源自 HV_Default_rating_strategy + 06_equipment_stat_usefulness）。 */
 data class EquipRatingBreakdown(
     val ruleKey: String,
     val baseScore: Double,
@@ -67,15 +67,18 @@ data class EquipRatingBreakdown(
     val suffixTier: com.hv.pocket.feature.character.domain.HvEquipmentRater.AffixTier?,
     val synergyHits: List<String>,
     val isLegacyCollectible: Boolean = false,
+    val weightedRollPercent: Double? = null,
+    val coreStatHighlights: List<String> = emptyList(),
 )
 
-/** 装备综合评分（HV 2026：底材 + 前后缀 + 品质 + 平均 Roll + 协同，0..100 -> S+/S/A/B/C/D）。 */
+/** 装备综合评分（HV 2026：底材 + 前后缀 + 品质 + 分项加权 Roll + 协同，0..100 -> S+/S/A/B/C/D）。 */
 data class EquipExcellenceRating(
     val scorePercent: Double,
     val grade: String,
     val evaluatedStats: Int,
     val tone: StatHighlightTone,
     val avgRollPercent: Double? = null,
+    val weightedRollPercent: Double? = null,
     val breakdown: EquipRatingBreakdown? = null,
 )
 
