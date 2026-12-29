@@ -253,7 +253,7 @@ fun LoadoutAdvisorScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
                         Text(
-                            text = if (isZh) "2. 场景与评估模式" else "2. Scenario & Mode",
+                            text = if (isZh) "2. 关卡来源与评估模式" else "2. Content Scenario & Mode",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
@@ -269,6 +269,36 @@ fun LoadoutAdvisorScreen(
                                     label = { Text(sc.label(isZh), style = MaterialTheme.typography.labelSmall) },
                                 )
                             }
+                        }
+                        if (state.config.scenario == ContentScenario.TOWER_IW) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = if (isZh) "目标层数：" else "Floor:",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.align(Alignment.CenterVertically),
+                                )
+                                listOf(0, 50, 100, 150, 200).forEach { floor ->
+                                    FilterChip(
+                                        selected = state.config.towerFloor == floor,
+                                        onClick = { viewModel.setTowerFloor(floor) },
+                                        label = {
+                                            Text(
+                                                if (floor == 0) (if (isZh) "默认" else "Base") else "${floor}F",
+                                                style = MaterialTheme.typography.labelSmall,
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             EvaluationMode.entries.forEach { em ->
                                 FilterChip(
                                     selected = state.config.evalMode == em,
@@ -519,7 +549,54 @@ private fun AdvisorPlanCard(
                 }
             }
 
-            // 确定性亮点标签（护甲套装 / PF / MACC / 平衡件数）
+            // 三维度量化拆解：输出(DPS) · 生存(EHP) · 循环(Cycle)，直接对比当前穿戴增减百分比
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf(
+                    Triple(if (isZh) "输出" else "DPS", s.dpsIndex, s.dpsDeltaPct),
+                    Triple(if (isZh) "生存" else "Surv", s.survivalIndex, s.survivalDeltaPct),
+                    Triple(if (isZh) "循环" else "Cycle", s.cycleIndex, s.cycleDeltaPct),
+                ).forEach { (axisName, idxVal, deltaPct) ->
+                    val axisDeltaColor = when {
+                        deltaPct > 0.4 -> Color(0xFF4CAF50)
+                        deltaPct < -0.4 -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    val deltaTxt = when {
+                        deltaPct > 0.05 -> "+${String.format(Locale.US, "%.1f%%", deltaPct)}"
+                        deltaPct < -0.05 -> String.format(Locale.US, "%.1f%%", deltaPct)
+                        else -> "±0%"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(7.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = "$axisName ${String.format(Locale.US, "%.0f", idxVal)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = deltaTxt,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = axisDeltaColor,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 确定性亮点标签（护甲套装 / PF / MACC / 命中暴伤 / 护符容量）
             val highlights = if (isZh) plan.highlightsZh else plan.highlightsEn
             if (highlights.isNotEmpty()) {
                 FlowRow(

@@ -131,10 +131,14 @@ enum class EquipSortOption {
     SUFFIX_DESC,
     NAME_ASC,
     NAME_DESC,
-    /** 按装备评分（Base Roll 均值的百分制）从高到低。 */
+    /** 按装备评分（千分制 0..1000）从高到低。 */
     RATING_DESC,
     /** 按装备评分从低到高。 */
     RATING_ASC,
+    /** 按对当前玩家预估提升从高到低（含 +100 级魂绑权重，仅供参考）。 */
+    UPGRADE_DESC,
+    /** 按对当前玩家预估提升从低到高。 */
+    UPGRADE_ASC,
     ;
 
     /** 是否有可比较的排序键（用于 UI 显示当前排序）。 */
@@ -142,7 +146,7 @@ enum class EquipSortOption {
 
     val isDescending: Boolean
         get() = when (this) {
-            QUALITY_DESC, PREFIX_DESC, SUFFIX_DESC, NAME_DESC, RATING_DESC -> true
+            QUALITY_DESC, PREFIX_DESC, SUFFIX_DESC, NAME_DESC, RATING_DESC, UPGRADE_DESC -> true
             else -> false
         }
 
@@ -158,6 +162,8 @@ enum class EquipSortOption {
         NAME_DESC -> NAME_ASC
         RATING_DESC -> RATING_ASC
         RATING_ASC -> RATING_DESC
+        UPGRADE_DESC -> UPGRADE_ASC
+        UPGRADE_ASC -> UPGRADE_DESC
     }
 }
 
@@ -265,8 +271,10 @@ data class ParsedEquipEntry<T>(
     val nameLower: String = "",
     /** 小写后的中英文联合检索串（原始英文名 + 译后品质/前缀/底材/后缀 + 材质名），用于关键词筛选。 */
     val searchTextLower: String = "",
-    /** 装备评分（0..100），用于「按评分」排序。 */
+    /** 装备评分（0..1000），用于「按评分」排序。 */
     val ratingScore: Double = 0.0,
+    /** 对当前玩家的近似提升估算分（用于「按提升」排序）。 */
+    val upgradeScore: Double = -9999.0,
     /** 装备等级（null 表示无等级/未加载详情）。 */
     val level: Int? = null,
 )
@@ -293,8 +301,10 @@ object EquipmentFilterSortEngine {
         nameSelector: (T) -> String,
         qualitySelector: (T) -> EquipmentQuality,
         affixDisplayMode: EquipAffixDisplayMode = EquipAffixDisplayMode.NAME_AND_EFFECT,
-        /** 评分取值器（0..100），用于「按评分」排序。 */
+        /** 评分取值器（0..1000），用于「按评分」排序。 */
         ratingSelector: (T) -> Double = { 0.0 },
+        /** 对当前玩家提升估算取值器，用于「按提升」排序。 */
+        upgradeSelector: (T) -> Double = { -9999.0 },
         /** 装备类型提示（来自详情的 category 字段，可选）。 */
         categorySelector: (T) -> String? = { null },
         /** 装备等级取值器（可选，null 表示无等级或未加载详情）。 */
@@ -334,6 +344,7 @@ object EquipmentFilterSortEngine {
                 nameLower = rawName.lowercase(Locale.ROOT),
                 searchTextLower = searchText,
                 ratingScore = runCatching { ratingSelector(item) }.getOrDefault(0.0),
+                upgradeScore = runCatching { upgradeSelector(item) }.getOrDefault(-9999.0),
                 level = runCatching { levelSelector(item) }.getOrNull(),
             )
         }
@@ -528,6 +539,17 @@ object EquipmentFilterSortEngine {
             EquipSortOption.RATING_ASC -> filtered.sortedWith(
                 compareBy<ParsedEquipEntry<T>> { it.ratingScore }
                     .thenByDescending { it.quality.grade }
+                    .thenBy { it.originalIndex },
+            )
+            EquipSortOption.UPGRADE_DESC -> filtered.sortedWith(
+                compareByDescending<ParsedEquipEntry<T>> { it.upgradeScore }
+                    .thenByDescending { it.ratingScore }
+                    .thenByDescending { it.quality.grade }
+                    .thenBy { it.originalIndex },
+            )
+            EquipSortOption.UPGRADE_ASC -> filtered.sortedWith(
+                compareBy<ParsedEquipEntry<T>> { it.upgradeScore }
+                    .thenByDescending { it.ratingScore }
                     .thenBy { it.originalIndex },
             )
         }

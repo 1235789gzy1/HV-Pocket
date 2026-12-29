@@ -107,7 +107,9 @@ import com.hv.pocket.feature.bazaar.data.ArmoryOrganizeAction
 import com.hv.pocket.feature.bazaar.data.ArmoryScreenTab
 import com.hv.pocket.feature.bazaar.data.ArmoryStatFusePage
 import com.hv.pocket.feature.bazaar.data.StatFusionPlanner
+import androidx.compose.foundation.BorderStroke
 import com.hv.pocket.feature.character.data.EquipFilterState
+import com.hv.pocket.feature.character.data.EquipSortOption
 import com.hv.pocket.feature.character.data.EquipmentFilterSortEngine
 import com.hv.pocket.feature.character.data.EquipmentQuality
 import com.hv.pocket.feature.character.data.QualityFacet
@@ -558,6 +560,13 @@ fun BazaarArmoryScreen(navController: NavController) {
 
             // Header info bar (Capacity / Balance / Soul Fragment Stock)
             val soulFragmentStock = page.itemStock["Soul Fragment"]
+            val isUpgradeSortActive = equipFilterState.sort == EquipSortOption.UPGRADE_DESC ||
+                equipFilterState.sort == EquipSortOption.UPGRADE_ASC
+            LaunchedEffect(isUpgradeSortActive, page.screen, page.filter, page.items.size, state.ratingMap.size, state.shopAllowedQualities) {
+                if (isUpgradeSortActive) {
+                    viewModel.requestUpgradeEstimates()
+                }
+            }
             val filteredResult = rememberFilteredEquipment(
                 items = page.items,
                 filterState = equipFilterState,
@@ -569,6 +578,10 @@ fun BazaarArmoryScreen(navController: NavController) {
                     state.ratingMap[row.equipId]?.scorePercent ?: 0.0
                 },
                 ratingVersionKey = state.ratingMap,
+                upgradeSelector = { row ->
+                    state.upgradeMap[row.equipId]?.sortScore ?: -9999.0
+                },
+                upgradeVersionKey = state.upgradeMap,
                 levelSelector = { row ->
                     EquipmentFilterSortEngine.parseEquipLevel(row.inlineDetail?.levelOrTier)
                 },
@@ -746,8 +759,45 @@ fun BazaarArmoryScreen(navController: NavController) {
                                     standaloneQualityConfig = shopQualityConfig,
                                     excludeFilterConfig = excludeConfig,
                                     showLevelFilter = true,
+                                    showUpgradeSort = true,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
                                 )
+                                if (isUpgradeSortActive) {
+                                    val ctxLabel = if (isZh) state.upgradeContextLabelZh else state.upgradeContextLabelEn
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 3.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Text(
+                                                text = if (isZh) {
+                                                    val ctxPart = if (ctxLabel != null) "（基准：$ctxLabel）" else ""
+                                                    "⚠️ 近似单件提升排序$ctxPart：仅供参考、不准确不绝对，未计入护符与具体怪池；高出 1~100 级已按魂绑穿戴难度降权，超 +100 级暂不可穿已大幅降权，请点开详情对比后再决定购买！"
+                                                } else {
+                                                    val ctxPart = if (ctxLabel != null) " (Base: $ctxLabel)" else ""
+                                                    "⚠️ Approx single-slot upgrade sort$ctxPart: NOT exact or authoritative. Items +1~100 Lv above you are penalized by Soulbind difficulty; >+100 Lv heavily penalized. Always inspect before buying!"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            if (state.isComputingUpgrades) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(14.dp),
+                                                    strokeWidth = 2.dp,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             if (page.items.isNotEmpty() && page.screen != ArmoryScreenTab.MODIFY) {
                                 Row(
@@ -958,6 +1008,7 @@ fun BazaarArmoryScreen(navController: NavController) {
                                 salvageValue = salvageVal,
                                 rating = state.ratingMap[row.equipId],
                                 isRatingPending = (state.isComputingRatings || state.categoryLoadTotal > 0) && row.equipId !in state.ratingMap,
+                                upgradeEstimate = if (isUpgradeSortActive) state.upgradeMap[row.equipId] else null,
                                 language = language,
                                 isZh = isZh,
                                 onRowClick = {
@@ -1153,6 +1204,7 @@ private fun ArmoryEquipRowCard(
     salvageValue: Long,
     rating: com.hv.pocket.feature.character.data.EquipExcellenceRating? = null,
     isRatingPending: Boolean = false,
+    upgradeEstimate: com.hv.pocket.feature.character.domain.ShopUpgradeEstimator.ShopUpgradeEstimate? = null,
     language: String,
     isZh: Boolean,
     onRowClick: () -> Unit,
@@ -1217,6 +1269,55 @@ private fun ArmoryEquipRowCard(
                     maxLines = 2,
                     showEnglishSubtitle = isZh,
                 )
+
+                // 对当前玩家的近似提升估算徽章（仅在「按当前提升」排序激活时展示）
+                if (upgradeEstimate != null) {
+                    val estColor = when {
+                        !upgradeEstimate.isCompatible -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                        upgradeEstimate.accessTier == com.hv.pocket.feature.character.domain.ShopUpgradeEstimator.LevelAccessTier.OVER_SOULBOUND_CAP ->
+                            Color(0xFFFB8C00)
+                        upgradeEstimate.rawGainScore > 0.5 -> Color(0xFF4CAF50)
+                        upgradeEstimate.rawGainScore < -0.5 -> MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Row(
+                        modifier = Modifier.padding(top = 3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(5.dp),
+                            color = estColor.copy(alpha = 0.14f),
+                        ) {
+                            Text(
+                                text = if (isZh) upgradeEstimate.badgeZh else upgradeEstimate.badgeEn,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = estColor,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                        }
+                        if (upgradeEstimate.isCompatible) {
+                            val dpsTxt = if (upgradeEstimate.dpsDeltaPct >= 0) {
+                                "+${String.format(java.util.Locale.US, "%.1f%%", upgradeEstimate.dpsDeltaPct)}"
+                            } else {
+                                String.format(java.util.Locale.US, "%.1f%%", upgradeEstimate.dpsDeltaPct)
+                            }
+                            val survTxt = if (upgradeEstimate.survivalDeltaPct >= 0) {
+                                "+${String.format(java.util.Locale.US, "%.1f%%", upgradeEstimate.survivalDeltaPct)}"
+                            } else {
+                                String.format(java.util.Locale.US, "%.1f%%", upgradeEstimate.survivalDeltaPct)
+                            }
+                            Text(
+                                text = if (isZh) "输出$dpsTxt · 生存$survTxt" else "DPS $dpsTxt · Surv $survTxt",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
 
                 // Value / Price / Tier comparison row
                 Row(

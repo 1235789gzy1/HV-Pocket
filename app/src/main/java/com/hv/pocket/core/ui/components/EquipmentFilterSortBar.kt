@@ -213,6 +213,10 @@ fun <T> rememberFilteredEquipment(
     ratingSelector: ((T) -> Double)? = null,
     /** 评分数据源版本键（如异步计算更新的 ratingMap），变化时仅重排不重解析词缀。 */
     ratingVersionKey: Any? = null,
+    /** 对当前玩家提升估算取值器（用于「按提升」排序）。 */
+    upgradeSelector: ((T) -> Double)? = null,
+    /** 提升估算数据源版本键（如异步计算更新的 upgradeMap）。 */
+    upgradeVersionKey: Any? = null,
     /** 装备等级取值器（用于「等级范围」筛选；不提供时不显示等级筛选）。 */
     levelSelector: ((T) -> Int?)? = null,
 ): FilteredEquipmentResult<T> {
@@ -228,20 +232,27 @@ fun <T> rememberFilteredEquipment(
             qualitySelector = qualitySelector,
             affixDisplayMode = affixDisplayMode,
             ratingSelector = ratingSelector ?: { 0.0 },
+            upgradeSelector = upgradeSelector ?: { -9999.0 },
             levelSelector = levelSelector ?: { null },
         )
     }
     val facets = remember(prepared, noPrefixLabel, noSuffixLabel) {
         EquipmentFilterSortEngine.extractFacets(prepared, noPrefixLabel, noSuffixLabel)
     }
-    val filtered = remember(prepared, filterState, ratingVersionKey) {
-        val entriesForApply = if (
-            ratingSelector != null &&
-            ratingVersionKey != null &&
-            (filterState.sort == EquipSortOption.RATING_DESC || filterState.sort == EquipSortOption.RATING_ASC)
-        ) {
+    val filtered = remember(prepared, filterState, ratingVersionKey, upgradeVersionKey) {
+        val needsDynamicRating = ratingSelector != null &&
+            (filterState.sort == EquipSortOption.RATING_DESC ||
+                filterState.sort == EquipSortOption.RATING_ASC ||
+                filterState.sort == EquipSortOption.UPGRADE_DESC ||
+                filterState.sort == EquipSortOption.UPGRADE_ASC)
+        val needsDynamicUpgrade = upgradeSelector != null &&
+            (filterState.sort == EquipSortOption.UPGRADE_DESC || filterState.sort == EquipSortOption.UPGRADE_ASC)
+        val entriesForApply = if (needsDynamicRating || needsDynamicUpgrade) {
             prepared.map { entry ->
-                entry.copy(ratingScore = runCatching { ratingSelector(entry.item) }.getOrDefault(0.0))
+                entry.copy(
+                    ratingScore = if (needsDynamicRating) runCatching { ratingSelector!!(entry.item) }.getOrDefault(0.0) else entry.ratingScore,
+                    upgradeScore = if (needsDynamicUpgrade) runCatching { upgradeSelector!!(entry.item) }.getOrDefault(-9999.0) else entry.upgradeScore,
+                )
             }
         } else {
             prepared
@@ -308,8 +319,10 @@ fun EquipmentFilterSortBar(
     standaloneQualityConfig: StandaloneQualityConfig? = null,
     excludeFilterConfig: ExcludeFilterConfig? = null,
     showLevelFilter: Boolean = false,
+    showUpgradeSort: Boolean = false,
 ) {
     var activeDialog by remember { mutableStateOf<ActiveFilterDialog?>(null) }
+    val isZhSort = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language?.startsWith("zh", ignoreCase = true) == true
 
     val sortLabel = when (state.sort) {
         EquipSortOption.DEFAULT -> stringResource(R.string.eqa_filter_sort_default_label)
@@ -323,6 +336,8 @@ fun EquipmentFilterSortBar(
         EquipSortOption.NAME_DESC -> "${stringResource(R.string.eqa_filter_sort_name_label)} ↓"
         EquipSortOption.RATING_DESC -> "${stringResource(R.string.eqa_filter_sort_rating_label)} ↓"
         EquipSortOption.RATING_ASC -> "${stringResource(R.string.eqa_filter_sort_rating_label)} ↑"
+        EquipSortOption.UPGRADE_DESC -> if (isZhSort) "按当前提升 ↓" else "Upgrade ↓"
+        EquipSortOption.UPGRADE_ASC -> if (isZhSort) "按当前提升 ↑" else "Upgrade ↑"
     }
 
     val excludeActiveCount = excludeFilterConfig?.options?.count { it.selected } ?: 0
@@ -409,6 +424,7 @@ fun EquipmentFilterSortBar(
         ActiveFilterDialog.SORT -> {
             EquipSortPickerDialog(
                 current = state.sort,
+                showUpgradeSort = showUpgradeSort,
                 onSelect = { onStateChange(state.copy(sort = it)) },
                 onDismiss = { activeDialog = null },
             )
@@ -1030,11 +1046,13 @@ private data class SortDimensionItem(
 @Composable
 private fun EquipSortPickerDialog(
     current: EquipSortOption,
+    showUpgradeSort: Boolean = false,
     onSelect: (EquipSortOption) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val isLandscape = LocalIsLandscape.current
-    val dimensions = listOf(
+    val isZh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language?.startsWith("zh", ignoreCase = true) == true
+    val baseDimensions = listOf(
         SortDimensionItem(
             title = stringResource(R.string.eqa_filter_sort_default),
             hint = stringResource(R.string.eqa_filter_sort_default_hint),
@@ -1070,6 +1088,16 @@ private fun EquipSortPickerDialog(
             matches = { it == EquipSortOption.RATING_DESC || it == EquipSortOption.RATING_ASC },
         ),
     )
+    val dimensions = if (showUpgradeSort) {
+        baseDimensions + SortDimensionItem(
+            title = if (isZh) "按对当前提升（实验性）" else "By Upgrade Impact (Exp)",
+            hint = if (isZh) "近似估算单件替换提升（含 +100 级魂绑权重，不准确不绝对）" else "Approx single-slot swap estimate (+100 Lv SB weight, not exact)",
+            defaultOption = EquipSortOption.UPGRADE_DESC,
+            matches = { it == EquipSortOption.UPGRADE_DESC || it == EquipSortOption.UPGRADE_ASC },
+        )
+    } else {
+        baseDimensions
+    }
 
     val sortRow: @Composable (SortDimensionItem, Modifier) -> Unit = { dim, rowMod ->
         val isSelected = dim.matches(current)

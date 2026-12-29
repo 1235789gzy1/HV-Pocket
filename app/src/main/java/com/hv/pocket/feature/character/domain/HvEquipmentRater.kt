@@ -83,12 +83,12 @@ object HvEquipmentRater {
         "Demonic+Freyr" to -250.0,
         "Hallowed+Fenrir" to -250.0,
         "Demonic+Heimdall" to -250.0,
-        "Hallowed+Focus" to -150.0,
-        "Demonic+Focus" to -150.0,
-        "Charged+Heimdall" to -150.0,
-        "Charged+Fenrir" to -150.0,
-        "Charged+Heaven-sent" to -120.0,
-        "Charged+Demon-fiend" to -120.0,
+        "Hallowed+Focus" to -50.0,
+        "Demonic+Focus" to -50.0,
+        "Charged+Heimdall" to -120.0,
+        "Charged+Fenrir" to -120.0,
+        "Charged+Heaven-sent" to -100.0,
+        "Charged+Demon-fiend" to -100.0,
         "Savage+Slaughter" to 80.0,
         "Savage+Balance" to 55.0,
         "Agile+Slaughter" to 40.0,
@@ -369,7 +369,7 @@ object HvEquipmentRater {
             )
         }
 
-        val slotWeight = rule.slots[parsed.slot] ?: 1.0
+        val (slotWeight, slotNoteZh, slotNoteEn) = resolveSmartSlotWeight(rule, parsed)
         val qWeight = QUALITY_WEIGHTS[parsed.qualityKey] ?: 0.58
         val qualityFit = ((qWeight - 0.25) / 0.75).coerceIn(0.0, 1.0)
 
@@ -397,16 +397,24 @@ object HvEquipmentRater {
 
         val weightedRollResult = computeWeightedRoll(detail, rule, parsed)
         val weightedRoll = weightedRollResult?.weightedPercent
-        val effectiveRoll = (weightedRoll ?: avgRoll ?: 50.0).coerceIn(0.0, 100.0)
-        val rollFit = effectiveRoll / 100.0
+        val rawEffectiveRoll = (weightedRoll ?: avgRoll ?: 50.0).coerceAtLeast(0.0)
+        // 支持属性融合后的 Peerless+（Base > 200 即 Roll > 100%）：超出 100% 部分最多额外 +20 分
+        val baseRollScore = 230.0 * (rawEffectiveRoll.coerceAtMost(100.0) / 100.0)
+        val fusionOverflowScore = if (rawEffectiveRoll > 100.0) {
+            ((rawEffectiveRoll - 100.0) * 0.4).coerceAtMost(20.0)
+        } else {
+            0.0
+        }
 
         val baseScore = 220.0 * rule.baseWeight.coerceIn(0.0, 1.0) * (0.5 + 0.5 * slotWeight)
         val prefixScore = 140.0 * pTier.weight
         val suffixScore = 180.0 * sTier.weight
         val qualityScore = 150.0 * qualityFit
-        val rollScore = 230.0 * rollFit
+        val rollScore = baseRollScore + fusionOverflowScore
         val phaseScore = 0.0
         val synergyScore = synergyPoints
+
+        val (upgradeNoteZh, upgradeNoteEn) = buildUpgradeStatusNote(detail, parsed.qualityKey, rawEffectiveRoll)
 
         val total = (baseScore + prefixScore + suffixScore + qualityScore + rollScore + phaseScore + synergyScore)
             .coerceIn(0.0, 1000.0)
@@ -450,6 +458,10 @@ object HvEquipmentRater {
                 isLegacyCollectible = false,
                 weightedRollPercent = weightedRoll,
                 coreStatHighlights = weightedRollResult?.coreHighlights.orEmpty(),
+                slotWeightNoteZh = slotNoteZh,
+                slotWeightNoteEn = slotNoteEn,
+                upgradeNoteZh = upgradeNoteZh,
+                upgradeNoteEn = upgradeNoteEn,
             ),
         )
     }
@@ -801,7 +813,7 @@ object HvEquipmentRater {
                     "Katana", "Estoc", "Mace", "Scythe", "Longsword", "Swordchucks" -> 4.5
                     else -> 3.5
                 }
-                label.contains("parry") -> if (rule.name == "Wakizashi" || rule.name == "Dagger") 4.5 else 4.0
+                label.contains("parry") -> if (rule.name == "Wakizashi" || rule.name == "Dagger") 5.0 else 4.0
                 label.contains("block") -> if (rule.type == "Two-handed Weapon") 2.0 else 0.0
                 isProcOrStrike -> when {
                     label.contains("strike") -> 1.5
@@ -892,6 +904,84 @@ object HvEquipmentRater {
             }
 
             else -> 1.0
+        }
+    }
+
+    /**
+     * 0.91 部位物理修正（对照 06_数值有用程度_玩家与装备.md 第 3.1 / 3.2 / 3.5 节）：
+     * - 熟练度布甲：头/手/鞋机会成本更低（1.0），身/腿放弃大额 EDB/PAB（0.88）
+     * - 暗影·秘法(Arcanist)：脚(×0.6)/腿(×1.0)远优于头(×4.0)/手(×2.4)
+     * - 物理暗影：腿/身零负重收益最高（1.0）
+     * - 重甲：头/手/脚低负重（1.0），身/腿稍高负重（0.96）
+     */
+    private fun resolveSmartSlotWeight(rule: EquipRule, parsed: ParsedItem): Triple<Double, String?, String?> {
+        val slot = parsed.slot
+        val suffix = parsed.suffix
+        val isProfSuffix = suffix == "Elementalist" || suffix == "Heaven-sent" || suffix == "Demon-fiend"
+        return when {
+            rule.type == "Cloth Armor" && isProfSuffix -> when (slot) {
+                "Body", "Legs" -> Triple(
+                    0.88,
+                    "熟练度占身/腿位（放弃高额 EDB/主属性预算，略降权）",
+                    "Proficiency on Body/Legs (higher EDB/PAB opportunity cost)",
+                )
+                else -> Triple(
+                    1.0,
+                    "熟练度占头/手/鞋位（推荐低机会成本槽位）",
+                    "Proficiency on Cap/Gloves/Shoes (ideal low-cost slot)",
+                )
+            }
+            rule.key == "Light Armor:Shade" && suffix == "Arcanist" -> when (slot) {
+                "Feet" -> Triple(1.0, "秘法脚位（干涉系数 ×0.6，最优混搭位）", "Arcanist Feet (0.6× interference, best mix slot)")
+                "Legs" -> Triple(0.95, "秘法腿位（干涉系数 ×1.0，次优混搭位）", "Arcanist Legs (1.0× interference)")
+                "Body" -> Triple(0.85, "秘法身位（干涉系数 ×2.0）", "Arcanist Body (2.0× interference)")
+                "Hands" -> Triple(0.78, "秘法手位（干涉系数 ×2.4，干涉偏高）", "Arcanist Hands (2.4× interference)")
+                else -> Triple(0.72, "秘法头位（干涉系数 ×4.0，干涉最高）", "Arcanist Head (4.0× highest interference)")
+            }
+            rule.key == "Light Armor:Shade" -> when (slot) {
+                "Body", "Legs" -> Triple(1.0, "暗影身/腿（零负重替代重甲最高收益位）", "Shade Body/Legs (max 0-burden savings)")
+                else -> Triple(0.92, null, null)
+            }
+            rule.type == "Heavy Armor" -> when (slot) {
+                "Body", "Legs" -> Triple(0.96, null, null)
+                else -> Triple(1.0, null, null)
+            }
+            else -> Triple(rule.slots[slot] ?: 1.0, null, null)
+        }
+    }
+
+    /**
+     * 独立展示养成/强化轴状态（不与固有胚子分混淆，防止误把已强化过渡装当神胚、或把未魂绑无双当低分）。
+     */
+    private fun buildUpgradeStatusNote(
+        detail: EquipmentDetail,
+        qualityKey: String,
+        effectiveRoll: Double,
+    ): Pair<String?, String?> {
+        val tier = EquipmentStatScaler.parseTierInfo(detail)
+        val isUnassigned = EquipmentStatScaler.isUnassignedLevel(detail)
+        return when {
+            tier.isSoulbound -> {
+                val totalForge = (tier.tierUp + tier.tierIw).coerceAtLeast(0)
+                val maxCap = (tier.tierMax * 2).coerceAtLeast(totalForge)
+                val fusionTagZh = if (effectiveRoll > 100.0) " · 属性融合无双+" else ""
+                val fusionTagEn = if (effectiveRoll > 100.0) " · Stat-Fused Peerless+" else ""
+                "养成轴：魂绑随等级缩放 · 已强化 $totalForge/$maxCap (+${totalForge}%基础/+${totalForge * 2}%伤害/+$totalForge 护符点)$fusionTagZh" to
+                    "Growth: Soulbound scales w/ Lv · Forged $totalForge/$maxCap (+${totalForge}% base/+${totalForge * 2}% dmg/+$totalForge CP)$fusionTagEn"
+            }
+            isUnassigned -> {
+                val fuseHintZh = if (qualityKey == "Legendary" && effectiveRoll >= 85.0) " · 可作高Roll融合材料" else ""
+                val fuseHintEn = if (qualityKey == "Legendary" && effectiveRoll >= 85.0) " · Strong Stat Fusion fodder" else ""
+                "养成轴：未定级（装备后自动按当前等级缩放）$fuseHintZh" to
+                    "Growth: Unassigned Lv (scales on equip)$fuseHintEn"
+            }
+            tier.level != null -> {
+                val fuseHintZh = if (qualityKey == "Legendary" && effectiveRoll >= 85.0) " · 高Roll传奇可融合" else ""
+                val fuseHintEn = if (qualityKey == "Legendary" && effectiveRoll >= 85.0) " · High-Roll Fusion candidate" else ""
+                "养成轴：定级 Lv.${tier.level}（高于此等级不缩放，需魂绑解锁随级缩放与护符）$fuseHintZh" to
+                    "Growth: Fixed Lv.${tier.level} (no scaling above Lv.${tier.level} until Soulbound)$fuseHintEn"
+            }
+            else -> null to null
         }
     }
 

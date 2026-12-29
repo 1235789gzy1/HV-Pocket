@@ -51,7 +51,7 @@ data class ScaledHighlightDisplay(
     val tone: StatHighlightTone = StatHighlightTone.NEUTRAL,
 )
 
-/** 装备综合评分的 6 维度透明拆解（源自 HV_Default_rating_strategy + 06_equipment_stat_usefulness）。 */
+/** 装备综合评分的 6 维度透明拆解（千分制 0–1000，源自 HV_Default_rating_strategy + 06_equipment_stat_usefulness）。 */
 data class EquipRatingBreakdown(
     val ruleKey: String,
     val baseScore: Double,
@@ -69,6 +69,10 @@ data class EquipRatingBreakdown(
     val isLegacyCollectible: Boolean = false,
     val weightedRollPercent: Double? = null,
     val coreStatHighlights: List<String> = emptyList(),
+    val slotWeightNoteZh: String? = null,
+    val slotWeightNoteEn: String? = null,
+    val upgradeNoteZh: String? = null,
+    val upgradeNoteEn: String? = null,
 )
 
 /** 装备综合评分（HV 2026：底材 + 前后缀 + 品质 + 分项加权 Roll + 协同，0..100 -> S+/S/A/B/C/D）。 */
@@ -166,7 +170,8 @@ object EquipmentStatScaler {
             )
         }
         return EquipTierInfo(
-            isSoulbound = detail.tradeStatus.equals("Soulbound", ignoreCase = true),
+            isSoulbound = detail.tradeStatus.equals("Soulbound", ignoreCase = true) ||
+                detail.levelOrTier.contains("soulbound", ignoreCase = true),
         )
     }
 

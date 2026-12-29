@@ -148,6 +148,10 @@ class EquippedGearCache @Inject constructor(
     private val worldSnapshots =
         java.util.concurrent.ConcurrentHashMap<Boolean, Pair<EquippedWeaponSnapshot, EquippedWeaponSnapshot>>()
 
+    /** 两个世界各自缓存的完整 7 槽位装备页（含 inlineDetail 与实时 #stats_scrollable），供商店提升估算直接复用。 */
+    private val worldEquipPages =
+        java.util.concurrent.ConcurrentHashMap<Boolean, CharacterEquipmentPage>()
+
     init {
         scope.launch {
             // 启动时预先加载两个世界的本地快照（确保在异世界打主世界遭遇战时也能立刻读到主世界武器）。
@@ -228,8 +232,47 @@ class EquippedGearCache @Inject constructor(
         }.onFailure { Timber.w(it, "Silent main/off-hand gear sync failed") }
     }
 
+    /** 获取当前世界已缓存的完整装备页（含 7 槽位详情与实时面板）；若未缓存则自动拉取一次并缓存。 */
+    suspend fun getOrFetchEquipmentPage(force: Boolean = false): CharacterEquipmentPage? {
+        hydrateFromPrefsIfNeeded()
+        val world = currentWorldIsekai
+        val cached = worldEquipPages[world]
+        if (!force && cached != null && cached.slots.isNotEmpty() && cached.slots.any { it.inlineDetail != null }) {
+            return cached
+        }
+        return runCatching {
+            val res = httpClient.get(EQUIPMENT_URL)
+            if (!res.isSuccess) return cached
+            val dynUrls = equipmentParser.extractDynJsUrls(res.body)
+            val dynMap = linkedMapOf<Long, DynEquipData>()
+            for (url in dynUrls) {
+                val dynRes = runCatching { httpClient.get(url) }.getOrNull()
+                if (dynRes != null && dynRes.isSuccess) {
+                    dynMap.putAll(equipmentParser.parseDynEquipMap(dynRes.body))
+                }
+            }
+            val parsed = equipmentParser.parseEquipmentPage(res.body, dynMap)
+            if (parsed.isLoggedIn && parsed.slots.isNotEmpty()) {
+                updateFromEquipmentPage(parsed, targetIsekai = world)
+                parsed
+            } else {
+                cached
+            }
+        }.getOrElse {
+            Timber.w(it, "Failed to fetch full equipment page for upgrade estimator")
+            cached
+        }
+    }
+
     fun updateFromEquipmentPage(page: CharacterEquipmentPage, targetIsekai: Boolean = currentWorldIsekai) {
         val isekai = targetIsekai
+        if (page.isLoggedIn && page.slots.isNotEmpty()) {
+            val prev = worldEquipPages[isekai]
+            val hasDetails = page.slots.any { it.inlineDetail != null }
+            if (hasDetails || prev == null) {
+                worldEquipPages[isekai] = page
+            }
+        }
         val existingPair = worldSnapshots[isekai]
         var nextMain = existingPair?.first ?: if (isekai == currentWorldIsekai) _mainHand.value else EquippedWeaponSnapshot()
         var nextOff = existingPair?.second ?: if (isekai == currentWorldIsekai) _offHand.value else EquippedWeaponSnapshot()

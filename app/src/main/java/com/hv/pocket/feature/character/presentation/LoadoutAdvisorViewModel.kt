@@ -20,6 +20,7 @@ import com.hv.pocket.feature.character.domain.LoadoutAdvisorEngine.EvaluationMod
 import com.hv.pocket.feature.character.domain.LoadoutAdvisorEngine.LoadoutPlan
 import com.hv.pocket.feature.character.domain.LoadoutAdvisorEngine.SlotCandidate
 import com.hv.pocket.feature.character.domain.MageDamageCalculator
+import com.hv.pocket.feature.character.domain.MageDamageCalculator.MageElement
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -173,9 +174,11 @@ class LoadoutAdvisorViewModel @Inject constructor(
             }
             val autoProfile = recs.firstOrNull { it.isCurrentWeaponMatch || it.hasAnyWeapon }?.profile
                 ?: _uiState.value.config.profile
+            val autoScenario = if (baseline.isIsekai) ContentScenario.ISEKAI else _uiState.value.config.scenario
 
             val syncedConfig = _uiState.value.config.copy(
                 profile = autoProfile,
+                scenario = autoScenario,
                 targetMonsterLevel = baseline.playerLevel.coerceIn(1, 500),
                 baseline = baseline,
             )
@@ -200,40 +203,166 @@ class LoadoutAdvisorViewModel @Inject constructor(
         val snap = MageDamageCalculator.extractSnapshot(eqPage, ov)
 
         val numRegex = Regex("""[-+]?\d+(?:,\d+)*(?:\.\d+)?""")
-        fun pNum(raw: String?): Double =
-            raw?.let { numRegex.find(it)?.value?.replace(",", "")?.toDoubleOrNull() } ?: 0.0
+        fun pNum(raw: String?): Double? =
+            raw?.let { numRegex.find(it)?.value?.replace(",", "")?.toDoubleOrNull() }
 
-        // 反推当前已穿装备带来的 MACC 与法系熟练度，得到真实裸基线
-        var curMacc = 0.0
-        var curElemProf = 0.0
-        var curDivProf = 0.0
-        var curForbProf = 0.0
-        candidatesBySlot.values.mapNotNull { list -> list.firstOrNull { it.isCurrentlyEquipped }?.detail }
-            .forEach { det ->
-                det.combatStats.forEach { st ->
-                    val k = st.label.trim().lowercase()
-                    if (k.contains("magic accuracy") || k == "macc") curMacc += pNum(st.value)
-                }
-                det.statGroups.forEach { grp ->
-                    if (grp.title.contains("proficiency", ignoreCase = true)) {
-                        grp.entries.forEach { st ->
-                            val k = st.label.trim().lowercase()
-                            when {
-                                k.contains("elemental") -> curElemProf += pNum(st.value)
-                                k.contains("divine") -> curDivProf += pNum(st.value)
-                                k.contains("forbidden") -> curForbProf += pNum(st.value)
-                            }
-                        }
-                    }
+        // 建立 #stats_scrollable 分组索引，完整读取角色实时全维度面板
+        val secMap = linkedMapOf<String, LinkedHashMap<String, String>>()
+        val flatMap = linkedMapOf<String, String>()
+        eqPage.statSections.forEach { sec ->
+            val sk = sec.title.trim().lowercase()
+            val bucket = secMap.getOrPut(sk) { linkedMapOf() }
+            sec.rows.forEach { (label, value) ->
+                val rk = label.trim().lowercase()
+                if (rk.isNotEmpty() && value.isNotBlank() && value != "-") {
+                    if (!bucket.containsKey(rk)) bucket[rk] = value.trim()
+                    if (!flatMap.containsKey(rk)) flatMap[rk] = value.trim()
                 }
             }
+        }
+        ov?.combatStatGroups.orEmpty().forEach { grp ->
+            val sk = grp.title.trim().lowercase()
+            val bucket = secMap.getOrPut(sk) { linkedMapOf() }
+            grp.entries.forEach { entry ->
+                val rk = entry.label.trim().lowercase()
+                if (rk.isNotEmpty() && entry.value.isNotBlank() && entry.value != "-") {
+                    if (!bucket.containsKey(rk)) bucket[rk] = entry.value.trim()
+                    if (!flatMap.containsKey(rk)) flatMap[rk] = entry.value.trim()
+                }
+            }
+        }
+
+        fun secLookup(secKey: String, vararg rowKeys: String): Double? {
+            val matching = secMap.entries.filter { it.key == secKey || it.key.contains(secKey) }.map { it.value }
+            for (sec in matching) {
+                for (rk in rowKeys) {
+                    sec[rk]?.let { pNum(it) }?.let { return it }
+                }
+                for (rk in rowKeys) {
+                    sec.entries.firstOrNull { it.key.contains(rk) }?.value?.let { pNum(it) }?.let { return it }
+                }
+            }
+            return null
+        }
+
+        fun flatLookup(vararg rowKeys: String): Double? {
+            for (rk in rowKeys) {
+                flatMap[rk]?.let { pNum(it) }?.let { return it }
+            }
+            for (rk in rowKeys) {
+                flatMap.entries.firstOrNull { it.key.contains(rk) }?.value?.let { pNum(it) }?.let { return it }
+            }
+            return null
+        }
+
+        fun attrVal(key: String, label: String): Double =
+            secLookup("effective primary stats", label, key)
+                ?: ov?.attributes.orEmpty().firstOrNull { it.key.equals(key, true) || it.name.equals(label, true) }
+                    ?.let { (it.base + it.redBonus + it.blueBonus).toDouble() }
+                ?: flatLookup(label) ?: 200.0
+
+        fun profVal(name: String): Double =
+            secLookup("effective proficiency", name) ?: flatLookup("$name proficiency", name) ?: 0.0
+
+        val liveStr = attrVal("str", "strength")
+        val liveDex = attrVal("dex", "dexterity")
+        val liveAgi = attrVal("agi", "agility")
+        val liveEnd = attrVal("end", "endurance")
+        val liveInt = attrVal("int", "intelligence")
+        val liveWis = attrVal("wis", "wisdom")
+
+        val liveAtkDmg = secLookup("mainhand attack", "crushing damage", "slashing damage", "piercing damage", "void damage", "damage") ?: 800.0
+        val liveAtkAcc = secLookup("mainhand attack", "accuracy") ?: 250.0
+        val liveAtkCrit = secLookup("mainhand attack", "crit multiplier") ?: 1.5
+        val liveAtkSpd = secLookup("mainhand attack", "attack speed bonus", "attack speed") ?: 0.0
+
+        val liveMagDmg = snap.magicDamageBase.takeIf { it > 0.0 }
+            ?: secLookup("magic attack", "damage bonus", "magic damage") ?: 800.0
+        val liveMagAcc = snap.magicAccuracy.takeIf { it > 0.0 }
+            ?: secLookup("magic attack", "accuracy") ?: 250.0
+        val liveMagCrit = snap.magicCritDamageMult
+        val liveCastSpd = snap.castingSpeedPct
+        val liveManaCostMod = secLookup("magic attack", "mana cost modifier") ?: 0.0
+        val liveManaCon = (-liveManaCostMod).coerceAtLeast(0.0)
+        val liveCounterRes = secLookup("magic attack", "counter-resist") ?: 0.0
+
+        val liveHp = flatLookup("base health", "health") ?: 6000.0
+        val liveMp = flatLookup("base mana", "mana") ?: 1200.0
+        val liveSp = flatLookup("base spirit", "spirit") ?: 600.0
+        val liveEvade = flatLookup("evade") ?: 150.0
+        val liveBlock = flatLookup("block") ?: 0.0
+        val liveParry = flatLookup("parry") ?: 60.0
+        val liveResist = flatLookup("resist") ?: 150.0
+        val livePhysMit = secLookup("damage mitigation", "physical") ?: flatLookup("physical mitigation", "physical") ?: 20.0
+        val liveMagMit = secLookup("damage mitigation", "magical") ?: flatLookup("magical mitigation", "magical") ?: 20.0
+
+        // 反推当前已穿 7 件装备的总属性增量，得到精确脱装裸基线（保留角色加点/训练/技能/称号）
+        var eqStr = 0.0; var eqDex = 0.0; var eqAgi = 0.0; var eqEnd = 0.0; var eqInt = 0.0; var eqWis = 0.0
+        var eqAtkDmg = 0.0; var eqAtkAcc = 0.0; var eqAtkCrit = 0.0; var eqAtkSpd = 0.0
+        var eqMagDmg = 0.0; var eqMagAcc = 0.0; var eqMagCrit = 0.0; var eqCastSpd = 0.0; var eqManaCon = 0.0; var eqCr = 0.0
+        var eqEvade = 0.0; var eqBlock = 0.0; var eqParry = 0.0; var eqResist = 0.0
+        var eqElemProf = 0.0; var eqDivProf = 0.0; var eqForbProf = 0.0
+        var eq1h = 0.0; var eq2h = 0.0; var eqDw = 0.0; var eqStaff = 0.0
+        val eqEdb = linkedMapOf<MageElement, Double>()
+
+        candidatesBySlot.values.mapNotNull { list -> list.firstOrNull { it.isCurrentlyEquipped } }
+            .forEach { cand ->
+                val v = LoadoutAdvisorEngine.extractEquipVector(cand.detail, cand.quality, lv, projectEndgame = false)
+                eqStr += v.str; eqDex += v.dex; eqAgi += v.agi; eqEnd += v.end; eqInt += v.intel; eqWis += v.wis
+                eqAtkDmg += v.attackDamage; eqAtkAcc += v.attackAccuracy; eqAtkCrit += v.attackCritDmgPct; eqAtkSpd += v.attackSpeedPct
+                eqMagDmg += v.magicDamage; eqMagAcc += v.magicAccuracy; eqMagCrit += v.magicCritDmgPct
+                eqCastSpd += v.castSpeedPct; eqManaCon += v.manaConservationPct; eqCr += v.counterResistPct
+                eqEvade += v.evade; eqBlock += v.block; eqParry += v.parry; eqResist += v.resist
+                eqElemProf += v.elementalProf; eqDivProf += v.divineProf; eqForbProf += v.forbiddenProf
+                eq1h += v.oneHandProf; eq2h += v.twoHandProf; eqDw += v.dualWieldProf; eqStaff += v.staffProf
+                v.edbByElement.forEach { (el, bonus) -> eqEdb[el] = (eqEdb[el] ?: 0.0) + bonus }
+            }
+
+        val nakedEdb = linkedMapOf<MageElement, Double>()
+        snap.elementBonusPct.forEach { (el, total) ->
+            nakedEdb[el] = (total - (eqEdb[el] ?: 0.0)).coerceAtLeast(0.0)
+        }
+
+        val isIsekai = eqPage.slots.any { it.clickUrl?.contains("/isekai", ignoreCase = true) == true }
 
         return CharacterBaseline(
             playerLevel = lv,
-            baseMagicAccuracy = (snap.magicAccuracy - curMacc).coerceAtLeast(80.0),
-            baseElementalProf = (snap.elementalProf - curElemProf).coerceAtLeast(0.0),
-            baseDivineProf = (snap.divineProf - curDivProf).coerceAtLeast(0.0),
-            baseForbiddenProf = (snap.forbiddenProf - curForbProf).coerceAtLeast(0.0),
+            isIsekai = isIsekai,
+            baseStr = (liveStr - eqStr).coerceAtLeast(10.0),
+            baseDex = (liveDex - eqDex).coerceAtLeast(10.0),
+            baseAgi = (liveAgi - eqAgi).coerceAtLeast(10.0),
+            baseEnd = (liveEnd - eqEnd).coerceAtLeast(10.0),
+            baseInt = (liveInt - eqInt).coerceAtLeast(10.0),
+            baseWis = (liveWis - eqWis).coerceAtLeast(10.0),
+            baseAttackDamage = (liveAtkDmg - eqAtkDmg).coerceAtLeast(100.0),
+            baseAttackAccuracy = (liveAtkAcc - eqAtkAcc).coerceAtLeast(50.0),
+            baseAttackCritMult = (liveAtkCrit - eqAtkCrit / 100.0).coerceAtLeast(1.25),
+            baseAttackSpeedPct = (liveAtkSpd - eqAtkSpd).coerceAtLeast(0.0),
+            baseMagicDamage = (liveMagDmg - eqMagDmg).coerceAtLeast(100.0),
+            baseMagicAccuracy = (liveMagAcc - eqMagAcc).coerceAtLeast(80.0),
+            baseMagicCritMult = (liveMagCrit - eqMagCrit / 100.0).coerceAtLeast(1.25),
+            baseCastSpeedPct = (liveCastSpd - eqCastSpd).coerceAtLeast(0.0),
+            baseManaConservationPct = (liveManaCon - eqManaCon).coerceAtLeast(0.0),
+            baseCounterResistPct = (liveCounterRes - eqCr).coerceAtLeast(0.0),
+            baseElemBonusPct = nakedEdb,
+            baseHp = (liveHp - eqEnd * 6.0).coerceAtLeast(500.0),
+            baseMp = (liveMp - eqWis).coerceAtLeast(200.0),
+            baseSp = liveSp.coerceAtLeast(200.0),
+            baseEvade = (liveEvade - eqEvade).coerceAtLeast(20.0),
+            baseBlock = (liveBlock - eqBlock).coerceAtLeast(0.0),
+            baseParry = (liveParry - eqParry).coerceAtLeast(10.0),
+            baseResist = (liveResist - eqResist).coerceAtLeast(20.0),
+            basePhysMitPct = livePhysMit.coerceIn(0.0, 80.0),
+            baseMagMitPct = liveMagMit.coerceIn(0.0, 80.0),
+            base1hProf = (profVal("one-handed") - eq1h).coerceAtLeast(0.0),
+            base2hProf = (profVal("two-handed") - eq2h).coerceAtLeast(0.0),
+            baseDwProf = (profVal("dual wield") - eqDw).coerceAtLeast(0.0),
+            baseStaffProf = (profVal("staff") - eqStaff).coerceAtLeast(0.0),
+            baseElementalProf = (snap.elementalProf - eqElemProf).coerceAtLeast(0.0),
+            baseDivineProf = (snap.divineProf - eqDivProf).coerceAtLeast(0.0),
+            baseForbiddenProf = (snap.forbiddenProf - eqForbProf).coerceAtLeast(0.0),
+            baseDeprecatingProf = snap.deprecatingProf.coerceAtLeast(0.0),
+            baseSupportiveProf = snap.supportiveProf.coerceAtLeast(0.0),
         )
     }
 
@@ -257,6 +386,7 @@ class LoadoutAdvisorViewModel @Inject constructor(
 
     fun setProfile(profile: BuildProfile) = updateConfig { it.copy(profile = profile) }
     fun setScenario(scenario: ContentScenario) = updateConfig { it.copy(scenario = scenario) }
+    fun setTowerFloor(floor: Int) = updateConfig { it.copy(towerFloor = floor.coerceIn(0, 200)) }
     fun setEvalMode(mode: EvaluationMode) = updateConfig { it.copy(evalMode = mode) }
     fun setNitenSlowSpeedMode(enabled: Boolean) = updateConfig { it.copy(nitenSlowSpeedMode = enabled) }
     fun setExcludeUnavailable(enabled: Boolean) = updateConfig { it.copy(excludeUnavailable = enabled) }

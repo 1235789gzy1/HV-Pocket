@@ -160,9 +160,11 @@
 2. 前缀分　　　（满分 140） = 140 × prefixTierWeight
 3. 后缀分　　　（满分 180） = 180 × suffixTierWeight
 4. 品质分　　　（满分 150） = 150 × clamp((qualityWeight - 0.25) / 0.75, 0, 1)
-5. 分项加权Roll（满分 230） = 230 × clamp(weightedRollPercent / 100, 0, 1)
+5. 分项加权Roll（满分 230） = 230 × clamp(weightedRollPercent / 100, 0, 1) + 融合超限奖励(Peerless+ Base&gt;200 最多 +20)
    其中 weightedRollPercent = Σ(单项 BaseRoll% × 属性权重) / Σ(属性权重)，每 1% 核心 Roll = 2.3 分
 6. 词缀协同　　（+80 / -250）= 满配极品恰好 220+140+180+150+230+80 = 1000 分，避免提前触顶导致同分
+7. 部位物理修正（0.91 规则）= 熟练度布甲(头/手/鞋 1.0 vs 身/腿 0.88)、暗影·秘法(脚 1.0 / 腿 0.95 / 身 0.85 / 手 0.78 / 头 0.72)、物理暗影(腿/身 1.0)
+8. 养成轴独立展示　　　　　　= 详情卡单独标示魂绑缩放、已强化次数/护符点数、低级定级装提示与高 Roll 融合材料潜力（不污染胚子固有分）
             </div>
 
             <h3>分项属性加权 Roll 权重表（0–5 刻度，对照 HV 0.91 社区矩阵）</h3>
@@ -303,8 +305,8 @@
                   </tr>
                   <tr>
                     <td><strong>次级错配扣分</strong></td>
-                    <td><code>Hallowed/Demonic+Focus</code>、<code>Charged+Heimdall/Fenrir</code>（-150）；<code>Charged+Heaven-sent/Demon-fiend</code>（-120）</td>
-                    <td><strong>-150 / -120 分</strong></td>
+                    <td><code>Hallowed/Demonic+Focus</code>（-50，异世界/高抗仍可用）；<code>Charged+Heimdall/Fenrir</code>（-120）；<code>Charged+Heaven-sent/Demon-fiend</code>（-100）</td>
+                    <td><strong>-50 / -100 / -120 分</strong></td>
                     <td>与主流终局路线方向不一致的惩罚</td>
                   </tr>
                 </tbody>
@@ -398,32 +400,35 @@
 
           <!-- 六、四层求解逻辑 -->
           <article class="guide-block" id="loadout-pipeline">
-            <h2>六、换装助手四层求解逻辑（LoadoutAdvisorEngine）</h2>
-            <p>进入「角色 → 装备 → 换装助手」后，引擎会并发扫描 7 个装备槽位（主手、副手、头、身、手、腿、脚）的所有候选装备，按以下四层流水线求解 Top 3 方案：</p>
+            <h2>六、换装助手 0.91 全维度三轴推演引擎（LoadoutAdvisorEngine v4）</h2>
+            <p>进入「角色 → 装备 → 换装助手」后，引擎会并发扫描 7 个装备槽位的所有候选，并读取角色实时 <code>#stats_scrollable</code> 面板反推脱装裸基线，按八大因子与三维度（<strong>输出 DPS · 生存 EHP · 循环 Cycle</strong>）进行全局组合求解：</p>
 
             <div class="layer-grid">
               <div class="layer-card">
-                <h4>第 0 层 · 武器自动流派探测</h4>
-                <p>扫描当前穿戴主副手与仓库最优武器，自动高亮匹配度最高的流派并标注「当前主手匹配 / 仓库有强力武器」，避免新手选错流派。</p>
+                <h4>第 0 层 · 实时面板裸基线校准</h4>
+                <p>从装备页实时面板提取玩家等级、STR/DEX/AGI/END/INT/WIS、攻/魔伤、命中、暴伤、攻/施速、招架/格挡/回避/减伤、六系 EDB 与全部熟练度，扣减当前穿戴装备后得到精确裸基线，天然规避 Wiki 系数偏差。</p>
               </div>
               <div class="layer-card">
-                <h4>第 1 层 · 流派与护甲硬过滤</h4>
-                <p>剔除无法装备与旧版收藏品；按流派强制过滤武器与护甲大类（<strong>物理流派严禁布甲、纯法流派严禁重甲/盾牌</strong>），锁定槽位固定保留当前穿戴。</p>
+                <h4>第 1 层 · 13 流派硬约束与双轴缩放</h4>
+                <p>严格过滤流派武器与护甲大类；<strong>现穿实战模式</strong>忠实遵守 0.91「低级固定定级装不缩放、未定级按当前等级缩放、魂绑含强化/护符点」；<strong>满强胚子模式</strong>统一投影到 Lv.500 满强化比拼终局上限。</p>
               </div>
               <div class="layer-card">
-                <h4>第 2 层 · 槽位规则与场景覆盖评分</h4>
-                <p>以 <code>HvEquipmentRater</code> 综合分为底，叠加流派专属加成（如二天压速模式偏好元素前缀、异世界提升 Focus 法杖权重、塔楼/IW 提升生存与充能权重、现穿模式优先已强化/魂绑装备，胚子模式更看重底材与 Roll）。</p>
+                <h4>第 2 层 · 0.91 物理 &amp; 法系三轴推演</h4>
+                <p><strong>物理</strong>：0.91 命中双骰与 9 层叠暴派生（命中溢出自动降权）、对数 STR/DEX 差分、2H 熟练度 +20%、副手非匕首/胁差惩罚与匕首/胁差 1.5× 招架、AGI 攻速 2×等级封顶、负重 &gt;40 削攻速与 50/100 降回避。<br><strong>法系</strong>：有效熟练度 2×等级封顶、PF 反抵抗/减抗、<code>基础魔伤 × (1+匹配EDB/100)</code> 双乘区边际权衡、<code>(1+0.005×干涉)×(1−省蓝)</code> 蓝耗公式。<br><strong>生存</strong>：主属性减伤 80% 封顶 × 装备减伤、格挡/招架三倍上限、护符点数容量。</p>
               </div>
               <div class="layer-card">
-                <h4>第 3 层 · 套装级确定性约束（0.91 规则）</h4>
-                <p>在各槽位 Top 候选中组合评估，校验：<strong>① 同系护甲 ≥ 3 件激活套装</strong>（支持 3 动力 + 2 暗影、单手法师支持 <code>暗影·秘法 + 战法师</code> 且优先脚/腿控干涉）；<strong>② 法师 PF 目标线</strong>（元素 0.79 / 圣暗 1.00）与 <strong>MACC 穿抗线</strong>；<strong>③ 法系双乘区协同</strong>（基础魔伤 × 匹配 EDB 边际平衡）；<strong>④ 0.91 干涉蓝耗（+0.5%/点×省蓝）与负重惩罚（&gt;40 削攻速 / ≥100 回避归零，二天压速豁免）</strong>，最终输出带人话标签与单件对比的 Top 3 方案。</p>
+                <h4>第 3 层 · 5 大关卡动态配权与防贪心搜索</h4>
+                <p>按关卡来源动态调整（输出 / 生存 / 循环）权重与怪等/抗性：<strong>日常竞技场(55/25/20)</strong>、<strong>压榨界(60/20/20)</strong>、<strong>塔楼/高难IW(40/35/25 + 楼层调节)</strong>、<strong>浴血擂台(42/38/20)</strong>、<strong>异世界(45/30/25)</strong>；穷举/宽束搜索避开贪心局部最优，输出带三维增减百分比与风险预警的 Top 3 方案。</p>
               </div>
+            </div>
+            <div class="guide-callout">
+              <strong>商店 / 军械库「按当前提升排序」（实验性）：</strong>在装备商店或军械库的排序菜单中可按需触发。引擎复用已缓存的装备详情与玩家当前穿戴 7 槽位面板，执行单槽位替换推演（现穿 65% + 终局潜力 35%），并按 HV <strong>魂绑 +100 级</strong>机制施加渐进穿戴门槛权重：≤ 自身等级/未定级零扣分；高出 1~100 级按 <code>2 + 10×(超级/100)^1.4</code> 降权（越难穿越靠后，除非属性极佳能抵消扣分）；超出 +100 级暂不可穿大幅降权（-18 ~ -60）。该排序仅作快速筛货参考，不准确、不绝对，购买前请务必点开详情核对。
             </div>
           </article>
 
-          <!-- 七、12 大流派约束 -->
+          <!-- 七、13 大流派约束 -->
           <article class="guide-block" id="loadout-builds">
-            <h2>七、支持的 12 种流派与核心约束</h2>
+            <h2>七、支持的 13 种流派与核心约束</h2>
             <div class="guide-table-wrap">
               <table class="guide-table">
                 <thead>
@@ -442,7 +447,8 @@
                   <tr><td>物理二天 (Niten)</td><td>太刀 + 胁差（单手/双手组合）</td><td>动力甲为主（禁布甲）</td><td>可选「压攻速流血模式」偏好元素前缀</td></tr>
                   <tr><td>火 / 冰 / 雷 / 风法</td><td>对应元素红木/橡木/柳木法杖（副手空）</td><td>相位布甲 + 1–2 件棉布熟练度</td><td>校验 <strong>PF ≥ 0.79</strong> 与穿抗 MACC</td></tr>
                   <tr><td>神圣法 / 黑暗法</td><td>圣橡/铁木杖（圣）、暗柳/铁木杖（暗）</td><td>相位布甲 + 天堂/恶魔熟练度</td><td>校验 <strong>PF ≥ 1.00</strong> 与穿抗 MACC</td></tr>
-                  <tr><td>单手法师 (1H Mage)</td><td>单手战法武器 + 鸢盾/圆盾</td><td>布甲 / 凯夫拉战法向</td><td>校验 <strong>PF ≥ 0.79</strong> 与 Battlecaster 词缀</td></tr>
+                  <tr><td>单手法师 (1H Mage)</td><td>单手战法武器 + 鸢盾/圆盾</td><td>布甲 / 暗影·秘法(脚/腿优先)</td><td>校验 <strong>PF ≥ 0.79</strong>、干涉蓝耗与 Battlecaster 词缀</td></tr>
+                  <tr><td>双持法师 (DW Mage)</td><td>主副手单手战法/专注武器</td><td>布甲 / 暗影·秘法混搭</td><td>校验 <strong>PF ≥ 0.79</strong>、双武器干涉控制与省蓝</td></tr>
                 </tbody>
               </table>
             </div>

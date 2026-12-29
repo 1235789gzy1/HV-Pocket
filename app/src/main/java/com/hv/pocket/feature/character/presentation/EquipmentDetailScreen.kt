@@ -723,6 +723,22 @@ private fun ExcellenceRatingCard(rating: EquipExcellenceRating, isZh: Boolean) {
                             color = synColor,
                         )
                     }
+                    val slotNote = if (isZh) bd.slotWeightNoteZh else bd.slotWeightNoteEn
+                    if (!slotNote.isNullOrBlank()) {
+                        Text(
+                            text = (if (isZh) "部位修正：" else "Slot Note: ") + slotNote,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    val upNote = if (isZh) bd.upgradeNoteZh else bd.upgradeNoteEn
+                    if (!upNote.isNullOrBlank()) {
+                        Text(
+                            text = upNote,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                    }
                 }
             }
         }

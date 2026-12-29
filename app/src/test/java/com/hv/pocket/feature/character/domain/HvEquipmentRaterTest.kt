@@ -99,4 +99,37 @@ class HvEquipmentRaterTest {
         assertTrue(legacy.breakdown!!.isLegacyCollectible)
         assertEquals("收藏", legacy.grade)
     }
+
+    @Test
+    fun arcanistShadePrefersFeetOverHeadPer091InterferenceSlotWeights() {
+        val feet = HvEquipmentRater.rate(
+            detail("Peerless Agile Shade Boots of the Arcanist", EquipmentQuality.PEERLESS, "Light Armor", 200),
+        )!!
+        val head = HvEquipmentRater.rate(
+            detail("Peerless Agile Shade Helmet of the Arcanist", EquipmentQuality.PEERLESS, "Light Armor", 200),
+        )!!
+        assertTrue("Arcanist Feet (${feet.scorePercent}) should beat Head (${head.scorePercent})", feet.scorePercent > head.scorePercent + 15.0)
+    }
+
+    @Test
+    fun proficiencyClothPrefersCapOverRobeOpportunityCost() {
+        val cap = HvEquipmentRater.rate(
+            detail("Peerless Radiant Phase Cap of the Elementalist", EquipmentQuality.PEERLESS, "Cloth Armor", 200),
+        )!!
+        val robe = HvEquipmentRater.rate(
+            detail("Peerless Radiant Phase Robe of the Elementalist", EquipmentQuality.PEERLESS, "Cloth Armor", 200),
+        )!!
+        assertTrue("Proficiency Cap (${cap.scorePercent}) should beat Robe (${robe.scorePercent})", cap.scorePercent > robe.scorePercent)
+    }
+
+    @Test
+    fun statFusedPeerlessPlusOutscoresBasePeerless() {
+        val basePeerless = HvEquipmentRater.rate(
+            detail("Peerless Arctic Redwood Staff of Destruction", EquipmentQuality.PEERLESS, "Staff", 200),
+        )!!
+        val fusedPlus = HvEquipmentRater.rate(
+            detail("Peerless Arctic Redwood Staff of Destruction", EquipmentQuality.PEERLESS, "Staff", 220),
+        )!!
+        assertTrue("Stat-fused Peerless+ (${fusedPlus.scorePercent}) should outscore raw Peerless (${basePeerless.scorePercent})", fusedPlus.scorePercent > basePeerless.scorePercent)
+    }
 }

@@ -17,6 +17,7 @@ import com.hv.pocket.feature.bazaar.data.ArmoryParser
 import com.hv.pocket.feature.bazaar.data.ArmoryScreenTab
 import com.hv.pocket.feature.bazaar.data.ArmoryStatFusePage
 import com.hv.pocket.feature.bazaar.data.StatFusionPlanner
+import com.hv.pocket.feature.character.data.CharacterOverviewRepository
 import com.hv.pocket.feature.character.data.DynEquipData
 import com.hv.pocket.feature.character.data.EquipExcellenceRating
 import com.hv.pocket.feature.character.data.EquipmentDetail
@@ -24,6 +25,9 @@ import com.hv.pocket.feature.character.data.EquipmentDetailCache
 import com.hv.pocket.feature.character.data.EquipmentParser
 import com.hv.pocket.feature.character.data.EquipmentQuality
 import com.hv.pocket.feature.character.data.EquipmentStatScaler
+import com.hv.pocket.feature.character.data.EquippedGearCache
+import com.hv.pocket.feature.character.domain.ShopUpgradeEstimator
+import com.hv.pocket.feature.character.domain.ShopUpgradeEstimator.ShopUpgradeEstimate
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -58,6 +62,11 @@ data class ArmoryUiState(
     val salvageValueMap: Map<Long, Long> = emptyMap(),
     /** 异步计算好的装备优秀度评分缓存（equipId -> EquipExcellenceRating），避免主线程遍历卡顿。 */
     val ratingMap: Map<Long, EquipExcellenceRating> = emptyMap(),
+    /** 异步计算好的「对当前玩家提升」估算缓存（equipId -> ShopUpgradeEstimate），按需在选「按提升」排序时触发。 */
+    val upgradeMap: Map<Long, ShopUpgradeEstimate> = emptyMap(),
+    val isComputingUpgrades: Boolean = false,
+    val upgradeContextLabelZh: String? = null,
+    val upgradeContextLabelEn: String? = null,
     val isComputingRatings: Boolean = false,
     val ratingProgressDone: Int = 0,
     val ratingProgressTotal: Int = 0,
@@ -94,7 +103,79 @@ class BazaarArmoryViewModel @Inject constructor(
     private val itemPriceRepository: ItemPriceRepository,
     private val detailCache: EquipmentDetailCache,
     private val preferencesRepository: AppPreferencesRepository,
+    private val equippedGearCache: EquippedGearCache,
+    private val overviewRepository: CharacterOverviewRepository,
 ) : ViewModel() {
+
+    private var upgradeJob: Job? = null
+    private var cachedUpgradeContext: ShopUpgradeEstimator.PlayerUpgradeContext? = null
+
+    /**
+     * 按需触发「对当前玩家提升」后台估算（仅在用户切换到「按提升」排序时调用）：
+     * - 复用内存缓存窗口里已解析的装备详情，不额外发大量请求；
+     * - 首次调用时读取已缓存的当前 7 槽位穿戴与角色面板（未缓存则静默拉取一次 `?s=Character&ss=eq`）。
+     */
+    fun requestUpgradeEstimates(forceRefreshPlayer: Boolean = false) {
+        val curPage = _uiState.value.page ?: return
+        val allowed = if (curPage.screen == ArmoryScreenTab.PURCHASE) _uiState.value.shopAllowedQualities else emptySet()
+        val itemsToEval = curPage.items.filter { row ->
+            row.inlineDetail != null && (allowed.isEmpty() || row.quality in allowed)
+        }
+        if (itemsToEval.isEmpty()) return
+
+        val existing = _uiState.value.upgradeMap
+        if (!forceRefreshPlayer && cachedUpgradeContext != null && itemsToEval.all { it.equipId in existing }) {
+            return
+        }
+
+        upgradeJob?.cancel()
+        upgradeJob = viewModelScope.launch(Dispatchers.Default) {
+            _uiState.update { it.copy(isComputingUpgrades = true) }
+            if (overviewRepository.state.value.page == null) {
+                runCatching { overviewRepository.refreshCharacter() }
+            }
+            val ctx = if (!forceRefreshPlayer && cachedUpgradeContext != null) {
+                cachedUpgradeContext!!
+            } else {
+                val eqPage = equippedGearCache.getOrFetchEquipmentPage(force = forceRefreshPlayer)
+                if (eqPage == null) {
+                    _uiState.update { it.copy(isComputingUpgrades = false) }
+                    return@launch
+                }
+                ShopUpgradeEstimator.prepareContext(eqPage, overviewRepository.state.value.page).also {
+                    cachedUpgradeContext = it
+                }
+            }
+
+            val ctxZh = "${ctx.profile.zhLabel} · Lv.${ctx.playerLevel}"
+            val ctxEn = "${ctx.profile.enLabel} · Lv.${ctx.playerLevel}"
+            val computed = HashMap<Long, ShopUpgradeEstimate>(itemsToEval.size)
+            val baseMap = if (forceRefreshPlayer) emptyMap() else _uiState.value.upgradeMap
+
+            itemsToEval.forEach { row ->
+                if (!forceRefreshPlayer && row.equipId in baseMap) return@forEach
+                val est = ShopUpgradeEstimator.estimate(
+                    equipId = row.equipId,
+                    name = row.name,
+                    quality = row.quality,
+                    detail = row.inlineDetail,
+                    ctx = ctx,
+                )
+                if (est != null) {
+                    computed[row.equipId] = est
+                }
+            }
+
+            _uiState.update { cur ->
+                cur.copy(
+                    upgradeMap = (if (forceRefreshPlayer) emptyMap() else cur.upgradeMap) + computed,
+                    isComputingUpgrades = false,
+                    upgradeContextLabelZh = ctxZh,
+                    upgradeContextLabelEn = ctxEn,
+                )
+            }
+        }
+    }
 
     fun cacheInlineDetail(detail: EquipmentDetail?) {
         if (detail != null) detailCache.put(detail)
@@ -135,7 +216,12 @@ class BazaarArmoryViewModel @Inject constructor(
                 }
                 .distinctUntilChanged()
                 .collect { (isekai, allowed) ->
+                    val worldSwitched = isekai != currentIsIsekai
                     currentIsIsekai = isekai
+                    if (worldSwitched) {
+                        cachedUpgradeContext = null
+                        _uiState.update { it.copy(upgradeMap = emptyMap(), upgradeContextLabelZh = null, upgradeContextLabelEn = null) }
+                    }
                     val prev = _uiState.value.shopAllowedQualities
                     _uiState.update { it.copy(shopAllowedQualities = allowed) }
                     val curPage = _uiState.value.page
@@ -325,6 +411,8 @@ class BazaarArmoryViewModel @Inject constructor(
         if (cur.modifyPage != null) {
             openModifyItem(cur.modifyPage.equipId)
         } else {
+            cachedUpgradeContext = null
+            _uiState.update { it.copy(upgradeMap = emptyMap(), upgradeContextLabelZh = null, upgradeContextLabelEn = null) }
             invalidatePageCache(screenOnly = cur.selectedScreen)
             loadPage(cur.selectedScreen, cur.selectedFilter, forceRefresh = true)
         }

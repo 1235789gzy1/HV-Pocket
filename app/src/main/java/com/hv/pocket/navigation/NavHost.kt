@@ -486,7 +486,11 @@ fun HentaiverseNavHost(
             else -> return@LaunchedEffect
         }
         navController.navigate(fallback) {
-            popUpTo(Screen.CharacterStats.route) { inclusive = false }
+            if (fallback == Screen.CharacterStats.route) {
+                popUpTo(navController.graph.id) { inclusive = true }
+            } else {
+                popUpTo(Screen.CharacterStats.route) { inclusive = false }
+            }
             launchSingleTop = true
         }
     }
@@ -508,7 +512,12 @@ fun HentaiverseNavHost(
     )
     val onSubTabClick: (LandscapeSubTab) -> Unit = { tab ->
         if (currentRoute != tab.route) {
-            if (!navController.popBackStack(tab.route, inclusive = false)) {
+            if (tab.route == Screen.CharacterStats.route) {
+                navController.navigate(Screen.CharacterStats.route) {
+                    popUpTo(navController.graph.id) { inclusive = true }
+                    launchSingleTop = true
+                }
+            } else if (!navController.popBackStack(tab.route, inclusive = false)) {
                 navController.navigate(tab.route) {
                     popUpTo(tab.popUpToRoute) { inclusive = false }
                     launchSingleTop = true
@@ -542,8 +551,10 @@ fun HentaiverseNavHost(
         }
         if (currentRoute != targetRoute) {
             navController.navigate(targetRoute) {
-                popUpTo(Screen.CharacterStats.route) {
-                    inclusive = false
+                if (targetRoute == Screen.CharacterStats.route) {
+                    popUpTo(navController.graph.id) { inclusive = true }
+                } else {
+                    popUpTo(Screen.CharacterStats.route) { inclusive = false }
                 }
                 launchSingleTop = true
             }
@@ -732,19 +743,24 @@ fun HentaiverseNavHost(
                 // ── Tab 1: CHARACTER ─────────────────────────────────────────
                 navigation(startDestination = Screen.CharacterStats.route, route = Screen.CharacterGraph.route) {
                     composable(Screen.CharacterStats.route) {
-                        // 主页防误触：第一次返回弹提示，2 秒内再次返回交由系统执行预测性返回退出动画
+                        // 主页防误触：第一次返回弹提示，2 秒内再次返回退出应用（确保永远不会被残留旧栈弹回战斗入口）
                         val context = LocalContext.current
                         val exitPrompt = stringResource(R.string.common_press_back_again_exit)
                         var readyToExit by remember { mutableStateOf(false) }
+                        val hasStaleUnderneath = navController.previousBackStackEntry != null
                         LaunchedEffect(readyToExit) {
                             if (readyToExit) {
                                 delay(2_000L)
                                 readyToExit = false
                             }
                         }
-                        BackHandler(enabled = !readyToExit) {
-                            readyToExit = true
-                            Toast.makeText(context, exitPrompt, Toast.LENGTH_SHORT).show()
+                        BackHandler(enabled = !readyToExit || hasStaleUnderneath) {
+                            if (!readyToExit) {
+                                readyToExit = true
+                                Toast.makeText(context, exitPrompt, Toast.LENGTH_SHORT).show()
+                            } else {
+                                (context as? android.app.Activity)?.finish()
+                            }
                         }
                         CharacterStatsScreen(navController)
                     }
@@ -978,7 +994,11 @@ private fun HierarchicalBackHandler(
     val needsOverride = prevRoute != parentRoute
     BackHandler(enabled = needsOverride) {
         navController.navigate(parentRoute) {
-            popUpTo(Screen.CharacterStats.route) { inclusive = false }
+            if (parentRoute == Screen.CharacterStats.route) {
+                popUpTo(navController.graph.id) { inclusive = true }
+            } else {
+                popUpTo(Screen.CharacterStats.route) { inclusive = false }
+            }
             launchSingleTop = true
         }
     }
