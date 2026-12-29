@@ -10,18 +10,17 @@ import java.util.Locale
 import kotlin.math.round
 
 /**
- * HV 2026 装备综合评分引擎（基于 HV_Default_rating_strategy.json 与 hv_affix_rater.py）。
+ * HV 2026 装备综合评分引擎（千分制 0–1000，基于 HV_Default_rating_strategy + 06_equipment_stat_usefulness）。
  *
- * 透明 6 维度打分（满分 100，协同加减分后夹取到 0..100）：
- * - 底材契合：25 * baseWeight * (0.5 + 0.5 * slotWeight)
- * - 前缀：15 * prefixFit（缺失按 0.30）
- * - 后缀：20 * suffixFit（缺失按 0.30）
- * - 品质：15 * clamp((qWeight - 0.25) / 0.75)
- * - 平均 Roll：15 * clamp(avgRollPct / 100.0)
- * - 阶段适配：10 * 1.0（标准终局基准）
- * - 词缀协同：100 * synergySum（如 Fiery+Surtr +12 / Savage+Slaughter +12 / 异系冲突 -25）
+ * 透明 6 维度打分（满分 1000，无虚高顶棚，微调权重使细微 Roll/品质/底材差异清晰可辨）：
+ * - 底材契合　　：220 × baseWeight × (0.5 + 0.5 × slotWeight)
+ * - 前缀分级　　：140 × prefixTierWeight（缺失按 0.30）
+ * - 后缀分级　　：180 × suffixTierWeight（缺失按 0.30）
+ * - 品质档位　　：150 × clamp((qWeight - 0.25) / 0.75)
+ * - 分项加权Roll：230 × clamp(weightedRollPct / 100.0)（每 1% 核心 Roll = 2.3 分）
+ * - 词缀协同　　：+80 / +55 / +40 / -120 / -150 / -250（满配极品恰好 1000 分，避免提前触顶同分）
  *
- * 评级阈值：S+ >= 90 / S >= 80 / A >= 68 / B >= 52 / C >= 35 / D < 35。
+ * 评级阈值：S+ >= 880 / S >= 780 / A >= 660 / B >= 520 / C >= 360 / D < 360。
  */
 object HvEquipmentRater {
 
@@ -58,40 +57,41 @@ object HvEquipmentRater {
         "Flimsy" to 0.15,
     )
 
+    /** 词缀协同分值修正（千分制直接分值：满配同系 +80，异系冲突 -250）。 */
     private val SYNERGIES: Map<String, Double> = mapOf(
-        "Fiery+Surtr" to 0.12,
-        "Arctic+Niflheim" to 0.12,
-        "Shocking+Mjolnir" to 0.12,
-        "Tempestuous+Freyr" to 0.12,
-        "Hallowed+Heimdall" to 0.12,
-        "Demonic+Fenrir" to 0.12,
-        "Shocking+Fenrir" to -0.25,
-        "Tempestuous+Fenrir" to -0.25,
-        "Fiery+Fenrir" to -0.25,
-        "Arctic+Fenrir" to -0.25,
-        "Shocking+Heimdall" to -0.25,
-        "Tempestuous+Heimdall" to -0.25,
-        "Fiery+Heimdall" to -0.25,
-        "Arctic+Heimdall" to -0.25,
-        "Hallowed+Surtr" to -0.25,
-        "Hallowed+Niflheim" to -0.25,
-        "Hallowed+Mjolnir" to -0.25,
-        "Hallowed+Freyr" to -0.25,
-        "Demonic+Surtr" to -0.25,
-        "Demonic+Niflheim" to -0.25,
-        "Demonic+Mjolnir" to -0.25,
-        "Demonic+Freyr" to -0.25,
-        "Hallowed+Fenrir" to -0.25,
-        "Demonic+Heimdall" to -0.25,
-        "Hallowed+Focus" to -0.15,
-        "Demonic+Focus" to -0.15,
-        "Charged+Heimdall" to -0.15,
-        "Charged+Fenrir" to -0.15,
-        "Charged+Heaven-sent" to -0.12,
-        "Charged+Demon-fiend" to -0.12,
-        "Savage+Slaughter" to 0.12,
-        "Savage+Balance" to 0.08,
-        "Agile+Slaughter" to 0.06,
+        "Fiery+Surtr" to 80.0,
+        "Arctic+Niflheim" to 80.0,
+        "Shocking+Mjolnir" to 80.0,
+        "Tempestuous+Freyr" to 80.0,
+        "Hallowed+Heimdall" to 80.0,
+        "Demonic+Fenrir" to 80.0,
+        "Shocking+Fenrir" to -250.0,
+        "Tempestuous+Fenrir" to -250.0,
+        "Fiery+Fenrir" to -250.0,
+        "Arctic+Fenrir" to -250.0,
+        "Shocking+Heimdall" to -250.0,
+        "Tempestuous+Heimdall" to -250.0,
+        "Fiery+Heimdall" to -250.0,
+        "Arctic+Heimdall" to -250.0,
+        "Hallowed+Surtr" to -250.0,
+        "Hallowed+Niflheim" to -250.0,
+        "Hallowed+Mjolnir" to -250.0,
+        "Hallowed+Freyr" to -250.0,
+        "Demonic+Surtr" to -250.0,
+        "Demonic+Niflheim" to -250.0,
+        "Demonic+Mjolnir" to -250.0,
+        "Demonic+Freyr" to -250.0,
+        "Hallowed+Fenrir" to -250.0,
+        "Demonic+Heimdall" to -250.0,
+        "Hallowed+Focus" to -150.0,
+        "Demonic+Focus" to -150.0,
+        "Charged+Heimdall" to -150.0,
+        "Charged+Fenrir" to -150.0,
+        "Charged+Heaven-sent" to -120.0,
+        "Charged+Demon-fiend" to -120.0,
+        "Savage+Slaughter" to 80.0,
+        "Savage+Balance" to 55.0,
+        "Agile+Slaughter" to 40.0,
     )
 
     private val KNOWN_PREFIXES: List<String> = listOf(
@@ -325,7 +325,7 @@ object HvEquipmentRater {
         if (parsed.isLegacyCollectible) {
             val rollVal = avgRoll ?: 50.0
             return EquipExcellenceRating(
-                scorePercent = round1(rollVal),
+                scorePercent = round(rollVal * 10.0),
                 grade = "收藏",
                 evaluatedStats = evaluatedStats,
                 tone = StatHighlightTone.MID,
@@ -352,14 +352,15 @@ object HvEquipmentRater {
         // 若无法匹配到 33 条规则（极端罕见），退回保守评分
         if (rule == null) {
             val fallbackRoll = avgRoll ?: return null
+            val fallbackScore = round(fallbackRoll * 7.5)
             val fallbackGrade = when {
-                fallbackRoll >= 80.0 -> "A"
-                fallbackRoll >= 60.0 -> "B"
-                fallbackRoll >= 40.0 -> "C"
+                fallbackScore >= 660.0 -> "A"
+                fallbackScore >= 520.0 -> "B"
+                fallbackScore >= 360.0 -> "C"
                 else -> "D"
             }
             return EquipExcellenceRating(
-                scorePercent = round1(fallbackRoll),
+                scorePercent = fallbackScore,
                 grade = fallbackGrade,
                 evaluatedStats = evaluatedStats,
                 tone = EquipmentStatScaler.averageRollTone(fallbackRoll),
@@ -381,16 +382,16 @@ object HvEquipmentRater {
             else -> rule.suffixes[parsed.suffix] ?: AffixTier.UNRANKED
         }
 
-        var synergySum = 0.0
+        var synergyPoints = 0.0
         val synergyHits = mutableListOf<String>()
         if (parsed.prefix != null && parsed.suffix != null) {
             val key = "${parsed.prefix}+${parsed.suffix}"
-            val w = SYNERGIES[key]
-            if (w != null) {
-                synergySum += w
-                val pts = round1(w * 100.0)
-                val sign = if (pts >= 0) "+" else ""
-                synergyHits += "$key ($sign$pts)"
+            val pts = SYNERGIES[key]
+            if (pts != null) {
+                synergyPoints += pts
+                val intPts = round(pts).toInt()
+                val sign = if (intPts >= 0) "+" else ""
+                synergyHits += "$key ($sign$intPts)"
             }
         }
 
@@ -399,24 +400,24 @@ object HvEquipmentRater {
         val effectiveRoll = (weightedRoll ?: avgRoll ?: 50.0).coerceIn(0.0, 100.0)
         val rollFit = effectiveRoll / 100.0
 
-        val baseScore = 25.0 * rule.baseWeight.coerceIn(0.0, 1.0) * (0.5 + 0.5 * slotWeight)
-        val prefixScore = 15.0 * pTier.weight
-        val suffixScore = 20.0 * sTier.weight
-        val qualityScore = 15.0 * qualityFit
-        val rollScore = 15.0 * rollFit
-        val phaseScore = 10.0
-        val synergyScore = 100.0 * synergySum
+        val baseScore = 220.0 * rule.baseWeight.coerceIn(0.0, 1.0) * (0.5 + 0.5 * slotWeight)
+        val prefixScore = 140.0 * pTier.weight
+        val suffixScore = 180.0 * sTier.weight
+        val qualityScore = 150.0 * qualityFit
+        val rollScore = 230.0 * rollFit
+        val phaseScore = 0.0
+        val synergyScore = synergyPoints
 
         val total = (baseScore + prefixScore + suffixScore + qualityScore + rollScore + phaseScore + synergyScore)
-            .coerceIn(0.0, 100.0)
-        val roundedTotal = round1(total)
+            .coerceIn(0.0, 1000.0)
+        val roundedTotal = round(total)
 
         val grade = when {
-            roundedTotal >= 90.0 -> "S+"
-            roundedTotal >= 80.0 -> "S"
-            roundedTotal >= 68.0 -> "A"
-            roundedTotal >= 52.0 -> "B"
-            roundedTotal >= 35.0 -> "C"
+            roundedTotal >= 880.0 -> "S+"
+            roundedTotal >= 780.0 -> "S"
+            roundedTotal >= 660.0 -> "A"
+            roundedTotal >= 520.0 -> "B"
+            roundedTotal >= 360.0 -> "C"
             else -> "D"
         }
         val tone = when (grade) {
@@ -434,13 +435,13 @@ object HvEquipmentRater {
             weightedRollPercent = weightedRoll,
             breakdown = EquipRatingBreakdown(
                 ruleKey = rule.key,
-                baseScore = round1(baseScore),
-                prefixScore = round1(prefixScore),
-                suffixScore = round1(suffixScore),
-                qualityScore = round1(qualityScore),
-                rollScore = round1(rollScore),
-                phaseScore = round1(phaseScore),
-                synergyScore = round1(synergyScore),
+                baseScore = round(baseScore),
+                prefixScore = round(prefixScore),
+                suffixScore = round(suffixScore),
+                qualityScore = round(qualityScore),
+                rollScore = round(rollScore),
+                phaseScore = 0.0,
+                synergyScore = round(synergyScore),
                 prefixLabel = parsed.prefix,
                 prefixTier = pTier,
                 suffixLabel = parsed.suffix,

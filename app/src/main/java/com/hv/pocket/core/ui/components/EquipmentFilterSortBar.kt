@@ -209,8 +209,10 @@ fun <T> rememberFilteredEquipment(
     language: String,
     nameSelector: (T) -> String,
     qualitySelector: (T) -> EquipmentQuality,
-    /** 装备评分（0..100），用于「按评分」排序；不提供时该项为 0。 */
+    /** 装备评分（0..1000），用于「按评分」排序；不提供时该项为 0。 */
     ratingSelector: ((T) -> Double)? = null,
+    /** 评分数据源版本键（如异步计算更新的 ratingMap），变化时仅重排不重解析词缀。 */
+    ratingVersionKey: Any? = null,
     /** 装备等级取值器（用于「等级范围」筛选；不提供时不显示等级筛选）。 */
     levelSelector: ((T) -> Int?)? = null,
 ): FilteredEquipmentResult<T> {
@@ -232,8 +234,19 @@ fun <T> rememberFilteredEquipment(
     val facets = remember(prepared, noPrefixLabel, noSuffixLabel) {
         EquipmentFilterSortEngine.extractFacets(prepared, noPrefixLabel, noSuffixLabel)
     }
-    val filtered = remember(prepared, filterState) {
-        EquipmentFilterSortEngine.apply(prepared, filterState)
+    val filtered = remember(prepared, filterState, ratingVersionKey) {
+        val entriesForApply = if (
+            ratingSelector != null &&
+            ratingVersionKey != null &&
+            (filterState.sort == EquipSortOption.RATING_DESC || filterState.sort == EquipSortOption.RATING_ASC)
+        ) {
+            prepared.map { entry ->
+                entry.copy(ratingScore = runCatching { ratingSelector(entry.item) }.getOrDefault(0.0))
+            }
+        } else {
+            prepared
+        }
+        EquipmentFilterSortEngine.apply(entriesForApply, filterState)
     }
     return FilteredEquipmentResult(
         items = filtered,

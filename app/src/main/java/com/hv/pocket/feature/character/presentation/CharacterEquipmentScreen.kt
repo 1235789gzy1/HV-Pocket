@@ -514,6 +514,11 @@ private fun SlotCandidatePickerDialog(
         language = language,
         nameSelector = { it.name },
         qualitySelector = { it.quality },
+        ratingSelector = { item ->
+            item.inlineDetail?.let {
+                com.hv.pocket.feature.character.data.EquipmentStatScaler.computeExcellenceRating(it)?.scorePercent
+            } ?: 0.0
+        },
         levelSelector = { EquipmentFilterSortEngine.parseEquipLevel(it.inlineDetail?.levelOrTier) },
     )
     val displayedCandidates = filteredResult.items
@@ -860,11 +865,15 @@ internal fun EquipmentCompareDialog(
                                         )
                                     }
                                 }
+                                val detRating = remember(det) {
+                                    com.hv.pocket.feature.character.data.EquipmentStatScaler.computeExcellenceRating(det)
+                                }
                                 EquipmentStyledName(
                                     rawName = det.name,
                                     quality = det.quality,
                                     language = language,
                                     detail = det,
+                                    excellenceRating = detRating,
                                     nameStyle = MaterialTheme.typography.labelMedium,
                                     maxLines = if (isLandscape) 1 else 2,
                                     showEnglishSubtitle = false,

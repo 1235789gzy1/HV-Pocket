@@ -28,9 +28,8 @@ class HvEquipmentRaterTest {
     )
 
     @Test
-    fun peerlessArcticRedwoodOfDestructionHighRollMatchesPythonRater() {
-        // 对照 hv_affix_rater.py: Staff:Redwood Staff, Peerless, Arctic, Destruction, roll=100
-        // base 25 + prefix 15 + suffix 20 + quality 14 + roll 15 + phase 10 = 99.0 -> S+
+    fun peerlessArcticRedwoodOfDestructionHighRollMatchesThousandScale() {
+        // 千分制：Staff:Redwood Staff(220) + Arctic(140) + Destruction(180) + Peerless(140) + 100% Roll(230) = 910 -> S+
         val r = HvEquipmentRater.rate(
             detail(
                 name = "Peerless Arctic Redwood Staff of Destruction",
@@ -41,48 +40,55 @@ class HvEquipmentRaterTest {
         )
         assertNotNull(r)
         assertEquals("S+", r!!.grade)
-        assertEquals(99.0, r.scorePercent, 0.2)
+        assertEquals(910.0, r.scorePercent, 1.0)
         assertEquals(100.0, r.avgRollPercent!!, 0.1)
     }
 
     @Test
-    fun legendarySavagePowerBodyOfBalanceScoresS() {
-        // Heavy Armor:Power (1.0), Legendary (0.88), Savage (excellent), Balance (excellent), Body, roll~90%
-        // base 25 + prefix 15 + suffix 20 + quality 12.6 + roll 13.5 + phase 10 + synergy(+8) -> 100 -> S+
-        val r = HvEquipmentRater.rate(
+    fun legendarySavagePowerBodyOfBalanceDistinguishesFineRollDiff() {
+        // 同词缀、不同 Roll 在千分制下不提前触顶，能清晰拉开分差
+        val high = HvEquipmentRater.rate(
             detail(
                 name = "Legendary Savage Power Armor of Balance",
                 quality = EquipmentQuality.LEGENDARY,
                 category = "Heavy Armor",
-                baseRoll = 197, // (197-170)/30 = 90.0%
+                baseRoll = 197, // 90%
             ),
-        )
-        assertNotNull(r)
-        assertEquals("S+", r!!.grade)
-        assertTrue(r.breakdown!!.synergyHits.any { it.contains("Savage+Balance") })
+        )!!
+        val mid = HvEquipmentRater.rate(
+            detail(
+                name = "Legendary Savage Power Armor of Balance",
+                quality = EquipmentQuality.LEGENDARY,
+                category = "Heavy Armor",
+                baseRoll = 191, // 70%
+            ),
+        )!!
+        assertEquals("S+", high.grade)
+        assertTrue(high.breakdown!!.synergyHits.any { it.contains("Savage+Balance") })
+        assertTrue("Expected clear score gap (>40 pts), got ${high.scorePercent} vs ${mid.scorePercent}", high.scorePercent - mid.scorePercent >= 40.0)
     }
 
     @Test
     fun mismatchedElementalStaffGetsHeavySynergyPenalty() {
-        // Shocking Redwood Staff of Fenrir -> Shocking+Fenrir -25 协同扣分
+        // Shocking Redwood Staff of Fenrir -> Shocking+Fenrir -250 协同扣分
         val good = HvEquipmentRater.rate(
             detail("Legendary Arctic Redwood Staff of Niflheim", EquipmentQuality.LEGENDARY, "Staff", 190),
         )!!
         val bad = HvEquipmentRater.rate(
             detail("Legendary Shocking Ebony Staff of Fenrir", EquipmentQuality.LEGENDARY, "Staff", 190),
         )!!
-        assertTrue(good.scorePercent > bad.scorePercent + 30.0)
-        assertTrue(bad.breakdown!!.synergyScore < -20.0)
+        assertTrue(good.scorePercent > bad.scorePercent + 300.0)
+        assertTrue(bad.breakdown!!.synergyScore <= -250.0)
     }
 
     @Test
     fun highRollGarbageLowQualityGearNoLongerGetsMisleadingSSS() {
-        // 以前纯 Roll 会给 100% Roll 的上等垃圾词缀发 SSS(100%)，现在必须诚实落到低档！
+        // 以前纯 Roll 会给 100% Roll 的上等垃圾词缀发 SSS，现在必须诚实落到低档
         val trash = HvEquipmentRater.rate(
             detail("Superior Cobalt Leather Boots of the Wind-waker", EquipmentQuality.SUPERIOR, "Light Armor", 130),
         )!!
         assertEquals(100.0, trash.avgRollPercent!!, 0.1)
-        assertTrue("Expected low comprehensive grade, got ${trash.grade} (${trash.scorePercent})", trash.scorePercent < 60.0)
+        assertTrue("Expected low comprehensive grade, got ${trash.grade} (${trash.scorePercent})", trash.scorePercent < 550.0)
     }
 
     @Test

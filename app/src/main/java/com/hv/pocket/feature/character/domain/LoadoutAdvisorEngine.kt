@@ -468,7 +468,7 @@ object LoadoutAdvisorEngine {
         val isLegacy = bd?.isLegacyCollectible == true
         val baseLow = c.name.lowercase(Locale.US)
         val avgRoll = rating?.weightedRollPercent ?: rating?.avgRollPercent ?: (c.quality.grade * 10.0)
-        val raterScore = rating?.scorePercent ?: (c.quality.grade * 10.0)
+        val raterScore = rating?.scorePercent?.div(10.0) ?: (c.quality.grade * 10.0)
         val raterGrade = rating?.grade ?: "-"
 
         // 读取法系与 0.91 确定性指标（熟练度、MACC、WIS、魔伤基础、匹配 EDB、负重、干涉、省蓝）

@@ -152,18 +152,17 @@
 
           <!-- 二、六维度公式 -->
           <article class="guide-block" id="rating-formula">
-            <h2>二、六维度评分公式与评级档位</h2>
+            <h2>二、千分制评分公式与评级档位（满分 1000）</h2>
             <div class="formula-box">
-总分 = clamp( 底材契合 + 前缀分 + 后缀分 + 品质分 + 分项加权Roll分 + 阶段基准 + 词缀协同, 0, 100 )
+总分 = clamp( 底材契合 + 前缀分 + 后缀分 + 品质分 + 分项加权Roll分 + 词缀协同, 0, 1000 )
 
-1. 底材契合　（满分 25） = 25 × baseWeight × (0.5 + 0.5 × slotWeight)
-2. 前缀分　　（满分 15） = 15 × prefixTierWeight
-3. 后缀分　　（满分 20） = 20 × suffixTierWeight
-4. 品质分　　（满分 15） = 15 × clamp((qualityWeight - 0.25) / 0.75, 0, 1)
-5. 分项加权Roll（满分 15）= 15 × clamp(weightedRollPercent / 100, 0, 1)
-   其中 weightedRollPercent = Σ(单项 BaseRoll% × 属性权重) / Σ(属性权重)
-6. 阶段基准　（满分 10） = 10 × 1.0（标准终局基准）
-7. 词缀协同　（加减分）  = 100 × sum(命中的所有前缀+后缀协同系数)
+1. 底材契合　　（满分 220） = 220 × baseWeight × (0.5 + 0.5 × slotWeight)
+2. 前缀分　　　（满分 140） = 140 × prefixTierWeight
+3. 后缀分　　　（满分 180） = 180 × suffixTierWeight
+4. 品质分　　　（满分 150） = 150 × clamp((qualityWeight - 0.25) / 0.75, 0, 1)
+5. 分项加权Roll（满分 230） = 230 × clamp(weightedRollPercent / 100, 0, 1)
+   其中 weightedRollPercent = Σ(单项 BaseRoll% × 属性权重) / Σ(属性权重)，每 1% 核心 Roll = 2.3 分
+6. 词缀协同　　（+80 / -250）= 满配极品恰好 220+140+180+150+230+80 = 1000 分，避免提前触顶导致同分
             </div>
 
             <h3>分项属性加权 Roll 权重表（0–5 刻度，对照 HV 0.91 社区矩阵）</h3>
@@ -244,28 +243,28 @@
                     <th>权重系数</th>
                     <th>品质档位</th>
                     <th>品质权重</th>
-                    <th>折算品质分（满分 15）</th>
+                    <th>折算品质分（满分 150）</th>
                   </tr>
                 </thead>
                 <tbody>
-                  <tr><td><strong>极佳 (Excellent)</strong></td><td><code>1.00</code></td><td>Ultimate / Peerless+ / Peerless</td><td><code>1.00 / 0.98 / 0.95</code></td><td><code>15.0 / 14.6 / 14.0</code></td></tr>
-                  <tr><td><strong>良好 (Good)</strong></td><td><code>0.85</code></td><td>Legendary（传奇）</td><td><code>0.88</code></td><td><code>12.6</code></td></tr>
-                  <tr><td><strong>偏弱 (Useless)</strong></td><td><code>0.45</code></td><td>Magnificent（华丽）</td><td><code>0.78</code></td><td><code>10.6</code></td></tr>
-                  <tr><td><strong>未分级 (Unranked)</strong></td><td><code>0.40</code></td><td>Exquisite（精良）</td><td><code>0.68</code></td><td><code>8.6</code></td></tr>
-                  <tr><td><strong>无词缀 (Missing)</strong></td><td><code>0.30</code></td><td>Superior / Fine（上等）</td><td><code>0.58</code></td><td><code>6.6</code></td></tr>
-                  <tr><td>—</td><td>—</td><td>Average / Fair / Crude</td><td><code>0.48 / 0.38 / 0.25</code></td><td><code>4.6 / 2.6 / 0.0</code></td></tr>
+                  <tr><td><strong>极佳 (Excellent)</strong></td><td><code>1.00</code></td><td>Ultimate / Peerless+ / Peerless</td><td><code>1.00 / 0.98 / 0.95</code></td><td><code>150 / 146 / 140</code></td></tr>
+                  <tr><td><strong>良好 (Good)</strong></td><td><code>0.85</code></td><td>Legendary（传奇）</td><td><code>0.88</code></td><td><code>126</code></td></tr>
+                  <tr><td><strong>偏弱 (Useless)</strong></td><td><code>0.45</code></td><td>Magnificent（华丽）</td><td><code>0.78</code></td><td><code>106</code></td></tr>
+                  <tr><td><strong>未分级 (Unranked)</strong></td><td><code>0.40</code></td><td>Exquisite（精良）</td><td><code>0.68</code></td><td><code>86</code></td></tr>
+                  <tr><td><strong>无词缀 (Missing)</strong></td><td><code>0.30</code></td><td>Superior / Fine（上等）</td><td><code>0.58</code></td><td><code>66</code></td></tr>
+                  <tr><td>—</td><td>—</td><td>Average / Fair / Crude</td><td><code>0.48 / 0.38 / 0.25</code></td><td><code>46 / 26 / 0</code></td></tr>
                 </tbody>
               </table>
             </div>
 
-            <h3>最终评级阈值</h3>
+            <h3>最终评级阈值（千分制）</h3>
             <div class="grade-pills">
-              <span class="grade-pill g-sp">S+ ≥ 90</span>
-              <span class="grade-pill g-s">S ≥ 80</span>
-              <span class="grade-pill g-a">A ≥ 68</span>
-              <span class="grade-pill g-b">B ≥ 52</span>
-              <span class="grade-pill g-c">C ≥ 35</span>
-              <span class="grade-pill g-d">D &lt; 35</span>
+              <span class="grade-pill g-sp">S+ ≥ 880</span>
+              <span class="grade-pill g-s">S ≥ 780</span>
+              <span class="grade-pill g-a">A ≥ 660</span>
+              <span class="grade-pill g-b">B ≥ 520</span>
+              <span class="grade-pill g-c">C ≥ 360</span>
+              <span class="grade-pill g-d">D &lt; 360</span>
             </div>
           </article>
 
@@ -287,25 +286,25 @@
                   <tr>
                     <td><strong>同系法伤协同</strong></td>
                     <td><code>Fiery+Surtr</code>、<code>Arctic+Niflheim</code>、<code>Shocking+Mjolnir</code>、<code>Tempestuous+Freyr</code>、<code>Hallowed+Heimdall</code>、<code>Demonic+Fenrir</code></td>
-                    <td><strong>+12 分</strong></td>
+                    <td><strong>+80 分</strong></td>
                     <td>六系法伤前后缀完美同系</td>
                   </tr>
                   <tr>
                     <td><strong>物理毕业协同</strong></td>
                     <td><code>Savage+Slaughter</code> / <code>Savage+Balance</code> / <code>Agile+Slaughter</code></td>
-                    <td><strong>+12 / +8 / +6 分</strong></td>
+                    <td><strong>+80 / +55 / +40 分</strong></td>
                     <td>动力甲/轻甲主流物理输出组合</td>
                   </tr>
                   <tr>
                     <td><strong>异系法伤冲突</strong></td>
                     <td>四元素前缀 × <code>Fenrir/Heimdall</code>、<code>Hallowed/Demonic</code> × 四元素后缀、<code>Hallowed+Fenrir</code>、<code>Demonic+Heimdall</code>（共 18 组）</td>
-                    <td><strong>-25 分</strong></td>
+                    <td><strong>-250 分</strong></td>
                     <td>明显异系错配，直接压低综合评级</td>
                   </tr>
                   <tr>
                     <td><strong>次级错配扣分</strong></td>
-                    <td><code>Hallowed/Demonic+Focus</code>、<code>Charged+Heimdall/Fenrir</code>（-15）；<code>Charged+Heaven-sent/Demon-fiend</code>（-12）</td>
-                    <td><strong>-15 / -12 分</strong></td>
+                    <td><code>Hallowed/Demonic+Focus</code>、<code>Charged+Heimdall/Fenrir</code>（-150）；<code>Charged+Heaven-sent/Demon-fiend</code>（-120）</td>
+                    <td><strong>-150 / -120 分</strong></td>
                     <td>与主流终局路线方向不一致的惩罚</td>
                   </tr>
                 </tbody>

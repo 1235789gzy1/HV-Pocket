@@ -568,6 +568,7 @@ fun BazaarArmoryScreen(navController: NavController) {
                 ratingSelector = { row ->
                     state.ratingMap[row.equipId]?.scorePercent ?: 0.0
                 },
+                ratingVersionKey = state.ratingMap,
                 levelSelector = { row ->
                     EquipmentFilterSortEngine.parseEquipLevel(row.inlineDetail?.levelOrTier)
                 },
@@ -2620,6 +2621,14 @@ private fun EquipmentComparePage(
 ) {
     val leftDetail = left.inlineDetail
     val rightDetail = right.inlineDetail
+    val leftRating = remember(leftDetail) { leftDetail?.let { EquipmentStatScaler.computeExcellenceRating(it) } }
+    val rightRating = remember(rightDetail) { rightDetail?.let { EquipmentStatScaler.computeExcellenceRating(it) } }
+    val ratingDelta = if (leftRating != null && rightRating != null &&
+        leftRating.breakdown?.isLegacyCollectible != true &&
+        rightRating.breakdown?.isLegacyCollectible != true
+    ) {
+        (rightRating.scorePercent - leftRating.scorePercent).toInt()
+    } else null
 
     val sections = remember(leftDetail, rightDetail, language) {
         val result = mutableListOf<CompareSection>()
@@ -2779,8 +2788,8 @@ private fun EquipmentComparePage(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Box(Modifier.weight(1f)) { CompareNameRow("当前", left.name, language) }
-                    Box(Modifier.weight(1f)) { CompareNameRow("候选", right.name, language) }
+                    Box(Modifier.weight(1f)) { CompareNameRow("当前", left, leftRating, null, language) }
+                    Box(Modifier.weight(1f)) { CompareNameRow("候选", right, rightRating, ratingDelta, language) }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2848,10 +2857,10 @@ private fun EquipmentComparePage(
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 28.dp),
             ) {
                 item(key = "names") {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        CompareNameRow("当前", left.name, language)
-                        CompareNameRow("候选", right.name, language)
-                        Spacer(Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CompareNameRow("当前", left, leftRating, null, language)
+                        CompareNameRow("候选", right, rightRating, ratingDelta, language)
+                        Spacer(Modifier.height(8.dp))
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         CompareHeaderCell("属性", 1.4f)
@@ -2897,21 +2906,53 @@ private fun EquipmentComparePage(
 }
 
 @Composable
-private fun CompareNameRow(tag: String, name: String, language: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun CompareNameRow(
+    tag: String,
+    row: ArmoryEquipRow,
+    rating: com.hv.pocket.feature.character.data.EquipExcellenceRating?,
+    scoreDelta: Int?,
+    language: String,
+) {
+    val detail = row.inlineDetail
+    val quality = detail?.quality ?: EquipmentQuality.UNKNOWN
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         Text(
             text = tag,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(44.dp),
+            modifier = Modifier.width(36.dp),
         )
-        EquipmentStyledName(
-            rawName = name,
-            quality = EquipmentQuality.UNKNOWN,
-            language = language,
-            nameStyle = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-        )
+        Box(modifier = Modifier.weight(1f)) {
+            EquipmentStyledName(
+                rawName = row.name,
+                quality = quality,
+                language = language,
+                detail = detail,
+                excellenceRating = rating,
+                nameStyle = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                showEnglishSubtitle = false,
+            )
+        }
+        if (scoreDelta != null && scoreDelta != 0) {
+            val deltaColor = if (scoreDelta > 0) Color(0xFF66BB6A) else Color(0xFFEF5350)
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = deltaColor.copy(alpha = 0.16f),
+            ) {
+                Text(
+                    text = if (scoreDelta > 0) "+$scoreDelta" else "$scoreDelta",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = deltaColor,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        }
     }
 }
 

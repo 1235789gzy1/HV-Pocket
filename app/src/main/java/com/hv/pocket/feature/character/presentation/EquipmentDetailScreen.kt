@@ -551,7 +551,7 @@ internal fun EquipmentDetailFullBody(
 @Composable
 private fun ExcellenceRatingCard(rating: EquipExcellenceRating, isZh: Boolean) {
     val accent = equipToneColor(rating.tone)
-    val progress = (rating.scorePercent / 100.0).toFloat().coerceIn(0f, 1f)
+    val progress = (rating.scorePercent / 1000.0).toFloat().coerceIn(0f, 1f)
     val bd = rating.breakdown
     val gradeLabel = if (bd?.isLegacyCollectible == true) {
         if (isZh) "收藏" else "Legacy"
@@ -570,10 +570,11 @@ private fun ExcellenceRatingCard(rating: EquipExcellenceRating, isZh: Boolean) {
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -642,11 +643,13 @@ private fun ExcellenceRatingCard(rating: EquipExcellenceRating, isZh: Boolean) {
                     text = if (bd?.isLegacyCollectible == true) {
                         if (isZh) "旧版收藏" else "Collectible"
                     } else {
-                        String.format(java.util.Locale.US, "%.1f", rating.scorePercent)
+                        "${rating.scorePercent.toInt()}/1000"
                     },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold,
                     color = accent,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
             if (bd?.isLegacyCollectible == true) {
@@ -670,14 +673,14 @@ private fun ExcellenceRatingCard(rating: EquipExcellenceRating, isZh: Boolean) {
                     val pTierText = bd.prefixTier?.let { if (isZh) it.zhLabel else it.enLabel } ?: "-"
                     val sTierText = bd.suffixTier?.let { if (isZh) it.zhLabel else it.enLabel } ?: "-"
                     val line1 = if (isZh) {
-                        "底材 +${bd.baseScore}  ·  品质 +${bd.qualityScore}  ·  Roll +${bd.rollScore}"
+                        "底材 +${bd.baseScore.toInt()}  ·  品质 +${bd.qualityScore.toInt()}  ·  加权Roll +${bd.rollScore.toInt()}"
                     } else {
-                        "Base +${bd.baseScore}  ·  Quality +${bd.qualityScore}  ·  Roll +${bd.rollScore}"
+                        "Base +${bd.baseScore.toInt()}  ·  Quality +${bd.qualityScore.toInt()}  ·  Roll +${bd.rollScore.toInt()}"
                     }
                     val line2 = if (isZh) {
-                        "前缀(${bd.prefixLabel ?: "无"}/$pTierText) +${bd.prefixScore}  ·  后缀(${bd.suffixLabel ?: "无"}/$sTierText) +${bd.suffixScore}"
+                        "前缀(${bd.prefixLabel ?: "无"}/$pTierText) +${bd.prefixScore.toInt()}  ·  后缀(${bd.suffixLabel ?: "无"}/$sTierText) +${bd.suffixScore.toInt()}"
                     } else {
-                        "Prefix(${bd.prefixLabel ?: "None"}/$pTierText) +${bd.prefixScore}  ·  Suffix(${bd.suffixLabel ?: "None"}/$sTierText) +${bd.suffixScore}"
+                        "Prefix(${bd.prefixLabel ?: "None"}/$pTierText) +${bd.prefixScore.toInt()}  ·  Suffix(${bd.suffixLabel ?: "None"}/$sTierText) +${bd.suffixScore.toInt()}"
                     }
                     Text(
                         text = line1,
@@ -690,8 +693,19 @@ private fun ExcellenceRatingCard(rating: EquipExcellenceRating, isZh: Boolean) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (bd.coreStatHighlights.isNotEmpty()) {
+                        val langCode = if (isZh) "zh" else "en"
+                        val localizedCore = bd.coreStatHighlights.map { item ->
+                            val splitIdx = item.lastIndexOf(' ')
+                            if (splitIdx > 0) {
+                                val rawLabel = item.substring(0, splitIdx)
+                                val tail = item.substring(splitIdx)
+                                HvDictionary.equipTerm(rawLabel, langCode) + tail
+                            } else {
+                                HvDictionary.equipTerm(item, langCode)
+                            }
+                        }
                         Text(
-                            text = (if (isZh) "核心加权：" else "Core Roll: ") + bd.coreStatHighlights.joinToString(" · "),
+                            text = (if (isZh) "核心加权：" else "Core Roll: ") + localizedCore.joinToString(" · "),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
