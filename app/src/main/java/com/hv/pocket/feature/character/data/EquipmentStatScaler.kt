@@ -499,6 +499,7 @@ object EquipmentStatScaler {
         "crushing damage",
         "slashing damage",
         "piercing damage",
+        "void damage",
         "attack damage",
     )
 

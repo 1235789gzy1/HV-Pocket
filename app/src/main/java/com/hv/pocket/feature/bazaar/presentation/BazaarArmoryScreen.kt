@@ -113,6 +113,7 @@ import com.hv.pocket.feature.character.data.EquipSortOption
 import com.hv.pocket.feature.character.data.EquipmentFilterSortEngine
 import com.hv.pocket.feature.character.data.EquipmentQuality
 import com.hv.pocket.feature.character.data.QualityFacet
+import com.hv.pocket.feature.character.presentation.EquipmentCompareDialog
 import com.hv.pocket.feature.character.presentation.EquipmentDetailSheet
 import java.text.NumberFormat
 import java.util.Locale
@@ -560,10 +561,13 @@ fun BazaarArmoryScreen(navController: NavController) {
 
             // Header info bar (Capacity / Balance / Soul Fragment Stock)
             val soulFragmentStock = page.itemStock["Soul Fragment"]
+            var quickComparePair by remember { mutableStateOf<Pair<com.hv.pocket.feature.character.data.EquipmentDetail, com.hv.pocket.feature.character.data.EquipmentDetail>?>(null) }
             val isUpgradeSortActive = equipFilterState.sort == EquipSortOption.UPGRADE_DESC ||
                 equipFilterState.sort == EquipSortOption.UPGRADE_ASC
-            LaunchedEffect(isUpgradeSortActive, page.screen, page.filter, page.items.size, state.ratingMap.size, state.shopAllowedQualities) {
-                if (isUpgradeSortActive) {
+            // 仅在切换到按提升排序、品质筛选变化、或后台详情/评分全部加载完成后触发一次提升估算，
+            // 避免 ratingMap 流式入库期间每批都重复触发几十次全量计算。
+            LaunchedEffect(isUpgradeSortActive, page.screen, page.filter, page.items.size, state.isComputingRatings, state.shopAllowedQualities, state.upgradeMap.isEmpty()) {
+                if (isUpgradeSortActive && !state.isComputingRatings) {
                     viewModel.requestUpgradeEstimates()
                 }
             }
@@ -999,6 +1003,10 @@ fun BazaarArmoryScreen(navController: NavController) {
                             viewModel.estimatedSalvageValue(row)
                         }
                         val sellVal = viewModel.sellPriceOf(row)
+                        val rowUpgrade = if (isUpgradeSortActive) state.upgradeMap[row.equipId] else null
+                        val equippedForSlot = if (rowUpgrade != null && rowUpgrade.isCompatible && row.inlineDetail != null) {
+                            viewModel.getEquippedDetailForSlot(rowUpgrade.targetSlot)
+                        } else null
                         Box(modifier = Modifier.padding(horizontal = 12.dp)) {
                             ArmoryEquipRowCard(
                                 row = row,
@@ -1008,7 +1016,10 @@ fun BazaarArmoryScreen(navController: NavController) {
                                 salvageValue = salvageVal,
                                 rating = state.ratingMap[row.equipId],
                                 isRatingPending = (state.isComputingRatings || state.categoryLoadTotal > 0) && row.equipId !in state.ratingMap,
-                                upgradeEstimate = if (isUpgradeSortActive) state.upgradeMap[row.equipId] else null,
+                                upgradeEstimate = rowUpgrade,
+                                onCompareWithEquipped = if (equippedForSlot != null && row.inlineDetail != null) {
+                                    { quickComparePair = equippedForSlot to row.inlineDetail }
+                                } else null,
                                 language = language,
                                 isZh = isZh,
                                 onRowClick = {
@@ -1025,6 +1036,19 @@ fun BazaarArmoryScreen(navController: NavController) {
                         }
                     }
                 }
+            }
+
+            // 商店/军械库一键与当前穿戴装备对比弹窗（横屏双列、含千分制评分与无等级缩放）
+            quickComparePair?.let { (curDet, candDet) ->
+                EquipmentCompareDialog(
+                    currentDetail = curDet,
+                    candidateDetail = candDet,
+                    playerLevel = viewModel.getCachedPlayerLevel(),
+                    language = language,
+                    isZh = isZh,
+                    onDismiss = { quickComparePair = null },
+                    onEquipCandidate = null,
+                )
             }
 
             // Bottom Action Bar when items are selected
@@ -1205,6 +1229,7 @@ private fun ArmoryEquipRowCard(
     rating: com.hv.pocket.feature.character.data.EquipExcellenceRating? = null,
     isRatingPending: Boolean = false,
     upgradeEstimate: com.hv.pocket.feature.character.domain.ShopUpgradeEstimator.ShopUpgradeEstimate? = null,
+    onCompareWithEquipped: (() -> Unit)? = null,
     language: String,
     isZh: Boolean,
     onRowClick: () -> Unit,
@@ -1385,6 +1410,24 @@ private fun ArmoryEquipRowCard(
                         color = MaterialTheme.colorScheme.tertiary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (onCompareWithEquipped != null) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                    modifier = Modifier
+                        .padding(end = 2.dp)
+                        .clickable { onCompareWithEquipped() },
+                ) {
+                    Text(
+                        text = if (isZh) "对比" else "Diff",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                     )
                 }
             }

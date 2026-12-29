@@ -439,7 +439,8 @@ object LoadoutAdvisorEngine {
             val k = st.label.trim().lowercase(Locale.US)
             val v = scaledVal(parseNum(st.value), st.label, null)
             when {
-                k.contains("attack damage") -> atkDmg += v
+                k.contains("attack damage") || k == "crushing damage" || k == "slashing damage" ||
+                    k == "piercing damage" || k == "void damage" -> atkDmg += v
                 k.contains("magic damage") && !k.contains("crit") -> magDmg += v
                 k.contains("attack accuracy") -> atkAcc += v
                 k.contains("magic accuracy") || k == "macc" -> magAcc += v

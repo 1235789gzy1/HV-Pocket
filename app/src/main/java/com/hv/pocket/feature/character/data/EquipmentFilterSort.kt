@@ -542,13 +542,15 @@ object EquipmentFilterSortEngine {
                     .thenBy { it.originalIndex },
             )
             EquipSortOption.UPGRADE_DESC -> filtered.sortedWith(
-                compareByDescending<ParsedEquipEntry<T>> { it.upgradeScore }
+                compareBy<ParsedEquipEntry<T>> { it.upgradeScore <= -900.0 }
+                    .thenByDescending { it.upgradeScore }
                     .thenByDescending { it.ratingScore }
                     .thenByDescending { it.quality.grade }
                     .thenBy { it.originalIndex },
             )
             EquipSortOption.UPGRADE_ASC -> filtered.sortedWith(
-                compareBy<ParsedEquipEntry<T>> { it.upgradeScore }
+                compareBy<ParsedEquipEntry<T>> { it.upgradeScore <= -900.0 }
+                    .thenBy { it.upgradeScore }
                     .thenByDescending { it.ratingScore }
                     .thenBy { it.originalIndex },
             )

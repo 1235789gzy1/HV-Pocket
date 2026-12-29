@@ -203,21 +203,23 @@ object ShopUpgradeEstimator {
 
         val finalSortScore = round1(bestRawGain - levelPenalty)
         val rawGainRounded = round1(bestRawGain)
-        val sign = if (rawGainRounded > 0.05) "+" else ""
+        val sortSign = if (finalSortScore > 0.05) "+" else ""
+        val rawSign = if (rawGainRounded > 0.05) "+" else ""
+        val sortStr = "$sortSign${String.format(Locale.US, "%.1f", finalSortScore)}"
+        val rawStr = "$rawSign${String.format(Locale.US, "%.1f", rawGainRounded)}"
 
-        val levelTagZh = when (accessTier) {
-            LevelAccessTier.DIRECT -> ""
-            LevelAccessTier.SOULBOUND_REQUIRED -> " · 魂绑+${levelExcess}级"
-            LevelAccessTier.OVER_SOULBOUND_CAP -> " · 超+100级"
+        // 主数值固定显示实际参与排序的综合分（含等级门槛降权），确保列表从上到下严格单调有序；
+        // 若触发了魂绑跨级或超+100级扣分，在括号内补充扣除前的原始提升分与门槛说明。
+        val badgeZh = when (accessTier) {
+            LevelAccessTier.DIRECT -> "预估 $sortStr"
+            LevelAccessTier.SOULBOUND_REQUIRED -> "预估 $sortStr (原$rawStr · 魂绑+${levelExcess}级)"
+            LevelAccessTier.OVER_SOULBOUND_CAP -> "预估 $sortStr (原$rawStr · 超+100级)"
         }
-        val levelTagEn = when (accessTier) {
-            LevelAccessTier.DIRECT -> ""
-            LevelAccessTier.SOULBOUND_REQUIRED -> " · SB +${levelExcess}Lv"
-            LevelAccessTier.OVER_SOULBOUND_CAP -> " · >+100Lv"
+        val badgeEn = when (accessTier) {
+            LevelAccessTier.DIRECT -> "Est $sortStr"
+            LevelAccessTier.SOULBOUND_REQUIRED -> "Est $sortStr (raw $rawStr · SB +${levelExcess}Lv)"
+            LevelAccessTier.OVER_SOULBOUND_CAP -> "Est $sortStr (raw $rawStr · >+100Lv)"
         }
-
-        val badgeZh = "预估 $sign${String.format(Locale.US, "%.1f", rawGainRounded)}$levelTagZh"
-        val badgeEn = "Est $sign${String.format(Locale.US, "%.1f", rawGainRounded)}$levelTagEn"
 
         return ShopUpgradeEstimate(
             sortScore = finalSortScore,

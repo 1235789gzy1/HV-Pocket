@@ -35,6 +35,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,6 +43,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -110,6 +112,14 @@ class BazaarArmoryViewModel @Inject constructor(
     private var upgradeJob: Job? = null
     private var cachedUpgradeContext: ShopUpgradeEstimator.PlayerUpgradeContext? = null
 
+    /** 获取当前已穿戴对应逻辑槽位的装备详情（用于商店/军械库一键对比）。 */
+    fun getEquippedDetailForSlot(logicalSlot: Int?): EquipmentDetail? {
+        if (logicalSlot == null) return null
+        return cachedUpgradeContext?.equippedBySlot?.get(logicalSlot)?.detail
+    }
+
+    fun getCachedPlayerLevel(): Int? = cachedUpgradeContext?.playerLevel
+
     /**
      * 按需触发「对当前玩家提升」后台估算（仅在用户切换到「按提升」排序时调用）：
      * - 复用内存缓存窗口里已解析的装备详情，不额外发大量请求；
@@ -130,10 +140,14 @@ class BazaarArmoryViewModel @Inject constructor(
 
         upgradeJob?.cancel()
         upgradeJob = viewModelScope.launch(Dispatchers.Default) {
+            // 防抖：品质筛选连续切换或评分流式入库时合并为一次计算，避免并发堆积与内存暴涨
+            kotlinx.coroutines.delay(200L)
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             _uiState.update { it.copy(isComputingUpgrades = true) }
             if (overviewRepository.state.value.page == null) {
                 runCatching { overviewRepository.refreshCharacter() }
             }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             val ctx = if (!forceRefreshPlayer && cachedUpgradeContext != null) {
                 cachedUpgradeContext!!
             } else {
@@ -152,8 +166,9 @@ class BazaarArmoryViewModel @Inject constructor(
             val computed = HashMap<Long, ShopUpgradeEstimate>(itemsToEval.size)
             val baseMap = if (forceRefreshPlayer) emptyMap() else _uiState.value.upgradeMap
 
-            itemsToEval.forEach { row ->
-                if (!forceRefreshPlayer && row.equipId in baseMap) return@forEach
+            for (row in itemsToEval) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                if (!forceRefreshPlayer && row.equipId in baseMap) continue
                 val est = ShopUpgradeEstimator.estimate(
                     equipId = row.equipId,
                     name = row.name,
@@ -166,6 +181,7 @@ class BazaarArmoryViewModel @Inject constructor(
                 }
             }
 
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             _uiState.update { cur ->
                 cur.copy(
                     upgradeMap = (if (forceRefreshPlayer) emptyMap() else cur.upgradeMap) + computed,
@@ -559,9 +575,14 @@ class BazaarArmoryViewModel @Inject constructor(
             var done = targetItems.count { sharedRatingCache.containsKey(it.equipId) }
 
             fun publishProgress(isDone: Boolean) {
-                val ratingSnap = newRatings.toMap()
-                val detailSnap = resolvedDetails.toMap()
-                val keySnap = resolvedKeys.toMap()
+                if (!isActive) return
+                val ratingSnap = if (newRatings.isEmpty()) emptyMap() else newRatings.toMap()
+                val detailSnap = if (resolvedDetails.isEmpty()) emptyMap() else resolvedDetails.toMap()
+                val keySnap = if (resolvedKeys.isEmpty()) emptyMap() else resolvedKeys.toMap()
+                // 仅增量发布本批次产物，立刻清空临时 Map，防止 1000+ 装备 O(N²) 重复拷贝撑爆内存
+                newRatings.clear()
+                resolvedDetails.clear()
+                resolvedKeys.clear()
                 val progress = done.coerceAtMost(total)
                 _uiState.update { cur ->
                     val updatedPage = cur.page?.let { p ->
@@ -589,7 +610,7 @@ class BazaarArmoryViewModel @Inject constructor(
                     }
                     cur.copy(
                         page = updatedPage ?: cur.page,
-                        ratingMap = cur.ratingMap + ratingSnap,
+                        ratingMap = if (ratingSnap.isEmpty()) cur.ratingMap else cur.ratingMap + ratingSnap,
                         ratingProgressDone = if (isDone) total else progress,
                         ratingProgressTotal = total,
                         isComputingRatings = !isDone && progress < total,
@@ -599,9 +620,11 @@ class BazaarArmoryViewModel @Inject constructor(
 
             // 1. 先处理已有 inlineDetail 但无评分的条目（仅限目标品质）
             val readyDetails = targetItems.filter { it.inlineDetail != null && !sharedRatingCache.containsKey(it.equipId) }
-            for (chunk in readyDetails.chunked(16)) {
-                chunk.forEach { row ->
-                    val detail = row.inlineDetail ?: return@forEach
+            for (chunk in readyDetails.chunked(48)) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                for (row in chunk) {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    val detail = row.inlineDetail ?: continue
                     val rating = EquipmentStatScaler.computeExcellenceRating(detail)
                     if (rating != null) {
                         sharedRatingCache[row.equipId] = rating
@@ -616,13 +639,16 @@ class BazaarArmoryViewModel @Inject constructor(
             val stillMissingDetail = targetItems.any { it.inlineDetail == null && !sharedShopDetailCache.containsKey(it.equipId) }
             if (stillMissingDetail && pendingDynUrls.isNotEmpty()) {
                 for (url in pendingDynUrls) {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     val jsRes = withContext(Dispatchers.IO) {
                         runCatching { httpClient.get(url) }.getOrNull()
                     }
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     if (jsRes == null || !jsRes.isSuccess || jsRes.body.isBlank()) continue
                     val dynMap = equipmentParser.parseDynEquipMap(jsRes.body)
                     var batchCounter = 0
                     for ((equipId, dyn) in dynMap) {
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
                         val row = rowById[equipId] ?: continue
                         if (row.inlineDetail != null && sharedRatingCache.containsKey(equipId)) continue
                         if (!dyn.key.isNullOrBlank()) resolvedKeys[equipId] = dyn.key
@@ -649,7 +675,7 @@ class BazaarArmoryViewModel @Inject constructor(
                         }
                         done++
                         batchCounter++
-                        if (batchCounter >= 16) {
+                        if (batchCounter >= 48) {
                             batchCounter = 0
                             publishProgress(isDone = false)
                         }
