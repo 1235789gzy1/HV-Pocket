@@ -158,7 +158,8 @@ object ShopUpgradeEstimator {
             targetMonsterLevel = ctx.playerLevel.coerceIn(1, 500),
             baseline = ctx.baseline,
         )
-        val endgameCfg = currentCfg.copy(evalMode = EvaluationMode.ENDGAME_BASE)
+        val endgameWeight = endgamePotentialWeight(quality, ctx.isIsekai)
+        val endgameCfg = if (endgameWeight > 0.0) currentCfg.copy(evalMode = EvaluationMode.ENDGAME_BASE) else null
 
         var bestSlot: Int? = null
         var bestRawGain = Double.NEGATIVE_INFINITY
@@ -185,12 +186,14 @@ object ShopUpgradeEstimator {
             }
 
             val (refCur, candCur) = LoadoutAdvisorEngine.evaluateSingleSwap(ctx.equippedBySlot, swapped, currentCfg)
-            val (refEnd, candEnd) = LoadoutAdvisorEngine.evaluateSingleSwap(ctx.equippedBySlot, swapped, endgameCfg)
-
             val curDelta = candCur.totalScore - refCur.totalScore
-            val endDelta = candEnd.totalScore - refEnd.totalScore
-            // 现穿提升占 65%，满强终局潜力占 35%（让商店里的高 Roll 好胚子也有机会靠实力脱颖而出）
-            val blendedGain = curDelta * 0.65 + endDelta * 0.35
+            val blendedGain = if (endgameCfg != null) {
+                val (refEnd, candEnd) = LoadoutAdvisorEngine.evaluateSingleSwap(ctx.equippedBySlot, swapped, endgameCfg)
+                val endDelta = candEnd.totalScore - refEnd.totalScore
+                curDelta * (1.0 - endgameWeight) + endDelta * endgameWeight
+            } else {
+                curDelta
+            }
 
             if (blendedGain > bestRawGain) {
                 bestRawGain = blendedGain
@@ -238,22 +241,39 @@ object ShopUpgradeEstimator {
     }
 
     /**
-     * HV 魂绑 +100 级渐进式门槛权重：
+     * 终局满强潜力（Lv.500）权重：
+     * - 主世界：仅传奇（可升无双）/ 无双具备长期投入强化的价值（35%），其余品质 100% 纯看现穿实战；
+     * - 异世界：传奇 / 无双 35%，史诗（紫装）赛季期可适度培养给 15%，精良及以下 100% 纯看现穿实战。
+     */
+    internal fun endgamePotentialWeight(quality: EquipmentQuality, isIsekai: Boolean): Double = when (quality) {
+        EquipmentQuality.PEERLESS, EquipmentQuality.LEGENDARY -> 0.35
+        EquipmentQuality.MAGNIFICENT -> if (isIsekai) 0.15 else 0.0
+        else -> 0.0
+    }
+
+    /**
+     * HV 魂绑 +100 级平滑渐进式门槛权重（无断崖跳变）：
      * - levelExcess == 0: 0 惩罚（可直穿 / 未定级 / 已魂绑）
-     * - 1..100 级（可魂绑跨级穿戴）: 2.0 + 10.0 × (excess/100)^1.4（+10级≈-2.4，+50级≈-5.8，+100级=-12.0）
-     * - >100 级（当前暂不可穿）: 18.0 + ((excess-100)/100).coerceAtMost(3.0) × 14.0（-18 ~ -60）
+     * - 1..100 级（可魂绑跨级穿戴）: 11.0 × (excess/100)^1.35（+5级≈-0.2，+10级≈-0.5，+50级≈-4.3，+100级=-11.0）
+     * - 101..120 级（差几级即可拉入 +100 魂绑范围）: 11.0 + 4.0 × ((excess-100)/20)^1.2（+105级≈-11.8，+110级≈-12.7，+120级=-15.0）
+     * - >120 级（当前差距较大暂不可穿）: 15.0 + ((excess-120)/100).coerceAtMost(3.0) × 15.0（+150级=-19.5，+200级=-27.0，封顶 -60.0）
      */
     internal fun computeLevelAccessibility(levelExcess: Int): Pair<LevelAccessTier, Double> {
         return when {
             levelExcess <= 0 -> LevelAccessTier.DIRECT to 0.0
             levelExcess <= 100 -> {
                 val ratio = levelExcess / 100.0
-                val penalty = 2.0 + 10.0 * ratio.pow(1.4)
+                val penalty = 11.0 * ratio.pow(1.35)
                 LevelAccessTier.SOULBOUND_REQUIRED to penalty
             }
+            levelExcess <= 120 -> {
+                val nearRatio = (levelExcess - 100) / 20.0
+                val penalty = 11.0 + 4.0 * nearRatio.pow(1.2)
+                LevelAccessTier.OVER_SOULBOUND_CAP to penalty
+            }
             else -> {
-                val over = ((levelExcess - 100) / 100.0).coerceAtMost(3.0)
-                val penalty = 18.0 + over * 14.0
+                val over = ((levelExcess - 120) / 100.0).coerceAtMost(3.0)
+                val penalty = 15.0 + over * 15.0
                 LevelAccessTier.OVER_SOULBOUND_CAP to penalty
             }
         }

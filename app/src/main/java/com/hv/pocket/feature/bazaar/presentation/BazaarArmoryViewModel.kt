@@ -69,6 +69,10 @@ data class ArmoryUiState(
     val isComputingUpgrades: Boolean = false,
     val upgradeContextLabelZh: String? = null,
     val upgradeContextLabelEn: String? = null,
+    /** 当前已穿戴 7 槽位装备详情（逻辑槽位 1..7 -> EquipmentDetail），用于商店/军械库一键对比。 */
+    val equippedDetailsBySlot: Map<Int, EquipmentDetail> = emptyMap(),
+    /** 一键对比弹窗：(当前穿戴装备详情, 商店/军械库待选装备详情)。 */
+    val quickComparePair: Pair<EquipmentDetail, EquipmentDetail>? = null,
     val isComputingRatings: Boolean = false,
     val ratingProgressDone: Int = 0,
     val ratingProgressTotal: Int = 0,
@@ -112,10 +116,56 @@ class BazaarArmoryViewModel @Inject constructor(
     private var upgradeJob: Job? = null
     private var cachedUpgradeContext: ShopUpgradeEstimator.PlayerUpgradeContext? = null
 
-    /** 获取当前已穿戴对应逻辑槽位的装备详情（用于商店/军械库一键对比）。 */
-    fun getEquippedDetailForSlot(logicalSlot: Int?): EquipmentDetail? {
-        if (logicalSlot == null) return null
-        return cachedUpgradeContext?.equippedBySlot?.get(logicalSlot)?.detail
+    private fun extractEquippedDetailMap(ctx: ShopUpgradeEstimator.PlayerUpgradeContext): Map<Int, EquipmentDetail> {
+        val out = linkedMapOf<Int, EquipmentDetail>()
+        ctx.equippedBySlot.forEach { (slot, cand) ->
+            val det = cand?.detail ?: cand?.let { detailCache.get(it.equipId, it.equipKey) }
+            if (det != null) out[slot] = det
+        }
+        return out
+    }
+
+    /** 商店/军械库一键与当前对应槽位穿戴装备对比（若缓存缺失则自动补拉一次当前装备页）。 */
+    fun openCompareWithEquipped(logicalSlot: Int?, candidate: EquipmentDetail) {
+        if (logicalSlot == null) return
+        val cachedDet = _uiState.value.equippedDetailsBySlot[logicalSlot]
+            ?: cachedUpgradeContext?.equippedBySlot?.get(logicalSlot)?.let { c ->
+                c.detail ?: detailCache.get(c.equipId, c.equipKey)
+            }
+        if (cachedDet != null) {
+            _uiState.update { it.copy(quickComparePair = cachedDet to candidate) }
+            return
+        }
+        viewModelScope.launch(Dispatchers.Default) {
+            val eqPage = equippedGearCache.getOrFetchEquipmentPage(force = true)
+            if (eqPage == null || eqPage.slots.isEmpty()) {
+                _uiState.update {
+                    it.copy(statusMessage = "暂时无法读取当前穿戴装备（若正在战斗中请先结束战斗）")
+                }
+                return@launch
+            }
+            val ctx = ShopUpgradeEstimator.prepareContext(eqPage, overviewRepository.state.value.page)
+            cachedUpgradeContext = ctx
+            val detMap = extractEquippedDetailMap(ctx)
+            val resolved = detMap[logicalSlot]
+            _uiState.update { cur ->
+                if (resolved != null) {
+                    cur.copy(
+                        equippedDetailsBySlot = detMap,
+                        quickComparePair = resolved to candidate,
+                    )
+                } else {
+                    cur.copy(
+                        equippedDetailsBySlot = detMap,
+                        statusMessage = "当前对应槽位未穿戴装备，无法对比",
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissQuickCompare() {
+        _uiState.update { it.copy(quickComparePair = null) }
     }
 
     fun getCachedPlayerLevel(): Int? = cachedUpgradeContext?.playerLevel
@@ -163,6 +213,7 @@ class BazaarArmoryViewModel @Inject constructor(
 
             val ctxZh = "${ctx.profile.zhLabel} · Lv.${ctx.playerLevel}"
             val ctxEn = "${ctx.profile.enLabel} · Lv.${ctx.playerLevel}"
+            val equippedDetMap = extractEquippedDetailMap(ctx)
             val computed = HashMap<Long, ShopUpgradeEstimate>(itemsToEval.size)
             val baseMap = if (forceRefreshPlayer) emptyMap() else _uiState.value.upgradeMap
 
@@ -188,6 +239,7 @@ class BazaarArmoryViewModel @Inject constructor(
                     isComputingUpgrades = false,
                     upgradeContextLabelZh = ctxZh,
                     upgradeContextLabelEn = ctxEn,
+                    equippedDetailsBySlot = equippedDetMap,
                 )
             }
         }

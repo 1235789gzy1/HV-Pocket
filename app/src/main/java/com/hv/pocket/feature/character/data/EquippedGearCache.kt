@@ -237,7 +237,8 @@ class EquippedGearCache @Inject constructor(
         hydrateFromPrefsIfNeeded()
         val world = currentWorldIsekai
         val cached = worldEquipPages[world]
-        if (!force && cached != null && cached.slots.isNotEmpty() && cached.slots.any { it.inlineDetail != null }) {
+        val cachedEquipped = cached?.slots?.filter { !it.isEmpty && !it.isUnavailable }.orEmpty()
+        if (!force && cached != null && cachedEquipped.isNotEmpty() && cachedEquipped.all { it.inlineDetail != null }) {
             return cached
         }
         return runCatching {
@@ -268,8 +269,9 @@ class EquippedGearCache @Inject constructor(
         val isekai = targetIsekai
         if (page.isLoggedIn && page.slots.isNotEmpty()) {
             val prev = worldEquipPages[isekai]
-            val hasDetails = page.slots.any { it.inlineDetail != null }
-            if (hasDetails || prev == null) {
+            val newDetailCount = page.slots.count { it.inlineDetail != null }
+            val prevDetailCount = prev?.slots?.count { it.inlineDetail != null } ?: 0
+            if (prev == null || newDetailCount >= prevDetailCount) {
                 worldEquipPages[isekai] = page
             }
         }

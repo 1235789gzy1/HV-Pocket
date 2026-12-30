@@ -19,21 +19,39 @@ class ShopUpgradeEstimatorTest {
     @Test
     fun levelAccessibilityFollowsSoulboundPlus100ProgressiveCurve() {
         val (t0, p0) = ShopUpgradeEstimator.computeLevelAccessibility(0)
+        val (t5, p5) = ShopUpgradeEstimator.computeLevelAccessibility(5)
         val (t20, p20) = ShopUpgradeEstimator.computeLevelAccessibility(20)
         val (t80, p80) = ShopUpgradeEstimator.computeLevelAccessibility(80)
         val (t100, p100) = ShopUpgradeEstimator.computeLevelAccessibility(100)
+        val (t105, p105) = ShopUpgradeEstimator.computeLevelAccessibility(105)
         val (t150, p150) = ShopUpgradeEstimator.computeLevelAccessibility(150)
 
         assertEquals(LevelAccessTier.DIRECT, t0)
         assertEquals(0.0, p0, 0.01)
 
+        assertEquals(LevelAccessTier.SOULBOUND_REQUIRED, t5)
+        assertTrue("Small +5 Lv excess should have minimal penalty (<0.5), got $p5", p5 < 0.5)
         assertEquals(LevelAccessTier.SOULBOUND_REQUIRED, t20)
         assertEquals(LevelAccessTier.SOULBOUND_REQUIRED, t80)
         assertEquals(LevelAccessTier.SOULBOUND_REQUIRED, t100)
-        assertTrue("Higher excess within +100 should have steeper penalty", p20 < p80 && p80 < p100)
+        assertTrue("Higher excess within +100 should have steeper penalty", p5 < p20 && p20 < p80 && p80 < p100)
 
+        assertEquals(LevelAccessTier.OVER_SOULBOUND_CAP, t105)
+        assertTrue("Just +5 Lv over +100 cap should transition smoothly without cliff (<+1.5 over p100), got ${p105 - p100}", p105 - p100 < 1.5)
         assertEquals(LevelAccessTier.OVER_SOULBOUND_CAP, t150)
-        assertTrue("Exceeding +100 Soulbound cap should incur heavy penalty", p150 > p100 + 8.0)
+        assertTrue("Exceeding +100 Soulbound cap by 50 Lv should incur heavy penalty", p150 > p100 + 8.0)
+    }
+
+    @Test
+    fun endgamePotentialWeightRespectsWorldAndQuality() {
+        assertEquals(0.35, ShopUpgradeEstimator.endgamePotentialWeight(EquipmentQuality.PEERLESS, isIsekai = false), 0.001)
+        assertEquals(0.35, ShopUpgradeEstimator.endgamePotentialWeight(EquipmentQuality.LEGENDARY, isIsekai = false), 0.001)
+        assertEquals(0.0, ShopUpgradeEstimator.endgamePotentialWeight(EquipmentQuality.MAGNIFICENT, isIsekai = false), 0.001)
+        assertEquals(0.0, ShopUpgradeEstimator.endgamePotentialWeight(EquipmentQuality.EXQUISITE, isIsekai = false), 0.001)
+
+        assertEquals(0.35, ShopUpgradeEstimator.endgamePotentialWeight(EquipmentQuality.LEGENDARY, isIsekai = true), 0.001)
+        assertEquals(0.15, ShopUpgradeEstimator.endgamePotentialWeight(EquipmentQuality.MAGNIFICENT, isIsekai = true), 0.001)
+        assertEquals(0.0, ShopUpgradeEstimator.endgamePotentialWeight(EquipmentQuality.EXQUISITE, isIsekai = true), 0.001)
     }
 
     @Test
