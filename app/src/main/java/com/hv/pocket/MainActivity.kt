@@ -73,6 +73,11 @@ class MainActivity : ComponentActivity() {
     private val pendingEquipDeepLink = MutableStateFlow<Pair<Long, String>?>(null)
     private val pendingEnterEncounter = MutableStateFlow(false)
     private val pendingOpenMailToken = MutableStateFlow(0L)
+    private val isInPipModeFlow = MutableStateFlow(false)
+
+    /** 供 BattleScreen 在 Android 8~11 上注册切后台自动进小窗回调（Android 12+ 由 setAutoEnterEnabled 接管）。 */
+    @Volatile
+    var pipAutoEnterCallback: (() -> Unit)? = null
 
     // 同步覆写 Activity 自身的 Resources，使 AlertDialog / Dialog / ModalBottomSheet / DropdownMenu 等独立窗口也能继承 APP 语言设置
     @Volatile
@@ -139,6 +144,7 @@ class MainActivity : ComponentActivity() {
             val deepLink by pendingEquipDeepLink.collectAsStateWithLifecycle()
             val enterEncounter by pendingEnterEncounter.collectAsStateWithLifecycle()
             val openMailToken by pendingOpenMailToken.collectAsStateWithLifecycle()
+            val isInPipMode by isInPipModeFlow.collectAsStateWithLifecycle()
 
             val useCameraRotation = currentPrefs.landscapeRotationMode == "camera"
             val useNativeLandscape = currentPrefs.landscapeRotationMode == "native"
@@ -210,6 +216,7 @@ class MainActivity : ComponentActivity() {
                 LocalUiRotationTarget provides uiRotationTarget,
                 LocalIsLandscape provides isLandscape,
                 LocalDisplayRotation provides displayRotation,
+                com.hv.pocket.feature.battle.presentation.LocalIsInPictureInPicture provides isInPipMode,
             ) {
                 HentaiverseTheme(
                     themeStyle = if (isIsekai) AppThemeStyle.ISEKAI_STARRY else AppThemeStyle.MATERIAL,
@@ -227,6 +234,23 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Android 12+ 由 PictureInPictureParams.setAutoEnterEnabled(true) 原生丝滑接管；
+        // Android 8~11 在用户回到桌面或切应用时通过 onUserLeaveHint 自动进入小窗。
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && !isInPictureInPictureMode) {
+            pipAutoEnterCallback?.invoke()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isInPipModeFlow.value = isInPictureInPictureMode
     }
 
     override fun onNewIntent(intent: Intent) {

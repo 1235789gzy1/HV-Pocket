@@ -474,6 +474,8 @@ fun SettingsHomeScreen(
         onSetShowMonsterHp = { viewModel.setBattleShowMonsterHp(it) },
         onSetShortenMonsterHpBars = { viewModel.setBattleShortenMonsterHpBars(it) },
         onSetQuickBarAutoCompact = { viewModel.setBattleQuickBarAutoCompact(it) },
+        onSetRiddleAlert = { viewModel.setBattleRiddleAlert(it) },
+        onSetPipAutoEnter = { viewModel.setBattlePipAutoEnter(it) },
         onSetDisableSparkAlert = { viewModel.setBattleDisableSparkAlert(it) },
         onSetShowLogDrawer = { viewModel.setBattleShowLogDrawer(it) },
         onSetShowSlot = { slot, enabled ->

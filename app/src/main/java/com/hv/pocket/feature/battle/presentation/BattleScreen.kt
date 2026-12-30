@@ -928,6 +928,68 @@ fun BattleScreen(
     val battleMacros by viewModel.battleMacros.collectAsStateWithLifecycle()
     val battleRules by viewModel.battleRules.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val isInPip = LocalIsInPictureInPicture.current
+    val isZhBattle = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language?.startsWith("zh", ignoreCase = true) == true
+    val hostActivity = remember(context) {
+        var cur: android.content.Context? = context
+        while (cur is android.content.ContextWrapper && cur !is android.app.Activity) {
+            cur = cur.baseContext
+        }
+        cur as? android.app.Activity
+    }
+    val enabledButtonRules = remember(battleRules) {
+        battleRules.filter {
+            it.enabled && it.triggerKind == com.hv.pocket.feature.battle.domain.RuleTriggerKind.CUSTOM_BUTTON
+        }
+    }
+    val topPipButtons = remember(enabledButtonRules) { enabledButtonRules.take(3) }
+    val latestEnabledButtons by androidx.compose.runtime.rememberUpdatedState(enabledButtonRules)
+
+    // 同步更新原生画中画（PiP）底部前 3 个快捷按钮、运行中暂停图标及「切后台自动进小窗」状态
+    LaunchedEffect(hostActivity, isInPip, topPipButtons, uiState.activeLoopRuleId, prefs.battlePipAutoEnter) {
+        BattlePipController.updatePipParams(
+            activity = hostActivity,
+            topButtons = topPipButtons,
+            activeLoopRuleId = uiState.activeLoopRuleId,
+            autoEnter = prefs.battlePipAutoEnter,
+        )
+        val mainAct = hostActivity as? com.hv.pocket.MainActivity
+        mainAct?.pipAutoEnterCallback = if (prefs.battlePipAutoEnter) {
+            {
+                BattlePipController.enterPip(
+                    activity = hostActivity,
+                    topButtons = topPipButtons,
+                    activeLoopRuleId = uiState.activeLoopRuleId,
+                )
+            }
+        } else null
+    }
+
+    // 监听 PiP 底部 RemoteAction 广播：仅按 hostActivity 绑定生命周期（不要绑定 LocalContext，
+    // 否则进出 PiP 引起 configuration 变更重建 ContextWrapper 时会误触发 onDispose 清空 3 个按钮！）
+    androidx.compose.runtime.DisposableEffect(hostActivity) {
+        val appCtx = hostActivity?.applicationContext ?: context.applicationContext
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(ctx: android.content.Context?, intent: android.content.Intent?) {
+                if (intent?.action != BattlePipController.ACTION_PIP_TRIGGER_RULE) return
+                val ruleId = intent.getStringExtra(BattlePipController.EXTRA_RULE_ID) ?: return
+                val targetRule = latestEnabledButtons.firstOrNull { it.id == ruleId } ?: return
+                viewModel.executeButtonRule(targetRule)
+            }
+        }
+        val filter = android.content.IntentFilter(BattlePipController.ACTION_PIP_TRIGGER_RULE)
+        androidx.core.content.ContextCompat.registerReceiver(
+            appCtx,
+            receiver,
+            filter,
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        onDispose {
+            runCatching { appCtx.unregisterReceiver(receiver) }
+            (hostActivity as? com.hv.pocket.MainActivity)?.pipAutoEnterCallback = null
+            BattlePipController.clearPipConfig(hostActivity)
+        }
+    }
 
     LaunchedEffect(uiState.ruleToast) {
         val msg = uiState.ruleToast ?: return@LaunchedEffect
@@ -938,19 +1000,9 @@ fun BattleScreen(
 
     BackHandler(enabled = !isDebugTest) { /* 真实战斗中不可退出 */ }
 
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE ||
-                event == androidx.lifecycle.Lifecycle.Event.ON_STOP
-            ) {
-                viewModel.cancelActiveLoopForUserAction()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
+    // 仅在离开战斗页面（导航跳走）时停止本轮循环；息屏、切后台或使用小窗/画中画时保持当前本轮半自动继续执行。
+    androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            // 离开战斗页面或跳转到其他页面时，立即停止正在运行的本轮循环
             viewModel.cancelActiveLoopForUserAction()
         }
     }
@@ -974,6 +1026,16 @@ fun BattleScreen(
                 delay(BattleViewModel.BATTLE_POLL_INTERVAL_MS)
             }
         }
+    }
+
+    // 放在所有 LaunchedEffect / DisposableEffect 之后再切小窗 UI：
+    // 防止进入小窗时提前 return 触发 onDispose 误停循环或中断 5 秒轮询。
+    if (isInPip) {
+        BattlePipMiniDashboard(
+            uiState = uiState,
+            isZh = isZhBattle,
+        )
+        return
     }
 
     // 本场战斗实际所在的世界（可能与全局设置不同：异世界爬塔时通过通知进入主世界遭遇战）。

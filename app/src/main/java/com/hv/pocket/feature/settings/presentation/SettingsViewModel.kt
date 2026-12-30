@@ -174,6 +174,8 @@ class SettingsViewModel @Inject constructor(
     fun setBattleShowMonsterHp(enabled: Boolean) = viewModelScope.launch { repo.setBattleShowMonsterHp(enabled) }
     fun setBattleShortenMonsterHpBars(enabled: Boolean) = viewModelScope.launch { repo.setBattleShortenMonsterHpBars(enabled) }
     fun setBattleQuickBarAutoCompact(enabled: Boolean) = viewModelScope.launch { repo.setBattleQuickBarAutoCompact(enabled) }
+    fun setBattleRiddleAlert(enabled: Boolean) = viewModelScope.launch { repo.setBattleRiddleAlert(enabled) }
+    fun setBattlePipAutoEnter(enabled: Boolean) = viewModelScope.launch { repo.setBattlePipAutoEnter(enabled) }
     fun setBattleDisableSparkAlert(enabled: Boolean) = viewModelScope.launch { repo.setBattleDisableSparkAlert(enabled) }
     fun setBattleShowStatusBar(enabled: Boolean) = viewModelScope.launch { repo.setBattleShowStatusBar(enabled) }
     fun setBattleShowEnemyList(enabled: Boolean) = viewModelScope.launch { repo.setBattleShowEnemyList(enabled) }

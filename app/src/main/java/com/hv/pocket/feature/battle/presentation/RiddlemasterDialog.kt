@@ -7,6 +7,12 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -61,8 +67,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -167,6 +177,78 @@ private fun rememberRiddleCountdown(riddle: BattleRiddleData?): Int {
 }
 
 /**
+ * 小马答题倒计时红框闪烁修饰符（不拦截任何触摸事件）：
+ * - 剩余 10..6 秒：中速红框呼吸闪烁（半周期 520ms，4dp）
+ * - 剩余 5..4 秒：较快急促闪烁（半周期 260ms，6dp）
+ * - 剩余 3..1 秒：极速高频红框闪烁（半周期 130ms，8dp + 边缘红晕）
+ * - 0 秒：常亮红框警示
+ */
+@Composable
+private fun Modifier.riddleUrgencyBorder(remainingSec: Int): Modifier {
+    if (remainingSec < 0 || remainingSec > 10) return this
+    val tier = when {
+        remainingSec == 0 -> 4
+        remainingSec <= 3 -> 3
+        remainingSec <= 5 -> 2
+        else -> 1
+    }
+    val pulseAlpha: Float = if (tier == 4) {
+        0.85f
+    } else {
+        androidx.compose.runtime.key(tier) {
+            val (minA, maxA, halfDurationMs) = when (tier) {
+                3 -> Triple(0.28f, 1.0f, 130)
+                2 -> Triple(0.22f, 0.92f, 260)
+                else -> Triple(0.14f, 0.72f, 520)
+            }
+            val transition = rememberInfiniteTransition(label = "riddleUrgencyTier$tier")
+            val animated by transition.animateFloat(
+                initialValue = minA,
+                targetValue = maxA,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = halfDurationMs, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "riddleUrgencyAlpha$tier",
+            )
+            animated
+        }
+    }
+    val borderWidthDp = when (tier) {
+        3 -> 8.dp
+        2 -> 6.dp
+        4 -> 6.dp
+        else -> 4.dp
+    }
+    val glowAlpha = pulseAlpha * when (tier) {
+        3 -> 0.28f
+        2 -> 0.18f
+        else -> 0.10f
+    }
+    return this.drawWithContent {
+        drawContent()
+        val strokePx = borderWidthDp.toPx()
+        val half = strokePx / 2f
+        val alertRed = Color(0xFFFF1744)
+        // 外层柔和红晕边
+        val glowPx = strokePx * 2.2f
+        drawRect(
+            color = alertRed.copy(alpha = glowAlpha),
+            topLeft = Offset(glowPx / 2f, glowPx / 2f),
+            size = Size(size.width - glowPx, size.height - glowPx),
+            style = Stroke(width = glowPx),
+        )
+        // 核心闪烁红框
+        drawRect(
+            color = alertRed.copy(alpha = pulseAlpha),
+            topLeft = Offset(half, half),
+            size = Size(size.width - strokePx, size.height - strokePx),
+            style = Stroke(width = strokePx),
+        )
+    }
+}
+
+/**
  * 战斗中触发小马验证（Riddlemaster）时弹出的完整交互界面。
  * 严格由玩家本人观察验证图与参考图后手动勾选并提交答案。
  */
@@ -192,7 +274,10 @@ fun RiddlemasterDialog(
     ) {
         val remainingSec = rememberRiddleCountdown(riddle)
         Scaffold(
-            modifier = Modifier.fillMaxSize().rotateViewportWithDevice(),
+            modifier = Modifier
+                .fillMaxSize()
+                .rotateViewportWithDevice()
+                .riddleUrgencyBorder(remainingSec),
             topBar = {
                 TopAppBar(
                     expandedHeight = 44.dp,
@@ -665,7 +750,8 @@ private fun RiddleFullscreenImageDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .rotateViewportWithDevice()
-                .background(Color(0xFF0E0D12)),
+                .background(Color(0xFF0E0D12))
+                .riddleUrgencyBorder(remainingSec),
         ) {
             // 顶部控制栏：对比度调节条 + 重置 + 退出全屏（位于顶部安全区，绝不被底部手势条遮挡）
             Surface(
@@ -959,8 +1045,19 @@ private data class DebugRiddleQuestion(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DebugRiddleTestScreen(navController: NavController) {
+fun DebugRiddleTestScreen(
+    navController: NavController,
+    settingsViewModel: com.hv.pocket.feature.settings.presentation.SettingsViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
+) {
     val context = LocalContext.current
+    val alertPlayer = remember(context) {
+        com.hv.pocket.core.system.AlertFeedbackPlayer(context.applicationContext)
+    }
+    LaunchedEffect(Unit) {
+        if (settingsViewModel.prefs.value.battleRiddleAlert) {
+            alertPlayer.alertRiddle()
+        }
+    }
     val question = remember {
         // 每张图随机 3 只小马（允许重复），下方展示原版全部 6 个固定选项（ts/ra/fs/rd/pp/aj）
         val shown = List(3) { PonyCatalog.ALL.random() }
@@ -998,6 +1095,9 @@ fun DebugRiddleTestScreen(navController: NavController) {
     val containsTemplate = stringResource(R.string.battle_riddle_debug_contains)
 
     Scaffold(
+        modifier = Modifier
+            .fillMaxSize()
+            .riddleUrgencyBorder(remainingSec),
         topBar = {
             TopAppBar(
                 expandedHeight = 44.dp,

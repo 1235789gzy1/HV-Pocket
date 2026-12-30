@@ -54,6 +54,8 @@ object PrefKeys {
     val BATTLE_SHORTEN_MONSTER_HP_BARS = booleanPreferencesKey("battle_shorten_monster_hp_bars")
     val BATTLE_QUICK_BAR_AUTO_COMPACT = booleanPreferencesKey("battle_quick_bar_auto_compact")
     val BATTLE_DISABLE_SPARK_ALERT = booleanPreferencesKey("battle_disable_spark_alert")
+    val BATTLE_RIDDLE_ALERT = booleanPreferencesKey("battle_riddle_alert")
+    val BATTLE_PIP_AUTO_ENTER = booleanPreferencesKey("battle_pip_auto_enter")
     val BATTLE_SHOW_STATUS_BAR = booleanPreferencesKey("battle_show_status_bar")
     val BATTLE_SHOW_ENEMY_LIST = booleanPreferencesKey("battle_show_enemy_list")
     val BATTLE_SHOW_QUICK_BAR = booleanPreferencesKey("battle_show_quick_bar")
@@ -201,6 +203,10 @@ data class AppPreferences(
     val battleQuickBarAutoCompact: Boolean = true,
     /** 危险开关：关闭爆生命火花时的强提醒弹窗与中断（默认关闭）。 */
     val battleDisableSparkAlert: Boolean = false,
+    /** 战斗中遇到小马答题（Riddlemaster）时触发振动与提示音警告（默认开启，可在战斗设置中关闭）。 */
+    val battleRiddleAlert: Boolean = true,
+    /** 战斗小窗（画中画）：战斗中回到桌面或切换应用时自动进入原生 PiP 小窗（默认开启）。 */
+    val battlePipAutoEnter: Boolean = true,
     val battleShowStatusBar: Boolean = true,
     val battleShowEnemyList: Boolean = true,
     val battleShowQuickBar: Boolean = true,
@@ -345,6 +351,8 @@ class AppPreferencesRepository @Inject constructor(
             battleShortenMonsterHpBars = p[PrefKeys.BATTLE_SHORTEN_MONSTER_HP_BARS] ?: true,
             battleQuickBarAutoCompact = p[PrefKeys.BATTLE_QUICK_BAR_AUTO_COMPACT] ?: true,
             battleDisableSparkAlert = p[PrefKeys.BATTLE_DISABLE_SPARK_ALERT] ?: false,
+            battleRiddleAlert = p[PrefKeys.BATTLE_RIDDLE_ALERT] ?: true,
+            battlePipAutoEnter = p[PrefKeys.BATTLE_PIP_AUTO_ENTER] ?: true,
             battleShowStatusBar = p[PrefKeys.BATTLE_SHOW_STATUS_BAR] ?: true,
             battleShowEnemyList = p[PrefKeys.BATTLE_SHOW_ENEMY_LIST] ?: true,
             battleShowQuickBar = p[PrefKeys.BATTLE_SHOW_QUICK_BAR] ?: true,
@@ -472,6 +480,10 @@ class AppPreferencesRepository @Inject constructor(
         context.dataStore.edit { it[PrefKeys.BATTLE_QUICK_BAR_AUTO_COMPACT] = enabled }
     suspend fun setBattleDisableSparkAlert(enabled: Boolean) =
         context.dataStore.edit { it[PrefKeys.BATTLE_DISABLE_SPARK_ALERT] = enabled }
+    suspend fun setBattleRiddleAlert(enabled: Boolean) =
+        context.dataStore.edit { it[PrefKeys.BATTLE_RIDDLE_ALERT] = enabled }
+    suspend fun setBattlePipAutoEnter(enabled: Boolean) =
+        context.dataStore.edit { it[PrefKeys.BATTLE_PIP_AUTO_ENTER] = enabled }
     suspend fun setBattleShowStatusBar(enabled: Boolean) =
         context.dataStore.edit { it[PrefKeys.BATTLE_SHOW_STATUS_BAR] = enabled }
     suspend fun setBattleShowEnemyList(enabled: Boolean) =
@@ -630,6 +642,8 @@ class AppPreferencesRepository @Inject constructor(
         battleShowQuickBar: Boolean,
         battleQuickBarAutoCompact: Boolean = true,
         battleDisableSparkAlert: Boolean = false,
+        battleRiddleAlert: Boolean = true,
+        battlePipAutoEnter: Boolean = true,
         battleShowActionBar: Boolean,
         battleShowLogDrawer: Boolean,
         battleShowCustomBar: Boolean,
@@ -664,6 +678,8 @@ class AppPreferencesRepository @Inject constructor(
         p[PrefKeys.BATTLE_SHOW_QUICK_BAR] = battleShowQuickBar
         p[PrefKeys.BATTLE_QUICK_BAR_AUTO_COMPACT] = battleQuickBarAutoCompact
         p[PrefKeys.BATTLE_DISABLE_SPARK_ALERT] = battleDisableSparkAlert
+        p[PrefKeys.BATTLE_RIDDLE_ALERT] = battleRiddleAlert
+        p[PrefKeys.BATTLE_PIP_AUTO_ENTER] = battlePipAutoEnter
         p[PrefKeys.BATTLE_SHOW_ACTION_BAR] = battleShowActionBar
         p[PrefKeys.BATTLE_SHOW_LOG_DRAWER] = battleShowLogDrawer
         p[PrefKeys.BATTLE_SHOW_CUSTOM_BAR] = battleShowCustomBar

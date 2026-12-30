@@ -124,6 +124,8 @@ fun BattleSettingsFullScreenHost(
     onSetShowMonsterHp: (Boolean) -> Unit,
     onSetShortenMonsterHpBars: (Boolean) -> Unit,
     onSetQuickBarAutoCompact: (Boolean) -> Unit = {},
+    onSetRiddleAlert: (Boolean) -> Unit = {},
+    onSetPipAutoEnter: (Boolean) -> Unit = {},
     onSetDisableSparkAlert: (Boolean) -> Unit = {},
     onSetShowLogDrawer: (Boolean) -> Unit,
     onSetShowSlot: (BattleModuleSlot, Boolean) -> Unit,
@@ -515,6 +517,8 @@ private fun BattleSettingsPage(
     onSetShowMonsterHp: (Boolean) -> Unit,
     onSetShortenMonsterHpBars: (Boolean) -> Unit,
     onSetQuickBarAutoCompact: (Boolean) -> Unit = {},
+    onSetRiddleAlert: (Boolean) -> Unit = {},
+    onSetPipAutoEnter: (Boolean) -> Unit = {},
     onSetDisableSparkAlert: (Boolean) -> Unit = {},
     onSetShowLogDrawer: (Boolean) -> Unit,
     onSetShowSlot: (BattleModuleSlot, Boolean) -> Unit,
@@ -673,9 +677,29 @@ private fun BattleSettingsPage(
                         checked = prefs.battleQuickBarAutoCompact,
                         onCheckedChange = onSetQuickBarAutoCompact,
                     )
+                    val isZh = com.hv.pocket.core.hv.HvDictionary.isZh(prefs.language)
+                    SettingSwitchRow(
+                        title = if (isZh) "战斗小窗（画中画）" else "Battle Mini-Window (PiP)",
+                        subtitle = if (isZh) {
+                            "战斗中回到桌面或切换应用时自动进入系统画中画小窗，底部自动映射前 3 个已启用快捷按钮。"
+                        } else {
+                            "Automatically enter Picture-in-Picture when leaving the app during battle, mapping your first 3 enabled shortcut buttons."
+                        },
+                        checked = prefs.battlePipAutoEnter,
+                        onCheckedChange = onSetPipAutoEnter,
+                    )
+                    SettingSwitchRow(
+                        title = if (isZh) "小马题振动与提示音警告" else "Riddlemaster Vibration & Sound Alert",
+                        subtitle = if (isZh) {
+                            "战斗中出现小马答题（Riddlemaster）时触发三连振动与提示音（跟随系统媒体音量），便于息屏或切后台时及时回来作答。"
+                        } else {
+                            "Vibrate and play an alert tone (following media volume) when a Riddlemaster appears."
+                        },
+                        checked = prefs.battleRiddleAlert,
+                        onCheckedChange = onSetRiddleAlert,
+                    )
                     // 危险功能：关闭生命火花弹窗（标红警示）
                     val dangerColor = MaterialTheme.colorScheme.error
-                    val isZh = com.hv.pocket.core.hv.HvDictionary.isZh(prefs.language)
                     Surface(
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f),

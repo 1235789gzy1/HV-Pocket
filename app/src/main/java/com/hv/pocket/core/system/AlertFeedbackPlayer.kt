@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -75,6 +76,61 @@ class AlertFeedbackPlayer @Inject constructor(
         }
     }
 
+    private val wakeLockLock = Any()
+    private var battleLoopWakeLock: PowerManager.WakeLock? = null
+
     /** 生命火花触发等需要强提醒的场合：一段明显的长振动。 */
     fun vibrateLong() = vibrate(durationMs = 800, amplitude = 255)
+
+    /** 小马答题（Riddlemaster）警告：三连强振动 + 跟随系统媒体音量的提示音。 */
+    fun alertRiddle() {
+        synchronized(toneLock) {
+            runCatching {
+                val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 80)
+                tone.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 650)
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                    { runCatching { tone.release() } },
+                    800L,
+                )
+            }
+        }
+        val v = vibrator ?: return
+        if (!v.hasVibrator()) return
+        val timings = longArrayOf(0L, 360L, 160L, 360L, 160L, 520L)
+        val amplitudes = intArrayOf(0, 255, 0, 255, 0, 255)
+        runCatching {
+            if (v.hasAmplitudeControl()) {
+                v.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
+            } else {
+                v.vibrate(VibrationEffect.createWaveform(timings, -1))
+            }
+        }
+    }
+
+    /** 息屏半自动期间持有 CPU 部分唤醒锁（带 10 分钟安全超时，防止异常泄露耗电）。 */
+    fun acquireBattleLoopWakeLock(timeoutMs: Long = 10 * 60 * 1000L) {
+        synchronized(wakeLockLock) {
+            runCatching {
+                val wl = battleLoopWakeLock ?: run {
+                    val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+                    pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "HVPocket:BattleLoop").apply {
+                        setReferenceCounted(false)
+                    }.also { battleLoopWakeLock = it }
+                }
+                wl.acquire(timeoutMs)
+            }
+        }
+    }
+
+    /** 释放息屏半自动唤醒锁。 */
+    fun releaseBattleLoopWakeLock() {
+        synchronized(wakeLockLock) {
+            runCatching {
+                val wl = battleLoopWakeLock
+                if (wl != null && wl.isHeld) {
+                    wl.release()
+                }
+            }
+        }
+    }
 }

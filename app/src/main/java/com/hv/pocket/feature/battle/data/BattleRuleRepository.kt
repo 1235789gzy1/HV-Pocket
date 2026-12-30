@@ -141,11 +141,17 @@ class BattleRuleRepository @Inject constructor(
     }
 
     suspend fun moveRule(ruleId: String, delta: Int, isIsekai: Boolean = false) {
+        if (delta == 0) return
         val current = rulesForWorld(isIsekai).first().toMutableList()
         val idx = current.indexOfFirst { it.id == ruleId }
         if (idx < 0) return
-        val target = (idx + delta).coerceIn(0, current.lastIndex)
-        if (target == idx) return
+        val kind = current[idx].triggerKind
+        // 只在同触发类型（普通规则 vs 快捷按钮）内寻找相邻目标，避免被另一类隐藏规则挡住导致点一次不动
+        val target = if (delta < 0) {
+            (idx - 1 downTo 0).firstOrNull { current[it].triggerKind == kind }
+        } else {
+            (idx + 1 until current.size).firstOrNull { current[it].triggerKind == kind }
+        } ?: return
         val item = current.removeAt(idx)
         current.add(target, item)
         saveRules(current, isIsekai)

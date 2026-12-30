@@ -10,6 +10,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.zIndex
@@ -2006,15 +2008,66 @@ fun BattleShortcutButtonsPage(
     val isZh = language.startsWith("zh")
     var pendingDeleteRule by remember { mutableStateOf<BattleRule?>(null) }
     var editingStyleRule by remember { mutableStateOf<BattleRule?>(null) }
+    var expandedPreviewIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pickedButtonId by remember { mutableStateOf<String?>(null) }
+    var draggedButtonId by remember { mutableStateOf<String?>(null) }
+    var dragButtonOffsetY by remember { mutableStateOf(0f) }
+    var dragButtonAutoScrollPx by remember { mutableStateOf(0f) }
+    var dragButtonStartIdx by remember { mutableStateOf(-1) }
+    var dragButtonCurrentIdx by remember { mutableStateOf(-1) }
     var selectedGridRuleId by remember { mutableStateOf<String?>(null) }
     var isGridDragging by remember { mutableStateOf(false) }
     var showBtnImportMenu by remember { mutableStateOf(false) }
     var pendingBtnImport by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var btnImportOverwrite by remember { mutableStateOf(false) }
     var localButtonRules by remember { mutableStateOf(buttonRules) }
-    LaunchedEffect(buttonRules) {
-        localButtonRules = buttonRules
+    val latestButtonRules by androidx.compose.runtime.rememberUpdatedState(buttonRules)
+    LaunchedEffect(buttonRules, draggedButtonId) {
+        if (draggedButtonId == null) {
+            localButtonRules = buttonRules
+        }
+    }
+    // 长按拿起卡片拖动至列表顶部/底部边缘时，持续自动滚动并同步检测穿插换位
+    LaunchedEffect(draggedButtonId) {
+        val activeId = draggedButtonId ?: return@LaunchedEffect
+        while (draggedButtonId == activeId) {
+            val speed = dragButtonAutoScrollPx
+            if (speed != 0f) {
+                val consumed = listState.scrollBy(speed)
+                if (consumed != 0f) {
+                    val visible = listState.layoutInfo.visibleItemsInfo
+                    val curItem = visible.firstOrNull { it.key == activeId }
+                    if (curItem != null) {
+                        val draggedCenter = curItem.offset + curItem.size / 2f + dragButtonOffsetY
+                        val curIdx = localButtonRules.indexOfFirst { it.id == activeId }
+                        if (curIdx >= 0) {
+                            val swapTarget = visible.firstOrNull { info ->
+                                val keyStr = info.key as? String ?: return@firstOrNull false
+                                if (keyStr == activeId) return@firstOrNull false
+                                val tIdx = localButtonRules.indexOfFirst { it.id == keyStr }
+                                if (tIdx < 0) return@firstOrNull false
+                                val tCenter = info.offset + info.size / 2f
+                                (tIdx > curIdx && draggedCenter > tCenter) || (tIdx < curIdx && draggedCenter < tCenter)
+                            }
+                            if (swapTarget != null) {
+                                val targetId = swapTarget.key as String
+                                val tIdx = localButtonRules.indexOfFirst { it.id == targetId }
+                                if (tIdx >= 0 && tIdx != curIdx) {
+                                    val mutable = localButtonRules.toMutableList()
+                                    val moved = mutable.removeAt(curIdx)
+                                    mutable.add(tIdx, moved)
+                                    localButtonRules = mutable
+                                    dragButtonCurrentIdx = tIdx
+                                    dragButtonOffsetY += (curItem.offset - swapTarget.offset)
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            kotlinx.coroutines.delay(16L)
+        }
     }
     fun commitGridBatch(updated: List<BattleRule>) {
         if (updated.isEmpty()) return
@@ -2790,40 +2843,127 @@ fun BattleShortcutButtonsPage(
                         }
                     }
                 }
-                itemsIndexed(buttonRules, key = { _, r -> r.id }) { idx, rule ->
+                val pipRankById = localButtonRules.filter { it.enabled }.take(3).mapIndexed { i, r -> r.id to (i + 1) }.toMap()
+                itemsIndexed(localButtonRules, key = { _, r -> r.id }) { idx, rule ->
                     val gestureText = when {
                         rule.buttonGestureMode == com.hv.pocket.feature.battle.domain.ButtonGestureMode.LONG_PRESS ->
                             tr(isZh, "长按 ${rule.buttonHoldSeconds}秒", "Hold ${rule.buttonHoldSeconds}s")
                         rule.buttonTapCount <= 1 -> tr(isZh, "单击", "Tap")
                         else -> tr(isZh, "连点 ${rule.buttonTapCount}次", "Tap ×${rule.buttonTapCount}")
                     }
+                    val isAnyDragging = draggedButtonId != null
+                    val isDraggingThis = draggedButtonId == rule.id
                     val isPicked = pickedButtonId == rule.id
                     val isDropTarget = pickedButtonId != null && !isPicked
+                    val pipRank = pipRankById[rule.id]
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .animateItem()
-                            .combinedClickable(
-                                onClick = {
-                                    val from = pickedButtonId
-                                    if (from != null) {
-                                        if (from != rule.id) onReorder(from, rule.id)
+                            .zIndex(if (isDraggingThis) 12f else 0f)
+                            .graphicsLayer {
+                                if (isDraggingThis) {
+                                    translationY = dragButtonOffsetY
+                                    scaleX = 1.02f
+                                    scaleY = 1.02f
+                                    shadowElevation = 14f
+                                }
+                            }
+                            .then(if (isDraggingThis) Modifier else Modifier.animateItem())
+                            .pointerInput(rule.id) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         pickedButtonId = null
-                                    }
-                                },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    pickedButtonId = if (isPicked) null else rule.id
-                                },
-                            ),
+                                        val startIdx = localButtonRules.indexOfFirst { it.id == rule.id }
+                                        draggedButtonId = rule.id
+                                        dragButtonStartIdx = startIdx
+                                        dragButtonCurrentIdx = startIdx
+                                        dragButtonOffsetY = 0f
+                                        dragButtonAutoScrollPx = 0f
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        dragButtonOffsetY += dragAmount.y
+                                        val layoutInfo = listState.layoutInfo
+                                        val visible = layoutInfo.visibleItemsInfo
+                                        val curItem = visible.firstOrNull { it.key == rule.id }
+                                        val vpStart = layoutInfo.viewportStartOffset.toFloat()
+                                        val vpEnd = layoutInfo.viewportEndOffset.toFloat()
+                                        val edgeZone = ((vpEnd - vpStart) * 0.22f).coerceAtLeast(100f)
+                                        if (curItem != null) {
+                                            val draggedCenter = curItem.offset + curItem.size / 2f + dragButtonOffsetY
+                                            dragButtonAutoScrollPx = when {
+                                                draggedCenter < vpStart + edgeZone -> {
+                                                    val ratio = ((vpStart + edgeZone - draggedCenter) / edgeZone).coerceIn(0.25f, 1.4f)
+                                                    -28f * ratio
+                                                }
+                                                draggedCenter > vpEnd - edgeZone -> {
+                                                    val ratio = ((draggedCenter - (vpEnd - edgeZone)) / edgeZone).coerceIn(0.25f, 1.4f)
+                                                    28f * ratio
+                                                }
+                                                else -> 0f
+                                            }
+                                            val curIdx = localButtonRules.indexOfFirst { it.id == rule.id }
+                                            if (curIdx >= 0) {
+                                                val swapTarget = visible.firstOrNull { info ->
+                                                    val keyStr = info.key as? String ?: return@firstOrNull false
+                                                    if (keyStr == rule.id) return@firstOrNull false
+                                                    val tIdx = localButtonRules.indexOfFirst { it.id == keyStr }
+                                                    if (tIdx < 0) return@firstOrNull false
+                                                    val tCenter = info.offset + info.size / 2f
+                                                    (tIdx > curIdx && draggedCenter > tCenter) || (tIdx < curIdx && draggedCenter < tCenter)
+                                                }
+                                                if (swapTarget != null) {
+                                                    val targetId = swapTarget.key as String
+                                                    val tIdx = localButtonRules.indexOfFirst { it.id == targetId }
+                                                    if (tIdx >= 0 && tIdx != curIdx) {
+                                                        val mutable = localButtonRules.toMutableList()
+                                                        val moved = mutable.removeAt(curIdx)
+                                                        mutable.add(tIdx, moved)
+                                                        localButtonRules = mutable
+                                                        dragButtonCurrentIdx = tIdx
+                                                        dragButtonOffsetY += (curItem.offset - swapTarget.offset)
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        val finalIdx = localButtonRules.indexOfFirst { it.id == rule.id }
+                                        val startIdx = dragButtonStartIdx
+                                        if (finalIdx >= 0 && startIdx >= 0 && finalIdx != startIdx) {
+                                            // 目标锚点：取原始列表里 finalIdx 位置的规则 ID，确保 onReorder 精确插入到目标索引
+                                            val anchorId = latestButtonRules.getOrNull(finalIdx)?.id
+                                            if (anchorId != null && anchorId != rule.id) {
+                                                onReorder(rule.id, anchorId)
+                                            }
+                                        }
+                                        draggedButtonId = null
+                                        dragButtonOffsetY = 0f
+                                        dragButtonAutoScrollPx = 0f
+                                        dragButtonStartIdx = -1
+                                        dragButtonCurrentIdx = -1
+                                    },
+                                    onDragCancel = {
+                                        localButtonRules = latestButtonRules
+                                        draggedButtonId = null
+                                        dragButtonOffsetY = 0f
+                                        dragButtonAutoScrollPx = 0f
+                                        dragButtonStartIdx = -1
+                                        dragButtonCurrentIdx = -1
+                                    },
+                                )
+                            },
                         border = when {
+                            isDraggingThis -> BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary)
                             isPicked -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
                             isDropTarget -> BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f))
                             else -> null
                         },
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(
-                                alpha = if (rule.enabled) 0.58f else 0.28f,
+                                alpha = if (isDraggingThis) 0.92f else if (rule.enabled) 0.58f else 0.28f,
                             ),
                         ),
                     ) {
@@ -2839,11 +2979,30 @@ fun BattleShortcutButtonsPage(
                                     modifier = Modifier.weight(1f),
                                     verticalArrangement = Arrangement.spacedBy(3.dp),
                                 ) {
-                                    Text(
-                                        text = "🔘 ${rule.effectiveButtonLabel}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = "🔘 ${rule.effectiveButtonLabel}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        if (pipRank != null) {
+                                            Surface(
+                                                shape = RoundedCornerShape(5.dp),
+                                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                            ) {
+                                                Text(
+                                                    text = tr(isZh, "小窗 #$pipRank", "PiP #$pipRank"),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                                )
+                                            }
+                                        }
+                                    }
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Surface(
                                             shape = RoundedCornerShape(6.dp),
@@ -2883,11 +3042,14 @@ fun BattleShortcutButtonsPage(
                                 )
                             }
 
-                            RuleBlockMiniPreview(
-                                rule = rule,
-                                skillCatalog = EquippedBattleItemsCache.DEFAULT_SKILL_CATALOG,
-                                language = language,
-                            )
+                            val isPreviewExpanded = rule.id in expandedPreviewIds
+                            if (isPreviewExpanded) {
+                                RuleBlockMiniPreview(
+                                    rule = rule,
+                                    skillCatalog = EquippedBattleItemsCache.DEFAULT_SKILL_CATALOG,
+                                    language = language,
+                                )
+                            }
 
                             HorizontalDivider(modifier = Modifier.padding(top = 2.dp))
                             Row(
@@ -2896,6 +3058,22 @@ fun BattleShortcutButtonsPage(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    TextButton(
+                                        onClick = {
+                                            expandedPreviewIds = if (isPreviewExpanded) {
+                                                expandedPreviewIds - rule.id
+                                            } else {
+                                                expandedPreviewIds + rule.id
+                                            }
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                    ) {
+                                        Text(
+                                            text = if (isPreviewExpanded) tr(isZh, "收起", "Hide") else tr(isZh, "预览", "Preview"),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1,
+                                        )
+                                    }
                                     TextButton(
                                         onClick = { editingStyleRule = rule },
                                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
@@ -2936,7 +3114,7 @@ fun BattleShortcutButtonsPage(
                                     }
                                     IconButton(
                                         onClick = { onMove(rule.id, 1) },
-                                        enabled = idx < buttonRules.lastIndex,
+                                        enabled = idx < localButtonRules.lastIndex,
                                         modifier = Modifier.size(32.dp),
                                     ) {
                                         Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))

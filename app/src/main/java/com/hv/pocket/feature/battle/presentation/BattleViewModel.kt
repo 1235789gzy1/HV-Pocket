@@ -495,6 +495,7 @@ class BattleViewModel @Inject constructor(
         initialTargetIndex: Int? = null,
     ) {
         _uiState.value = _uiState.value.copy(activeLoopRuleId = loopOwnerId)
+        alertFeedbackPlayer.acquireBattleLoopWakeLock()
         try {
             var turns = 0
             while (turns < 60) {
@@ -517,6 +518,7 @@ class BattleViewModel @Inject constructor(
                 turns++
             }
         } finally {
+            alertFeedbackPlayer.releaseBattleLoopWakeLock()
             if (_uiState.value.activeLoopRuleId == loopOwnerId) {
                 _uiState.value = _uiState.value.copy(activeLoopRuleId = null)
             }
@@ -850,6 +852,7 @@ class BattleViewModel @Inject constructor(
     }
     private var isDebugTestMode = false
     private var wasSparkTriggered = false
+    private var wasRiddleActive = false
     private var warnedUnknownWeapon = false
     private var lastHitTurnSignature = ""
     private var hitPopupClearJob: kotlinx.coroutines.Job? = null
@@ -1428,6 +1431,9 @@ class BattleViewModel @Inject constructor(
             )
             val disableSparkAlert = appPrefs.value.battleDisableSparkAlert
             val shouldTriggerSparkAlert = newlySparked && !disableSparkAlert
+            val newlyRiddle = isRiddlePage && !wasRiddleActive
+            wasRiddleActive = isRiddlePage
+            val shouldTriggerRiddleAlert = newlyRiddle && appPrefs.value.battleRiddleAlert
             _uiState.value = _uiState.value.copy(
                 page = if (enrichedPage.isInBattle) enrichedPage else (_uiState.value.page ?: enrichedPage),
                 isLoading = false,
@@ -1448,6 +1454,8 @@ class BattleViewModel @Inject constructor(
             )
             // 爆火花是必须立刻处理的危险事件：未关闭火花弹窗时给一段明显的长振动提醒
             if (shouldTriggerSparkAlert) alertFeedbackPlayer.vibrateLong()
+            // 小马答题警告：弹出三连强振动 + 告警提示音（可在战斗设置中关闭）
+            if (shouldTriggerRiddleAlert) alertFeedbackPlayer.alertRiddle()
         }
     }
 
