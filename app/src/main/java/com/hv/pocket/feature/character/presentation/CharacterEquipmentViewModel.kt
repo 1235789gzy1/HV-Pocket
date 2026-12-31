@@ -10,7 +10,13 @@ import com.hv.pocket.feature.character.data.EquipmentDetail
 import com.hv.pocket.feature.character.data.EquipmentDetailCache
 import com.hv.pocket.feature.character.data.EquipmentParser
 import com.hv.pocket.feature.character.data.EquipmentSlotItem
+import com.hv.pocket.feature.character.data.EquippedAbilitiesCache
 import com.hv.pocket.feature.character.data.EquippedGearCache
+import com.hv.pocket.feature.character.domain.GearAbilityConsistencyChecker
+import com.hv.pocket.feature.character.domain.GearAbilityConsistencyChecker.GearAbilityConsistencyReport
+import com.hv.pocket.feature.character.domain.SmartAbilitySwitchCoordinator
+import com.hv.pocket.feature.character.domain.SmartAbilitySwitchCoordinator.SmartAbilityProgress
+import com.hv.pocket.feature.character.domain.SmartAbilitySwitchCoordinator.SmartAbilitySwitchResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -36,6 +42,11 @@ data class CharacterEquipmentUiState(
     val isLoadingDetail: Boolean = false,
     val activeDetail: EquipmentDetail? = null,
     val detailError: String? = null,
+    // Gear <-> Abilities consistency check & smart switch
+    val abilityConsistencyReport: GearAbilityConsistencyReport? = null,
+    val currentWorldIsIsekai: Boolean = false,
+    val smartSwitchProgress: SmartAbilityProgress? = null,
+    val smartSwitchResult: SmartAbilitySwitchResult? = null,
 )
 
 @HiltViewModel
@@ -44,6 +55,8 @@ class CharacterEquipmentViewModel @Inject constructor(
     private val parser: EquipmentParser,
     private val detailCache: EquipmentDetailCache,
     private val equippedGearCache: EquippedGearCache,
+    private val equippedAbilitiesCache: EquippedAbilitiesCache,
+    private val smartAbilitySwitchCoordinator: SmartAbilitySwitchCoordinator,
     private val overviewRepository: com.hv.pocket.feature.character.data.CharacterOverviewRepository,
 ) : ViewModel() {
 
@@ -108,7 +121,61 @@ class CharacterEquipmentViewModel @Inject constructor(
                     statusMessage = parsed.message ?: it.statusMessage,
                 )
             }
+            if (parsed.isLoggedIn) checkAbilityConsistencyAsync(parsed)
         }
+    }
+
+    /** 检查当前装备套装/武器流派与已槽位技能是否一致（优先复用缓存，无阻塞）。 */
+    fun recheckAbilityConsistency(forceFetchAbilities: Boolean = false) {
+        val currentPage = _uiState.value.page ?: return
+        checkAbilityConsistencyAsync(currentPage, forceFetchAbilities)
+    }
+
+    private fun checkAbilityConsistencyAsync(
+        eqPage: CharacterEquipmentPage,
+        forceFetch: Boolean = false,
+    ) {
+        if (!eqPage.isLoggedIn || eqPage.slots.isEmpty()) return
+        viewModelScope.launch {
+            val isIsekai = smartAbilitySwitchCoordinator.currentIsIsekai()
+            val abilitySlots = runCatching { equippedAbilitiesCache.getOrFetch(force = forceFetch) }.getOrNull()
+                ?: return@launch
+            val report = GearAbilityConsistencyChecker.check(eqPage.slots, abilitySlots)
+            _uiState.update {
+                it.copy(
+                    abilityConsistencyReport = report,
+                    currentWorldIsIsekai = isIsekai,
+                )
+            }
+        }
+    }
+
+    /** 一键智能配置独立技能槽位（全程锁定当前世界，绝不消耗技能点）。 */
+    fun runSmartAbilitySwitch() {
+        val currentPage = _uiState.value.page ?: return
+        if (_uiState.value.smartSwitchProgress != null) return
+        viewModelScope.launch {
+            val lockedIsIsekai = smartAbilitySwitchCoordinator.currentIsIsekai()
+            val result = smartAbilitySwitchCoordinator.execute(
+                equipmentPage = currentPage,
+                lockedIsIsekai = lockedIsIsekai,
+                onProgress = { prog ->
+                    _uiState.update { it.copy(smartSwitchProgress = prog) }
+                },
+            )
+            _uiState.update {
+                it.copy(
+                    smartSwitchProgress = null,
+                    smartSwitchResult = result,
+                    abilityConsistencyReport = result.updatedReport ?: it.abilityConsistencyReport,
+                    currentWorldIsIsekai = lockedIsIsekai,
+                )
+            }
+        }
+    }
+
+    fun dismissSmartSwitchResult() {
+        _uiState.update { it.copy(smartSwitchResult = null) }
     }
 
     fun switchEquipmentSet(setNumber: Int) {
@@ -146,6 +213,7 @@ class CharacterEquipmentViewModel @Inject constructor(
                     statusMessage = null,
                 )
             }
+            if (parsed.isLoggedIn) checkAbilityConsistencyAsync(parsed)
         }
     }
 
@@ -232,6 +300,7 @@ class CharacterEquipmentViewModel @Inject constructor(
                     statusMessage = parsed.message,
                 )
             }
+            if (parsed.isLoggedIn) checkAbilityConsistencyAsync(parsed)
         }
     }
 

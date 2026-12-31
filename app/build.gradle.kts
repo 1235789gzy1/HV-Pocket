@@ -59,7 +59,7 @@ fun computeVersionCode(versionName: String): Int {
     return major * 1_000_000 + minor * 10_000 + patch * 100 + stage
 }
 
-val appVersionName = "1.7.1"
+val appVersionName = "1.7.2-beta.1"
 
 android {
     namespace = "com.hv.pocket"

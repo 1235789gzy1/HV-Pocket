@@ -2,7 +2,10 @@ package com.hv.pocket.feature.character.presentation
 
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +44,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -51,7 +55,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -62,6 +71,9 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.hv.pocket.core.ui.rotation.rotateDialogWithDevice
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -553,13 +565,24 @@ private fun ExcellenceRatingCard(rating: EquipExcellenceRating, isZh: Boolean) {
     val accent = equipToneColor(rating.tone)
     val progress = (rating.scorePercent / 1000.0).toFloat().coerceIn(0f, 1f)
     val bd = rating.breakdown
+    val canOpenRadar = bd != null && !bd.isLegacyCollectible
+    var showRadarDialog by remember(rating) { mutableStateOf(false) }
     val gradeLabel = if (bd?.isLegacyCollectible == true) {
         if (isZh) "收藏" else "Legacy"
     } else {
         rating.grade
     }
+    if (showRadarDialog && bd != null && !bd.isLegacyCollectible) {
+        RatingRadarBreakdownDialog(
+            rating = rating,
+            isZh = isZh,
+            onDismiss = { showRadarDialog = false },
+        )
+    }
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (canOpenRadar) Modifier.clickable { showRadarDialog = true } else Modifier),
         shape = RoundedCornerShape(10.dp),
         color = accent.copy(alpha = 0.10f),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.40f)),
@@ -591,12 +614,31 @@ private fun ExcellenceRatingCard(rating: EquipExcellenceRating, isZh: Boolean) {
                         )
                     }
                     Column {
-                        Text(
-                            text = if (isZh) "综合评分 (HV 2026)" else "Overall Rating (HV 2026)",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = if (isZh) "综合评分 (HV 2026)" else "Overall Rating (HV 2026)",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            if (canOpenRadar) {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = accent.copy(alpha = 0.18f),
+                                ) {
+                                    Text(
+                                        text = if (isZh) "维度图 ▸" else "Radar ▸",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = accent,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
+                        }
                         val sub = buildString {
                             if (bd != null) append(bd.ruleKey)
                             val wRoll = rating.weightedRollPercent
@@ -783,6 +825,373 @@ private fun EquipScaledValueText(
         style = MaterialTheme.typography.bodySmall,
         fontWeight = FontWeight.Medium,
     )
+}
+
+private data class RatingAxisPoint(
+    val label: String,
+    val scoreText: String,
+    val ratio: Float, // 0f..1f for radar polygon
+    val barColor: Color,
+    val detailNote: String,
+)
+
+/**
+ * 装备综合评分六维雷达图 + 加分/扣分诊断弹窗：
+ * 直观拆解底材、前缀、后缀、品质、加权属性 Roll 与词缀协同六个维度，一眼看出是词缀加分还是属性拖后腿。
+ */
+@Composable
+private fun RatingRadarBreakdownDialog(
+    rating: EquipExcellenceRating,
+    isZh: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val bd = rating.breakdown ?: return
+    val accent = equipToneColor(rating.tone)
+    val isLandscape = LocalIsLandscape.current
+
+    val goodColor = equipToneColor(StatHighlightTone.GOOD)
+    val midColor = Color(0xFF42A5F5)
+    val warnColor = Color(0xFFFFB300)
+    val badColor = equipToneColor(StatHighlightTone.LOW)
+
+    fun colorForRatio(r: Float): Color = when {
+        r >= 0.80f -> goodColor
+        r >= 0.55f -> midColor
+        r >= 0.35f -> warnColor
+        else -> badColor
+    }
+
+    val baseRatio = (bd.baseScore / 220.0).toFloat().coerceIn(0f, 1f)
+    val prefixRatio = (bd.prefixScore / 140.0).toFloat().coerceIn(0f, 1f)
+    val suffixRatio = (bd.suffixScore / 180.0).toFloat().coerceIn(0f, 1f)
+    val qualityRatio = (bd.qualityScore / 150.0).toFloat().coerceIn(0f, 1f)
+    val rollRatio = (bd.rollScore / 230.0).toFloat().coerceIn(0f, 1f)
+    // 协同分 (-250..+80)：0 分映射到 0.50（中性基准线），正协同 0.50..1.0，负冲突 0.05..0.50
+    val synRatio = when {
+        bd.synergyScore >= 0.0 -> (0.50 + 0.50 * (bd.synergyScore / 80.0).coerceIn(0.0, 1.0)).toFloat()
+        else -> (0.50 - 0.45 * ((-bd.synergyScore) / 250.0).coerceIn(0.0, 1.0)).toFloat()
+    }
+    val synColor = when {
+        bd.synergyScore > 0.0 -> goodColor
+        bd.synergyScore < 0.0 -> badColor
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    val pTier = bd.prefixTier?.let { if (isZh) it.zhLabel else it.enLabel } ?: "-"
+    val sTier = bd.suffixTier?.let { if (isZh) it.zhLabel else it.enLabel } ?: "-"
+    val wRollStr = rating.weightedRollPercent?.let { String.format(java.util.Locale.US, "%.1f%%", it) } ?: "-"
+    val synScoreInt = bd.synergyScore.toInt()
+    val synSign = if (synScoreInt > 0) "+" else ""
+
+    val hasSynergy = bd.synergyScore != 0.0
+    // 顶点按顺时针自 12 点起排布：
+    // 6 维时：12点=底材，2点=前缀，4点=后缀，6点(最下)=协同，8点=品质，10点=属性Roll（左右对称平衡）
+    // 5 维时：底材 / 前缀 / 后缀 / 品质 / 属性Roll
+    val axes = buildList {
+        add(
+            RatingAxisPoint(
+                label = if (isZh) "底材" else "Base",
+                scoreText = "${bd.baseScore.toInt()}/220",
+                ratio = baseRatio,
+                barColor = colorForRatio(baseRatio),
+                detailNote = bd.ruleKey,
+            ),
+        )
+        add(
+            RatingAxisPoint(
+                label = if (isZh) "前缀" else "Prefix",
+                scoreText = "${bd.prefixScore.toInt()}/140",
+                ratio = prefixRatio,
+                barColor = colorForRatio(prefixRatio),
+                detailNote = "${bd.prefixLabel ?: (if (isZh) "无" else "None")} ($pTier)",
+            ),
+        )
+        add(
+            RatingAxisPoint(
+                label = if (isZh) "后缀" else "Suffix",
+                scoreText = "${bd.suffixScore.toInt()}/180",
+                ratio = suffixRatio,
+                barColor = colorForRatio(suffixRatio),
+                detailNote = "${bd.suffixLabel ?: (if (isZh) "无" else "None")} ($sTier)",
+            ),
+        )
+        if (hasSynergy) {
+            add(
+                RatingAxisPoint(
+                    label = if (isZh) "协同" else "Synergy",
+                    scoreText = "$synSign$synScoreInt",
+                    ratio = synRatio,
+                    barColor = synColor,
+                    detailNote = bd.synergyHits.joinToString(", "),
+                ),
+            )
+        }
+        add(
+            RatingAxisPoint(
+                label = if (isZh) "品质" else "Quality",
+                scoreText = "${bd.qualityScore.toInt()}/150",
+                ratio = qualityRatio,
+                barColor = colorForRatio(qualityRatio),
+                detailNote = "${(qualityRatio * 100).toInt()}%",
+            ),
+        )
+        add(
+            RatingAxisPoint(
+                label = if (isZh) "属性Roll" else "Roll",
+                scoreText = "${bd.rollScore.toInt()}/230",
+                ratio = rollRatio,
+                barColor = colorForRatio(rollRatio),
+                detailNote = if (isZh) "加权 $wRollStr" else "Weighted $wRollStr",
+            ),
+        )
+    }
+
+    // 自动提炼「主要加分项」与「主要短板/扣分项」
+    val nonSynAxes = axes.filter { it.label != (if (isZh) "协同" else "Synergy") }
+    val bestAxis = nonSynAxes.maxByOrNull { it.ratio }
+    val worstAxis = nonSynAxes.minByOrNull { it.ratio }
+    val diagnosisText = buildString {
+        if (bd.synergyScore > 0) {
+            append(if (isZh) "✅ 词缀协同加分(+$synScoreInt)" else "✅ Affix synergy (+$synScoreInt)")
+        } else if (bestAxis != null && bestAxis.ratio >= 0.78f) {
+            append(if (isZh) "✅ 强项：${bestAxis.label} (${bestAxis.scoreText})" else "✅ Strength: ${bestAxis.label} (${bestAxis.scoreText})")
+        }
+        if (bd.synergyScore < 0) {
+            if (isNotEmpty()) append(" · ")
+            append(if (isZh) "⚠️ 词缀冲突扣分($synScoreInt)" else "⚠️ Affix conflict ($synScoreInt)")
+        } else if (worstAxis != null && worstAxis.ratio < 0.60f) {
+            if (isNotEmpty()) append(" · ")
+            append(if (isZh) "⚠️ 短板：${worstAxis.label} (${worstAxis.scoreText})" else "⚠️ Drag: ${worstAxis.label} (${worstAxis.scoreText})")
+        }
+        if (isEmpty()) {
+            append(if (isZh) "各维度表现均衡" else "Balanced across all dimensions")
+        }
+    }
+
+    val radarChartContent: @Composable () -> Unit = {
+        val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        val labelColor = MaterialTheme.colorScheme.onSurface.toArgb()
+        val subLabelColor = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(230.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val radius = (minOf(size.width, size.height) * 0.34f).coerceAtLeast(48f)
+                val n = axes.size
+                val startAngle = -Math.PI / 2.0
+
+                fun vertex(i: Int, frac: Float): Offset {
+                    val angle = startAngle + 2.0 * Math.PI * i / n
+                    return Offset(
+                        x = cx + (radius * frac * kotlin.math.cos(angle)).toFloat(),
+                        y = cy + (radius * frac * kotlin.math.sin(angle)).toFloat(),
+                    )
+                }
+
+                // 3 层正六边形参考网格（33% / 66% / 100%）
+                listOf(0.33f, 0.66f, 1.0f).forEach { ring ->
+                    val ringPath = Path()
+                    for (i in 0 until n) {
+                        val pt = vertex(i, ring)
+                        if (i == 0) ringPath.moveTo(pt.x, pt.y) else ringPath.lineTo(pt.x, pt.y)
+                    }
+                    ringPath.close()
+                    drawPath(ringPath, color = gridColor, style = Stroke(width = 1.dp.toPx()))
+                }
+                // 6 条径向轴线
+                for (i in 0 until n) {
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(cx, cy),
+                        end = vertex(i, 1.0f),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                }
+                // 数据多边形填充与描边
+                val polyPath = Path()
+                for (i in 0 until n) {
+                    val pt = vertex(i, axes[i].ratio.coerceIn(0.08f, 1.0f))
+                    if (i == 0) polyPath.moveTo(pt.x, pt.y) else polyPath.lineTo(pt.x, pt.y)
+                }
+                polyPath.close()
+                drawPath(polyPath, color = accent.copy(alpha = 0.24f))
+                drawPath(polyPath, color = accent, style = Stroke(width = 2.2.dp.toPx()))
+
+                // 各顶点高亮点（按强弱/扣分着色）
+                for (i in 0 until n) {
+                    val pt = vertex(i, axes[i].ratio.coerceIn(0.08f, 1.0f))
+                    drawCircle(color = axes[i].barColor, radius = 4.5.dp.toPx(), center = pt)
+                    drawCircle(color = Color.White, radius = 1.8.dp.toPx(), center = pt)
+                }
+
+                // 顶点标签 + 得分
+                val titlePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = labelColor
+                    textSize = 11.5f * density
+                    textAlign = android.graphics.Paint.Align.CENTER
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                }
+                val scorePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = subLabelColor
+                    textSize = 9.5f * density
+                    textAlign = android.graphics.Paint.Align.CENTER
+                }
+                for (i in 0 until n) {
+                    val angle = startAngle + 2.0 * Math.PI * i / n
+                    val cosA = kotlin.math.cos(angle).toFloat()
+                    val sinA = kotlin.math.sin(angle).toFloat()
+                    val labelDist = radius + 24.dp.toPx()
+                    val lx = cx + labelDist * cosA
+                    val ly = cy + labelDist * sinA
+                    drawContext.canvas.nativeCanvas.drawText(axes[i].label, lx, ly - 1.dp.toPx(), titlePaint)
+                    drawContext.canvas.nativeCanvas.drawText(axes[i].scoreText, lx, ly + 11.dp.toPx(), scorePaint)
+                }
+            }
+        }
+    }
+
+    val breakdownBarsContent: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = diagnosisText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+            axes.forEach { axis ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = axis.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = axis.detailNote,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                        Text(
+                            text = axis.scoreText,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = axis.barColor,
+                            softWrap = false,
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { axis.ratio.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(5.dp),
+                        color = axis.barColor,
+                        trackColor = axis.barColor.copy(alpha = 0.16f),
+                    )
+                }
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth(if (isLandscape) 0.90f else 0.94f)
+                .padding(vertical = 16.dp)
+                .rotateDialogWithDevice(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Surface(shape = RoundedCornerShape(6.dp), color = accent) {
+                            Text(
+                                text = rating.grade,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                        Text(
+                            text = if (isZh) "评分维度分析" else "Rating Radar Breakdown",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Text(
+                        text = "${rating.scorePercent.toInt()}/1000",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = accent,
+                    )
+                }
+
+                HorizontalDivider()
+
+                if (isLandscape) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) { radarChartContent() }
+                        Box(modifier = Modifier.weight(1.15f)) { breakdownBarsContent() }
+                    }
+                } else {
+                    radarChartContent()
+                    breakdownBarsContent()
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text(if (isZh) "关闭" else "Close")
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

@@ -80,7 +80,7 @@ internal fun MageDamageCalculatorCard(
         monsterLevel = monsterLvText.toIntOrNull()?.coerceIn(1, 9999) ?: defaultMonsterLv,
         element = element,
         ddTier = ddTier,
-        towerFloor = towerFloorText.toIntOrNull()?.coerceIn(0, 200) ?: 0,
+        towerFloor = towerFloorText.toIntOrNull()?.coerceIn(0, 999) ?: 0,
         imperiled = imperiled,
         isCrit = isCrit,
     )
@@ -156,7 +156,13 @@ internal fun MageDamageCalculatorCard(
                     OutlinedTextField(
                         value = towerFloorText,
                         onValueChange = { towerFloorText = it.filter { ch -> ch.isDigit() }.take(3) },
-                        label = { Text(if (isZh) "塔楼层数" else "Tower Floor") },
+                        label = {
+                            val floorVal = input.towerFloor
+                            val bonusSuffix = if (floorVal > 0) {
+                                " (+${String.format(Locale.US, "%.1f%%", floorVal * 0.1)})"
+                            } else ""
+                            Text((if (isZh) "塔楼层数" else "Tower Floor") + bonusSuffix)
+                        },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),

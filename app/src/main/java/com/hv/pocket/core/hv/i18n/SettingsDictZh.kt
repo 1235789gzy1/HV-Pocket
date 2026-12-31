@@ -336,17 +336,18 @@ object SettingsDictZh {
         "1101" to "sfus",     // FUS RO DAH
         "1111" to "sofc",     // Orbital Friendship Cannon
         // Weapon Skills
-        "2101" to "sbash",       // Shield Bash
-        "2102" to "svital",      // Vital Strike
-        "2103" to "smerciful",   // Merciful Blow
-        "2201" to "siris",       // Iris Strike
-        "2202" to "sbackstab",   // Backstab
-        "2203" to "sfrenzied",   // Frenzied Blows
+        "2101" to "sshieldbash", // Shield Bash (legacy/alt id)
+        "2102" to "svital",      // Vital Strike (legacy/alt id)
+        "2103" to "smerciful",   // Merciful Blow (legacy/alt id)
+        "2201" to "sshieldbash", // Shield Bash
+        "2202" to "svital",      // Vital Strike
+        "2203" to "smerciful",   // Merciful Blow
         "2301" to "scleave",     // Great Cleave
         "2302" to "srending",    // Rending Blow
         "2303" to "sshatter",    // Shatter Strike
-        "2401" to "sskyward",    // Skyward Sword
-        "2402" to "sconcussive", // Concussive Strike (alt)
+        "2401" to "siris",       // Iris Strike
+        "2402" to "sbackstab",   // Backstab
+        "2403" to "sfrenzy",     // Frenzied Blows
         "2501" to "sconcussive", // Concussive Strike
     )
 
@@ -393,12 +394,12 @@ object SettingsDictZh {
         "scan" to "sscan",
         "fus ro dah" to "sfus",
         "orbital friendship cannon" to "sofc",
-        "shield bash" to "sbash",
+        "shield bash" to "sshieldbash",
         "vital strike" to "svital",
         "merciful blow" to "smerciful",
         "iris strike" to "siris",
         "backstab" to "sbackstab",
-        "frenzied blows" to "sfrenzied",
+        "frenzied blows" to "sfrenzy",
         "great cleave" to "scleave",
         "rending blow" to "srending",
         "shatter strike" to "sshatter",
@@ -408,8 +409,9 @@ object SettingsDictZh {
 
     fun spellIconUrl(spellId: String, spellName: String = ""): String? {
         if (spellId == "0" || spellId.isBlank()) return null
-        val key = spellIconKeyById[spellId.trim()]
-            ?: spellIconKeyByName[spellName.trim().lowercase()]
+        // 优先按技能英文名精确匹配（避免武器战技 ID 错位张冠李戴），无名称时再按 ID 回退
+        val key = spellName.trim().lowercase().takeIf { it.isNotEmpty() }?.let { spellIconKeyByName[it] }
+            ?: spellIconKeyById[spellId.trim()]
             ?: return null
         return "https://hentaiverse.org/y/a/$key.png"
     }

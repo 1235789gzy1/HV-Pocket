@@ -651,9 +651,8 @@ object LoadoutAdvisorEngine {
             currentIds[slot] = cur?.candidate?.equipId ?: -1L
         }
 
-        // 先评估当前穿戴作为锚点基线（用于精准计算每套候选的 输出/生存/循环 相对增减百分比）
+        // 先评估当前穿戴（用于展示相对当前穿戴的 输出/生存/循环 增减百分比）
         val currentRaw = evaluateRawMetrics(currentArr, config, currentIds)
-        val currentSummary = buildSetSummary(currentRaw, currentRaw, config)
 
         // 1. 构造合法主副手对（尊重槽位锁定）
         val weaponPairs = buildWeaponPairs(
@@ -691,6 +690,21 @@ object LoadoutAdvisorEngine {
             }
         }
 
+        // 用候选池自身的首选组合作为「跨套装一致的归一化锚点」：
+        // 避免在空白 SET 2（裸体基线 0 分）下所有方案的输出/生存全触及 100 分天花板而退化为只比负重/循环，
+        // 从而确保在 SET 1 与空白 SET 2 上给出完全一致的推荐配装与排序！
+        val poolAnchorArr = arrayOfNulls<AnalyzedCandidate>(8).apply {
+            val firstPair = weaponPairs.firstOrNull()
+            this[1] = firstPair?.first
+            this[2] = firstPair?.second
+            for (slot in 3..7) {
+                this[slot] = armorPools[slot].firstOrNull()
+            }
+        }
+        val poolAnchorHasGear = (1..7).any { poolAnchorArr[it] != null }
+        val scoreRef = if (poolAnchorHasGear) evaluateRawMetrics(poolAnchorArr, config, currentIds) else currentRaw
+        val currentSummary = buildSetSummary(currentRaw, scoreRef, currentRaw, config)
+
         // 3. 穷举或宽束全局搜索（避免贪心局部最优导致断 3 件套或跌破 PF/命中线）
         var comboCount = weaponPairs.size.toLong()
         for (slot in 3..7) {
@@ -714,7 +728,7 @@ object LoadoutAdvisorEngine {
                                 work[6] = a6
                                 for (a7 in armorPools[7]) {
                                     work[7] = a7
-                                    val sum = buildSetSummary(evaluateRawMetrics(work, config, currentIds), currentRaw, config)
+                                    val sum = buildSetSummary(evaluateRawMetrics(work, config, currentIds), scoreRef, currentRaw, config)
                                     evaluated++
                                     if (topBuffer.size < 16 || sum.totalScore > topBuffer.last().second.totalScore) {
                                         topBuffer += work.copyOf() to sum
@@ -736,7 +750,7 @@ object LoadoutAdvisorEngine {
                 for (partial in beam) {
                     for (item in armorPools[slot]) {
                         val arr = partial.copyOf().apply { this[slot] = item }
-                        val sc = buildSetSummary(evaluateRawMetrics(arr, config, currentIds), currentRaw, config).totalScore
+                        val sc = buildSetSummary(evaluateRawMetrics(arr, config, currentIds), scoreRef, currentRaw, config).totalScore
                         evaluated++
                         next += arr to sc
                     }
@@ -747,7 +761,7 @@ object LoadoutAdvisorEngine {
                     .map { it.first }
             }
             beam.take(16).forEach { arr ->
-                topBuffer += arr to buildSetSummary(evaluateRawMetrics(arr, config, currentIds), currentRaw, config)
+                topBuffer += arr to buildSetSummary(evaluateRawMetrics(arr, config, currentIds), scoreRef, currentRaw, config)
             }
             topBuffer.sortByDescending { it.second.totalScore }
         }
@@ -805,7 +819,7 @@ object LoadoutAdvisorEngine {
         }
         val refRaw = evaluateRawMetrics(refArr, config, refIds)
         val candRaw = evaluateRawMetrics(candArr, config, refIds)
-        return buildSetSummary(refRaw, refRaw, config) to buildSetSummary(candRaw, refRaw, config)
+        return buildSetSummary(refRaw, refRaw, refRaw, config) to buildSetSummary(candRaw, refRaw, refRaw, config)
     }
 
     // ─── Layer 1：单件解析、硬约束过滤与候选池初筛分 ─────────────────────────────
@@ -1396,20 +1410,29 @@ object LoadoutAdvisorEngine {
         )
     }
 
-    /** 将三维真实推演结果相对当前穿戴归一化为可解释的综合分（避免重复计分，同时兼容现穿实战与满强胚子）。 */
+    /**
+     * 将三维真实推演结果归一化为可解释的综合分：
+     * - `scoreRef`：跨套装一致的候选池锚点（防止空白套装裸体基线导致输出/生存全触及 100 分天花板）；
+     * - `deltaRef`：玩家当前实际穿戴（用于展示 `+X.X%` 相对提升百分比）。
+     */
     private fun buildSetSummary(
         m: RawEvalMetrics,
-        ref: RawEvalMetrics,
+        scoreRef: RawEvalMetrics,
+        deltaRef: RawEvalMetrics,
         config: AdvisorConfig,
     ): SetSummary {
         val sc = config.scenario
-        val dpsRatio = (m.dpsRaw / max(1.0, ref.dpsRaw)).coerceIn(0.2, 4.0)
-        val survRatio = (m.survivalRaw / max(1.0, ref.survivalRaw)).coerceIn(0.2, 4.0)
-        val cycRatio = (m.cycleRaw / max(1.0, ref.cycleRaw)).coerceIn(0.2, 4.0)
+        val dpsRatio = (m.dpsRaw / max(1.0, scoreRef.dpsRaw)).coerceIn(0.2, 4.0)
+        val survRatio = (m.survivalRaw / max(1.0, scoreRef.survivalRaw)).coerceIn(0.2, 4.0)
+        val cycRatio = (m.cycleRaw / max(1.0, scoreRef.cycleRaw)).coerceIn(0.2, 4.0)
 
-        val dpsDeltaPct = round1((dpsRatio - 1.0) * 100.0)
-        val survDeltaPct = round1((survRatio - 1.0) * 100.0)
-        val cycDeltaPct = round1((cycRatio - 1.0) * 100.0)
+        val dpsDeltaRatio = (m.dpsRaw / max(1.0, deltaRef.dpsRaw)).coerceIn(0.2, 4.0)
+        val survDeltaRatio = (m.survivalRaw / max(1.0, deltaRef.survivalRaw)).coerceIn(0.2, 4.0)
+        val cycDeltaRatio = (m.cycleRaw / max(1.0, deltaRef.cycleRaw)).coerceIn(0.2, 4.0)
+
+        val dpsDeltaPct = round1((dpsDeltaRatio - 1.0) * 100.0)
+        val survDeltaPct = round1((survDeltaRatio - 1.0) * 100.0)
+        val cycDeltaPct = round1((cycDeltaRatio - 1.0) * 100.0)
 
         // 对数边际缩放：当前穿戴对应 70.0 基准点，+25% 提升约 +9.5 分，-25% 下降约 -12 分
         val dpsIdx = (70.0 + ln(dpsRatio) * 42.0).coerceIn(10.0, 100.0)

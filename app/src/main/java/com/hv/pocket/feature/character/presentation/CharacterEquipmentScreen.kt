@@ -98,6 +98,14 @@ import com.hv.pocket.feature.character.data.EquipmentSlotItem
 import com.hv.pocket.feature.character.data.EquipmentStatScaler
 import com.hv.pocket.feature.character.data.ScaledStatDisplay
 import com.hv.pocket.feature.character.data.StatHighlightTone
+import com.hv.pocket.feature.character.domain.GearAbilityConsistencyChecker.GearAbilityConsistencyReport
+import com.hv.pocket.feature.character.domain.SmartAbilitySwitchCoordinator
+import com.hv.pocket.feature.character.domain.SmartAbilitySwitchCoordinator.SmartAbilityProgress
+import com.hv.pocket.feature.character.domain.SmartAbilitySwitchCoordinator.SmartAbilitySwitchResult
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.Button
 import kotlinx.coroutines.delay
 
 /**
@@ -121,6 +129,7 @@ fun CharacterEquipmentScreen(navController: NavController) {
 
     LaunchedEffect(Unit) {
         viewModel.ensureLoaded()
+        viewModel.recheckAbilityConsistency()
     }
 
     LaunchedEffect(equipmentDirty) {
@@ -134,6 +143,7 @@ fun CharacterEquipmentScreen(navController: NavController) {
     val overviewPage by viewModel.overviewPage.collectAsState()
     var showCombatStats by remember { mutableStateOf(false) }
     var showMageCalculator by remember { mutableStateOf(false) }
+    var showSmartSwitchConfirm by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -240,6 +250,17 @@ fun CharacterEquipmentScreen(navController: NavController) {
                             page.sets.getOrNull(idx)?.let { viewModel.switchEquipmentSet(it.setNumber) }
                         },
                         scrollable = page.sets.size > 4,
+                    )
+                }
+
+                // Gear <-> Abilities consistency warning banner
+                state.abilityConsistencyReport?.takeIf { it.hasMismatches }?.let { report ->
+                    GearAbilityMismatchBanner(
+                        report = report,
+                        isZh = isZh,
+                        afterLoadoutApply = false,
+                        onGoToAbilities = { navController.navigate(Screen.CharacterAbilities.route) },
+                        onSmartConfigure = { showSmartSwitchConfirm = true },
                     )
                 }
 
@@ -350,6 +371,27 @@ fun CharacterEquipmentScreen(navController: NavController) {
             onDismiss = { viewModel.dismissDetailSheet() },
         )
     }
+
+    // Gear <-> Abilities smart switch dialogs
+    SmartAbilitySwitchDialogs(
+        showConfirm = showSmartSwitchConfirm,
+        onDismissConfirm = { showSmartSwitchConfirm = false },
+        onConfirmRun = {
+            showSmartSwitchConfirm = false
+            viewModel.runSmartAbilitySwitch()
+        },
+        report = state.abilityConsistencyReport,
+        isIsekai = state.currentWorldIsIsekai,
+        activeSet = state.page?.activeSet ?: 1,
+        progress = state.smartSwitchProgress,
+        result = state.smartSwitchResult,
+        onDismissResult = { viewModel.dismissSmartSwitchResult() },
+        onGoToAbilities = {
+            viewModel.dismissSmartSwitchResult()
+            navController.navigate(Screen.CharacterAbilities.route)
+        },
+        isZh = isZh,
+    )
 }
 
 @Composable
@@ -1283,4 +1325,417 @@ private fun translateMetaLine(raw: String, language: String): String {
     val key = HvDictionary.equipTerm(parts[0].trim(), language)
     val value = HvDictionary.equipTerm(parts[1].trim(), language)
     return "$key: $value"
+}
+
+/**
+ * 装备 ↔ 技能一致性警告卡片（供装备页与一键换装页共用）。
+ * 当护甲套装（需至少 3 件同系护甲）或武器流派与当前已槽位技能不匹配时醒目提示，支持一键跳转技能页。
+ */
+@Composable
+internal fun GearAbilityMismatchBanner(
+    report: GearAbilityConsistencyReport,
+    isZh: Boolean,
+    afterLoadoutApply: Boolean,
+    onGoToAbilities: () -> Unit,
+    onSmartConfigure: (() -> Unit)? = null,
+) {
+    if (!report.hasMismatches) return
+    val warnAccent = Color(0xFFF59E0B)
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = warnAccent.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, warnAccent.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.WarningAmber,
+                    contentDescription = null,
+                    tint = warnAccent,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = if (isZh) {
+                        if (afterLoadoutApply) {
+                            "换装后检测到 ${report.mismatches.size} 项技能已失效"
+                        } else {
+                            "技能与当前装备不匹配（${report.mismatches.size} 项已失效）"
+                        }
+                    } else {
+                        if (afterLoadoutApply) {
+                            "${report.mismatches.size} equipped abilities are inactive after swap"
+                        } else {
+                            "Abilities mismatch current gear (${report.mismatches.size} inactive)"
+                        }
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = warnAccent,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            report.mismatches.forEach { m ->
+                Text(
+                    text = if (isZh) {
+                        "• ${m.abilityNameZh}（${m.abilityNameEn}）：需${m.requiredCategoryZh}，当前为${m.currentGearZh}"
+                    } else {
+                        "• ${m.abilityNameEn}: requires ${m.requiredCategoryEn}, currently ${m.currentGearEn}"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+
+            Text(
+                text = if (isZh) {
+                    "提示：可开启游戏设置中的「独立技能配置」，让每套装备（SET 1/2/3）拥有各自独立的技能搭配，互不覆盖。"
+                } else {
+                    "Tip: Enable Per-Set Abilities in Game Settings so each Equipment Set keeps its own ability bar."
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (onSmartConfigure != null) {
+                    Button(
+                        onClick = onSmartConfigure,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isZh) "一键智能配置" else "Smart Configure",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = onGoToAbilities,
+                    modifier = if (onSmartConfigure == null) Modifier.fillMaxWidth() else Modifier,
+                ) {
+                    Text(
+                        text = if (isZh) "前往技能页 ▸" else "Abilities ▸",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 智能槽位技能切换全流程弹窗（确认提示 → 实时步骤进度 → 迁移/替换结果报告）。
+ */
+@Composable
+internal fun SmartAbilitySwitchDialogs(
+    showConfirm: Boolean,
+    onDismissConfirm: () -> Unit,
+    onConfirmRun: () -> Unit,
+    report: GearAbilityConsistencyReport?,
+    isIsekai: Boolean,
+    activeSet: Int,
+    progress: SmartAbilityProgress?,
+    result: SmartAbilitySwitchResult?,
+    onDismissResult: () -> Unit,
+    onGoToAbilities: () -> Unit,
+    isZh: Boolean,
+) {
+    val worldLabel = if (isZh) {
+        SmartAbilitySwitchCoordinator.worldLabelZh(isIsekai)
+    } else {
+        SmartAbilitySwitchCoordinator.worldLabelEn(isIsekai)
+    }
+
+    // 1. 确认弹窗
+    if (showConfirm && progress == null) {
+        AlertDialog(
+            onDismissRequest = onDismissConfirm,
+            title = {
+                Text(
+                    text = if (isZh) "✨ 智能配置独立技能" else "✨ Smart Per-Set Abilities",
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = if (isZh) {
+                                "锁定操作环境：$worldLabel · 装备套装 SET $activeSet"
+                            } else {
+                                "Locked Target: $worldLabel · Equipment SET $activeSet"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+
+                    Text(
+                        text = if (isZh) {
+                            "检测到当前装备与已槽位技能不一致。你可以开启游戏设置里的「独立技能配置」，让不同装备套装各自保存独立技能栏。点击「一键配置」后将自动执行："
+                        } else {
+                            "Your equipped abilities do not match your current gear. Enabling Per-Set Abilities lets each Equipment Set keep its own ability bar. Proceeding will:"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+
+                    Text(
+                        text = if (isZh) {
+                            "1. 检查并开启当前世界的「独立技能配置」（完整保留其余游戏设置）；\n" +
+                                "2. 迁移原技能栏中的兼容技能到当前套装；\n" +
+                                "3. 仅使用【已解锁】的目标护甲/武器技能替换失效槽位。"
+                        } else {
+                            "1. Enable Per-Set Abilities (eqs_ability) in this world while preserving all other settings;\n" +
+                                "2. Copy compatible abilities from your original setup;\n" +
+                                "3. Replace mismatched slots ONLY using already-unlocked target abilities."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = if (isZh) {
+                                "🛡️ 安全承诺：全程绝不消耗技能点（不会自动加点或洗点）。若目标分支尚未解锁，将自动跳过并保留原状，由你自行决定是否前往技能页加点。"
+                            } else {
+                                "🛡️ Safety: Zero AP will be spent (no auto-unlock or reset). Unlearned target trees are safely skipped."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        )
+                    }
+
+                    if (report != null && report.hasMismatches) {
+                        HorizontalDivider()
+                        Text(
+                            text = if (isZh) "待处理冲突技能（${report.mismatches.size} 项）：" else "Mismatched abilities (${report.mismatches.size}):",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        report.mismatches.forEach { m ->
+                            Text(
+                                text = if (isZh) "• ${m.abilityNameZh} → 需适配 ${m.currentGearZh}" else "• ${m.abilityNameEn} → ${m.currentGearEn}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = onConfirmRun) {
+                    Text(if (isZh) "一键配置" else "Configure Now")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissConfirm) {
+                    Text(if (isZh) "暂不处理" else "Cancel")
+                }
+            },
+        )
+    }
+
+    // 2. 实时步骤进度弹窗（不可中途误点关闭，防止半途中断）
+    if (progress != null) {
+        val progWorld = if (isZh) {
+            SmartAbilitySwitchCoordinator.worldLabelZh(progress.isIsekai)
+        } else {
+            SmartAbilitySwitchCoordinator.worldLabelEn(progress.isIsekai)
+        }
+        AlertDialog(
+            onDismissRequest = { /* 执行中禁止误触关闭 */ },
+            title = {
+                Text(
+                    text = if (isZh) "正在智能配置技能…" else "Configuring Abilities…",
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "$progWorld · SET ${progress.activeSet} (${progress.stepIndex}/${progress.totalSteps})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    LinearProgressIndicator(
+                        progress = { (progress.stepIndex.toFloat() / progress.totalSteps.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = if (isZh) progress.titleZh else progress.titleEn,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    val detail = if (isZh) progress.detailZh else progress.detailEn
+                    if (detail.isNotBlank()) {
+                        Text(
+                            text = detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+        )
+    }
+
+    // 3. 完成结果报告弹窗
+    if (result != null) {
+        val resWorld = if (isZh) {
+            SmartAbilitySwitchCoordinator.worldLabelZh(result.isIsekai)
+        } else {
+            SmartAbilitySwitchCoordinator.worldLabelEn(result.isIsekai)
+        }
+        AlertDialog(
+            onDismissRequest = onDismissResult,
+            title = {
+                Text(
+                    text = if (!result.success) {
+                        if (isZh) "智能配置未能完成" else "Configuration Failed"
+                    } else {
+                        if (isZh) "✅ 智能配置已完成" else "✅ Configuration Complete"
+                    },
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "$resWorld · SET ${result.activeSet}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (!result.success) {
+                        Text(
+                            text = result.errorMessage ?: if (isZh) "未知错误" else "Unknown error",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    } else {
+                        val settingLine = when {
+                            result.enabledIndependentSetting ->
+                                if (isZh) "• 已开启游戏设置「独立技能配置」" else "• Enabled Per-Set Abilities in settings"
+                            result.alreadyIndependentSetting ->
+                                if (isZh) "• 游戏设置「独立技能配置」已处于开启状态" else "• Per-Set Abilities was already enabled"
+                            else -> null
+                        }
+                        settingLine?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+
+                        if (result.migratedCount > 0) {
+                            Text(
+                                text = if (isZh) {
+                                    "• 已迁移 ${result.migratedCount} 个原兼容技能到当前套装"
+                                } else {
+                                    "• Migrated ${result.migratedCount} compatible abilities"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+
+                        if (result.replacedPairs.isNotEmpty()) {
+                            Text(
+                                text = if (isZh) "• 已替换 ${result.replacedPairs.size} 项已解锁技能：" else "• Replaced ${result.replacedPairs.size} unlocked abilities:",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            result.replacedPairs.forEach { p ->
+                                Text(
+                                    text = if (isZh) "   ${p.fromZh} → ${p.toZh}" else "   ${p.fromEn} → ${p.toEn}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF0AB844),
+                                )
+                            }
+                        }
+
+                        if (result.skippedNotUnlocked.isNotEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFFF59E0B).copy(alpha = 0.14f),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = if (isZh) {
+                                            "以下 ${result.skippedNotUnlocked.size} 项因目标分支尚未解锁，已跳过（未消耗技能点）："
+                                        } else {
+                                            "${result.skippedNotUnlocked.size} slot(s) skipped (target tree not unlocked, 0 AP spent):"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFF59E0B),
+                                    )
+                                    result.skippedNotUnlocked.forEach { sk ->
+                                        Text(
+                                            text = if (isZh) "• ${sk.abilityZh}（缺少已解锁的${sk.targetCategoryZh}技能）" else "• ${sk.abilityEn} (no unlocked ${sk.targetCategoryEn} ability)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (result.skippedNotUnlocked.isNotEmpty() || !result.success) {
+                    Button(onClick = onGoToAbilities) {
+                        Text(if (isZh) "前往技能页" else "Go to Abilities")
+                    }
+                } else {
+                    Button(onClick = onDismissResult) {
+                        Text(if (isZh) "完成" else "Done")
+                    }
+                }
+            },
+            dismissButton = {
+                if (result.skippedNotUnlocked.isNotEmpty() || !result.success) {
+                    TextButton(onClick = onDismissResult) {
+                        Text(if (isZh) "关闭" else "Close")
+                    }
+                }
+            },
+        )
+    }
 }

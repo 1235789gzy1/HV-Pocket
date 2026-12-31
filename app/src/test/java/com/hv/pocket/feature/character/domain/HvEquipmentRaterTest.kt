@@ -29,7 +29,7 @@ class HvEquipmentRaterTest {
 
     @Test
     fun peerlessArcticRedwoodOfDestructionHighRollMatchesThousandScale() {
-        // 千分制：Staff:Redwood Staff(220) + Arctic(140) + Destruction(180) + Peerless(140) + 100% Roll(230) = 910 -> S+
+        // 千分制：Staff:Redwood Staff(220) + Arctic(140) + Destruction(180) + Peerless(140) + 100% Roll(230) + Arctic+Destruction(+80) = 990 -> S+
         val r = HvEquipmentRater.rate(
             detail(
                 name = "Peerless Arctic Redwood Staff of Destruction",
@@ -40,7 +40,8 @@ class HvEquipmentRaterTest {
         )
         assertNotNull(r)
         assertEquals("S+", r!!.grade)
-        assertEquals(910.0, r.scorePercent, 1.0)
+        assertEquals(990.0, r.scorePercent, 1.0)
+        assertEquals(80.0, r.breakdown!!.synergyScore, 0.1)
         assertEquals(100.0, r.avgRollPercent!!, 0.1)
     }
 

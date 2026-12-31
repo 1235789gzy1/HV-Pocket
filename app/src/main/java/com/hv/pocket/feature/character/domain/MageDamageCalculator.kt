@@ -446,7 +446,7 @@ object MageDamageCalculator {
         equipPage: CharacterEquipmentPage? = null,
     ): CalcResult {
         val mlv = input.monsterLevel.coerceIn(1, 9999)
-        val floor = input.towerFloor.coerceIn(0, 200)
+        val floor = input.towerFloor.coerceIn(0, 999)
         val elem = if (input.element == MageElement.AUTO) {
             detectPrimaryElement(snapshot, equipPage)
         } else {
@@ -466,10 +466,10 @@ object MageDamageCalculator {
         // 反抵抗 = PF * 100% (上限 100%，实际抵抗绕过按 HV 机制缩放)
         val counterResistPct = min(100.0, pf * 100.0)
 
-        // 2. 怪物抵抗与穿抗所需 MACC
+        // 2. 怪物抵抗与穿抗所需 MACC（由怪物等级与种族决定，不受玩家塔楼层数加成影响）
         val monsterResist = mlv * input.monsterClass.resistMult
-        // 穿抗（压到 1% 最低抵抗率）所需 MACC 近似 = 怪物抵抗 * (1 + 0.032) 随塔层微调
-        val requiredMacc = monsterResist * (1.0319 + floor * 0.0004)
+        // 穿抗（压到 1% 最低抵抗率）所需 MACC 近似 = 怪物抵抗 * 1.0319
+        val requiredMacc = monsterResist * 1.0319
         val playerMacc = snapshot.magicAccuracy
         val maccPassed = playerMacc >= requiredMacc
 
@@ -489,9 +489,8 @@ object MageDamageCalculator {
         val rawElemMit = input.monsterClass.elemMit[elem] ?: 0.0
         val effElemMitPct = (rawElemMit - impElemDrop - elemMitReductionPct).coerceIn(-50.0, 90.0)
 
-        // 4. 估算怪物血量（含塔楼层数倍率）
-        val towerHpMult = 1.0 + floor * 0.015
-        val monsterHp = ((220.0 * mlv + 0.18 * mlv * mlv) * input.monsterClass.hpMult * towerHpMult)
+        // 4. 估算怪物血量（由怪物等级与种族决定）
+        val monsterHp = ((220.0 * mlv + 0.18 * mlv * mlv) * input.monsterClass.hpMult)
             .roundToInt()
             .coerceAtLeast(1)
 
@@ -503,8 +502,11 @@ object MageDamageCalculator {
             max(100.0, 60.0 + snapshot.intelligence * 2.2 + snapshot.wisdom * 0.6)
         }
         val elemBonus = snapshot.elementBonusPct[elem] ?: 0.0
+        // 异世界塔楼通关层数加成：每成功攀爬 1 层获得 +0.1% 伤害加成
+        val towerDamageMult = 1.0 + floor * 0.001
         val totalBonusMult = (1.0 + (snapshot.spellDamageBonusPct + elemBonus) / 100.0) *
             (1.0 + input.ddTier.bonusPercent / 100.0) *
+            towerDamageMult *
             (1.0 + pf * 0.35)
         val mitMult = (1.0 - effMagicMitPct / 100.0) * (1.0 - effElemMitPct / 100.0)
         val critMult = if (input.isCrit) snapshot.magicCritDamageMult else 1.0

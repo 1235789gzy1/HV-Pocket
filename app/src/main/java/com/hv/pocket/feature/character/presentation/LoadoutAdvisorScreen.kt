@@ -66,11 +66,14 @@ import com.hv.pocket.core.hv.HvDictionary
 import com.hv.pocket.core.ui.layout.LocalIsLandscape
 import com.hv.pocket.core.ui.components.EquipmentStyledName
 import com.hv.pocket.feature.character.data.EquipmentDetail
+import com.hv.pocket.feature.character.data.EquipmentSlotItem
+import com.hv.pocket.feature.character.domain.GearAbilityConsistencyChecker
 import com.hv.pocket.feature.character.domain.LoadoutAdvisorEngine.BuildProfile
 import com.hv.pocket.feature.character.domain.LoadoutAdvisorEngine.BuildRecommendation
 import com.hv.pocket.feature.character.domain.LoadoutAdvisorEngine.ContentScenario
 import com.hv.pocket.feature.character.domain.LoadoutAdvisorEngine.EvaluationMode
 import com.hv.pocket.feature.character.domain.LoadoutAdvisorEngine.LoadoutPlan
+import com.hv.pocket.navigation.Screen
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -86,9 +89,23 @@ fun LoadoutAdvisorScreen(
     var pendingApplyPlan by remember { mutableStateOf<LoadoutPlan?>(null) }
     var comparePair by remember { mutableStateOf<Pair<EquipmentDetail, EquipmentDetail>?>(null) }
     var inspectDetail by remember { mutableStateOf<EquipmentDetail?>(null) }
+    var showSmartSwitchConfirm by remember { mutableStateOf(false) }
+    var promptedAfterApply by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.ensureScanned()
+        viewModel.recheckAbilityConsistency()
+    }
+    LaunchedEffect(state.justAppliedGear, state.abilityConsistencyReport) {
+        if (state.justAppliedGear) {
+            navController.previousBackStackEntry?.savedStateHandle?.set("equipment_dirty", true)
+            if (!promptedAfterApply && state.abilityConsistencyReport?.hasMismatches == true) {
+                promptedAfterApply = true
+                showSmartSwitchConfirm = true
+            }
+        } else {
+            promptedAfterApply = false
+        }
     }
     LaunchedEffect(state.statusMessage, state.errorMessage) {
         val msg = state.errorMessage ?: state.statusMessage
@@ -187,6 +204,19 @@ fun LoadoutAdvisorScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    )
+                }
+            }
+
+            // 0.5 装备 ↔ 技能一致性警告（特别是换装切换轻甲/重甲/布甲或武器流派后，旧技能将失效）
+            state.abilityConsistencyReport?.takeIf { it.hasMismatches }?.let { report ->
+                item(key = "ability_mismatch_warning") {
+                    GearAbilityMismatchBanner(
+                        report = report,
+                        isZh = isZh,
+                        afterLoadoutApply = state.justAppliedGear,
+                        onGoToAbilities = { navController.navigate(Screen.CharacterAbilities.route) },
+                        onSmartConfigure = { showSmartSwitchConfirm = true },
                     )
                 }
             }
@@ -434,27 +464,117 @@ fun LoadoutAdvisorScreen(
 
     pendingApplyPlan?.let { plan ->
         val changedCount = plan.summary.changedSlotCount
+        val eqPage = state.equipPage
+        val availableSets = eqPage?.sets?.map { it.setNumber }?.distinct()?.sorted().orEmpty()
+        val currentSet = eqPage?.activeSet ?: 1
+
+        // 检测该方案是否与当前穿戴的护甲套装或武器流派不同（例如轻甲单手 → 重甲单手，或单手 → 双手/法杖）
+        val isDifferentStyle = remember(plan, eqPage) {
+            val curSlots = eqPage?.slots.orEmpty()
+            val (curArmor, curArmorCounts) = GearAbilityConsistencyChecker.detectActiveArmorSet(curSlots)
+            val curWeapon = GearAbilityConsistencyChecker.detectActiveWeaponStyle(curSlots)
+            val planSlots = plan.slots.entries.mapNotNull { (logicalSlot, cand) ->
+                if (cand == null) return@mapNotNull null
+                EquipmentSlotItem(
+                    slotId = LoadoutAdvisorViewModel.defaultHvSlotId(logicalSlot),
+                    slotName = cand.slotName,
+                    itemName = cand.name,
+                    equipId = cand.equipId,
+                    inlineDetail = cand.detail,
+                )
+            }
+            val (planArmor, _) = GearAbilityConsistencyChecker.detectActiveArmorSet(planSlots)
+            val planWeapon = GearAbilityConsistencyChecker.detectActiveWeaponStyle(planSlots)
+            val armorDiff = curArmorCounts.values.sum() > 0 &&
+                planArmor != GearAbilityConsistencyChecker.ActiveArmorSet.MIXED_OR_NONE &&
+                planArmor != curArmor
+            val weaponDiff = curWeapon != GearAbilityConsistencyChecker.ActiveWeaponStyle.NONE &&
+                planWeapon != GearAbilityConsistencyChecker.ActiveWeaponStyle.NONE &&
+                planWeapon != curWeapon
+            armorDiff || weaponDiff
+        }
+
+        val alternateSet = availableSets.firstOrNull { it != currentSet }
+        val defaultTargetSet = if (isDifferentStyle && alternateSet != null) alternateSet else currentSet
+        var selectedTargetSet by remember(plan, currentSet) { mutableStateOf(defaultTargetSet) }
+
         AlertDialog(
             onDismissRequest = { pendingApplyPlan = null },
             title = { Text(if (isZh) "确认一键换装" else "Confirm Apply Loadout") },
             text = {
-                Text(
-                    if (isZh) {
-                        "将依次提交更换 $changedCount 个槽位的装备，并自动刷新角色装备页。确定执行吗？"
-                    } else {
-                        "This will update $changedCount slot(s) and refresh your equipment page. Proceed?"
-                    },
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (isZh) {
+                            if (selectedTargetSet != currentSet) {
+                                "将自动切换到备用套装 SET $selectedTargetSet 并穿戴该方案装备，保留 SET $currentSet 原封不动。"
+                            } else {
+                                "将在当前套装 SET $currentSet 上更换 $changedCount 个槽位的装备，并自动刷新角色装备页。"
+                            }
+                        } else {
+                            if (selectedTargetSet != currentSet) {
+                                "Will switch to SET $selectedTargetSet and equip this loadout while keeping SET $currentSet untouched."
+                            } else {
+                                "This will update $changedCount slot(s) on SET $currentSet and refresh your equipment page."
+                            }
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+
+                    if (availableSets.size > 1) {
+                        Text(
+                            text = if (isZh) "应用到目标套装：" else "Apply to Equipment Set:",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            availableSets.forEach { setNum ->
+                                val isCur = setNum == currentSet
+                                val isRecommendedAlt = isDifferentStyle && setNum == alternateSet
+                                val label = when {
+                                    isCur -> if (isZh) "SET $setNum (当前)" else "SET $setNum (Current)"
+                                    isRecommendedAlt -> if (isZh) "SET $setNum (推荐备用)" else "SET $setNum (Recommended)"
+                                    else -> "SET $setNum"
+                                }
+                                FilterChip(
+                                    selected = selectedTargetSet == setNum,
+                                    onClick = { selectedTargetSet = setNum },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                )
+                            }
+                        }
+                        if (isDifferentStyle && alternateSet != null) {
+                            Text(
+                                text = if (isZh) {
+                                    "💡 检测到该方案与当前流派/护甲系不同，已预选备用套装 SET $alternateSet（换装后可一键配置独立技能）。"
+                                } else {
+                                    "💡 Different armor/weapon style detected—pre-selected SET $alternateSet so SET $currentSet stays intact."
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
             },
             confirmButton = {
                 Button(
                     onClick = {
+                        val chosenSet = selectedTargetSet
                         pendingApplyPlan = null
                         navController.previousBackStackEntry?.savedStateHandle?.set("equipment_dirty", true)
-                        viewModel.applyPlan(plan, isZh)
+                        viewModel.applyPlan(plan, isZh, targetSetNumber = chosenSet)
                     },
                 ) {
-                    Text(if (isZh) "确认更换" else "Apply")
+                    Text(
+                        if (isZh) {
+                            if (selectedTargetSet != currentSet) "切至 SET $selectedTargetSet 并穿戴" else "确认更换"
+                        } else {
+                            if (selectedTargetSet != currentSet) "Switch to SET $selectedTargetSet & Apply" else "Apply"
+                        },
+                    )
                 }
             },
             dismissButton = {
@@ -464,6 +584,26 @@ fun LoadoutAdvisorScreen(
             },
         )
     }
+
+    SmartAbilitySwitchDialogs(
+        showConfirm = showSmartSwitchConfirm,
+        onDismissConfirm = { showSmartSwitchConfirm = false },
+        onConfirmRun = {
+            showSmartSwitchConfirm = false
+            viewModel.runSmartAbilitySwitch()
+        },
+        report = state.abilityConsistencyReport,
+        isIsekai = state.currentWorldIsIsekai,
+        activeSet = state.equipPage?.activeSet ?: 1,
+        progress = state.smartSwitchProgress,
+        result = state.smartSwitchResult,
+        onDismissResult = { viewModel.dismissSmartSwitchResult() },
+        onGoToAbilities = {
+            viewModel.dismissSmartSwitchResult()
+            navController.navigate(Screen.CharacterAbilities.route)
+        },
+        isZh = isZh,
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
     private val pendingEquipDeepLink = MutableStateFlow<Pair<Long, String>?>(null)
     private val pendingEnterEncounter = MutableStateFlow(false)
     private val pendingOpenMailToken = MutableStateFlow(0L)
+    private val pendingNavigateRoute = MutableStateFlow<Pair<String, Long>?>(null)
     private val isInPipModeFlow = MutableStateFlow(false)
 
     /** 供 BattleScreen 在 Android 8~11 上注册切后台自动进小窗回调（Android 12+ 由 setAutoEnterEnabled 接管）。 */
@@ -120,6 +121,7 @@ class MainActivity : ComponentActivity() {
         parseEquipDeepLink(intent)?.let { pendingEquipDeepLink.value = it }
         consumeEncounterIntent(intent)
         consumeOpenMailIntent(intent)
+        consumeNavigateRouteIntent(intent)
         consumeSwitchWorldIntent(intent)
         enableEdgeToEdge()
         requestNotificationPermissionIfNeeded()
@@ -144,6 +146,7 @@ class MainActivity : ComponentActivity() {
             val deepLink by pendingEquipDeepLink.collectAsStateWithLifecycle()
             val enterEncounter by pendingEnterEncounter.collectAsStateWithLifecycle()
             val openMailToken by pendingOpenMailToken.collectAsStateWithLifecycle()
+            val navigateRouteReq by pendingNavigateRoute.collectAsStateWithLifecycle()
             val isInPipMode by isInPipModeFlow.collectAsStateWithLifecycle()
 
             val useCameraRotation = currentPrefs.landscapeRotationMode == "camera"
@@ -230,6 +233,8 @@ class MainActivity : ComponentActivity() {
                         onConsumeEnterEncounter = { pendingEnterEncounter.value = false },
                         pendingOpenMailToken = openMailToken,
                         onConsumeOpenMail = { pendingOpenMailToken.value = 0L },
+                        pendingNavigateRoute = navigateRouteReq,
+                        onConsumeNavigateRoute = { pendingNavigateRoute.value = null },
                     )
                 }
             }
@@ -259,6 +264,7 @@ class MainActivity : ComponentActivity() {
         parseEquipDeepLink(intent)?.let { pendingEquipDeepLink.value = it }
         consumeEncounterIntent(intent)
         consumeOpenMailIntent(intent)
+        consumeNavigateRouteIntent(intent)
         consumeSwitchWorldIntent(intent)
     }
 
@@ -295,6 +301,17 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(HvNotificationManager.EXTRA_ENTER_ENCOUNTER, false) == true) {
             intent.removeExtra(HvNotificationManager.EXTRA_ENTER_ENCOUNTER)
             pendingEnterEncounter.value = true
+        }
+    }
+
+    private fun consumeNavigateRouteIntent(intent: Intent?) {
+        val route = intent?.getStringExtra(HvNotificationManager.EXTRA_NAVIGATE_ROUTE)?.takeIf { it.isNotBlank() }
+        if (route != null) {
+            intent.removeExtra(HvNotificationManager.EXTRA_NAVIGATE_ROUTE)
+            if (intent.action == HvNotificationManager.ACTION_OPEN_ROUTE) {
+                intent.action = Intent.ACTION_MAIN
+            }
+            pendingNavigateRoute.value = route to System.nanoTime()
         }
     }
 

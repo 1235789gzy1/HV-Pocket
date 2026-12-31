@@ -7,6 +7,10 @@ import com.hv.pocket.core.network.HvHttpClient
 import com.hv.pocket.feature.character.data.AbilityCategoryTab
 import com.hv.pocket.feature.character.data.CharacterAbilitiesPage
 import com.hv.pocket.feature.character.data.CharacterSubPagesParser
+import com.hv.pocket.feature.character.domain.SmartAbilitySwitchCoordinator
+import com.hv.pocket.feature.character.domain.SmartAbilitySwitchCoordinator.CrossSetSyncMeta
+import com.hv.pocket.feature.character.domain.SmartAbilitySwitchCoordinator.CrossSetSyncResult
+import com.hv.pocket.feature.character.domain.SmartAbilitySwitchCoordinator.SmartAbilityProgress
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -28,6 +32,12 @@ data class CharacterAbilitiesUiState(
     val spriteSheets: Map<String, ImageBitmap> = emptyMap(),
     val errorMessage: String? = null,
     val statusMessage: String? = null,
+    // 独立技能配置下的「一键同步通用技能到其他套装」
+    val syncMeta: CrossSetSyncMeta? = null,
+    val showSyncPrompt: Boolean = false,
+    val syncPromptReasonName: String? = null,
+    val syncProgress: SmartAbilityProgress? = null,
+    val syncResult: CrossSetSyncResult? = null,
 )
 
 @HiltViewModel
@@ -35,6 +45,8 @@ class CharacterAbilitiesViewModel @Inject constructor(
     private val httpClient: HvHttpClient,
     private val parser: CharacterSubPagesParser,
     private val spriteRepository: com.hv.pocket.feature.character.data.AbilitySpriteRepository,
+    private val equippedAbilitiesCache: com.hv.pocket.feature.character.data.EquippedAbilitiesCache,
+    private val smartAbilitySwitchCoordinator: SmartAbilitySwitchCoordinator,
 ) : ViewModel() {
 
     private val spriteCache = ConcurrentHashMap<String, ImageBitmap>()
@@ -44,6 +56,77 @@ class CharacterAbilitiesViewModel @Inject constructor(
 
     init {
         refresh()
+        refreshSyncMetaAsync()
+    }
+
+    private fun refreshSyncMetaAsync() {
+        viewModelScope.launch {
+            val meta = runCatching { smartAbilitySwitchCoordinator.loadCrossSetSyncMeta() }.getOrNull()
+            if (meta != null) {
+                _uiState.update { it.copy(syncMeta = meta) }
+            }
+        }
+    }
+
+    /** 仅当在独立技能模式下「改动了非护甲/非武器精通的通用技能槽位」时触发轻量同步提醒（升级技能绝不触发）。 */
+    private fun maybeTriggerSyncPrompt(changedAbilityNameEn: String?) {
+        val meta = _uiState.value.syncMeta ?: return
+        if (!meta.canSyncOtherSets) return
+        if (!changedAbilityNameEn.isNullOrBlank() && smartAbilitySwitchCoordinator.isArmorOrWeaponAbility(changedAbilityNameEn)) {
+            return
+        }
+        _uiState.update {
+            it.copy(
+                showSyncPrompt = true,
+                syncPromptReasonName = changedAbilityNameEn?.takeIf { n -> n.isNotBlank() },
+            )
+        }
+    }
+
+    fun openSyncDialogManually() {
+        if (_uiState.value.syncMeta?.canSyncOtherSets != true) return
+        _uiState.update { it.copy(showSyncPrompt = true, syncPromptReasonName = null) }
+    }
+
+    fun dismissSyncPrompt() {
+        _uiState.update { it.copy(showSyncPrompt = false, syncPromptReasonName = null) }
+    }
+
+    fun dismissSyncResult() {
+        _uiState.update { it.copy(syncResult = null) }
+    }
+
+    fun executeSyncToOtherSets(
+        targetSets: List<Int>,
+        skipArmorAbilities: Boolean,
+        skipWeaponAbilities: Boolean,
+    ) {
+        val st = _uiState.value
+        val meta = st.syncMeta ?: return
+        if (st.syncProgress != null || targetSets.isEmpty()) return
+        val sourceSlots = st.page.slots
+        if (sourceSlots.isEmpty()) return
+
+        _uiState.update { it.copy(showSyncPrompt = false, syncPromptReasonName = null) }
+        viewModelScope.launch {
+            val result = smartAbilitySwitchCoordinator.syncGeneralAbilitiesToOtherSets(
+                sourceSlots = sourceSlots,
+                sourceSet = meta.activeSet,
+                targetSets = targetSets,
+                lockedIsIsekai = meta.isIsekai,
+                skipArmorAbilities = skipArmorAbilities,
+                skipWeaponAbilities = skipWeaponAbilities,
+                onProgress = { prog ->
+                    _uiState.update { it.copy(syncProgress = prog) }
+                },
+            )
+            _uiState.update {
+                it.copy(
+                    syncProgress = null,
+                    syncResult = result,
+                )
+            }
+        }
     }
 
     fun refresh(url: String = _uiState.value.currentUrl) {
@@ -168,6 +251,8 @@ class CharacterAbilitiesViewModel @Inject constructor(
             }
             val afterEquip = withContext(Dispatchers.Default) { parser.parseAbilities(equipRes.body, url) }
             recordObservedAbilityIds(afterEquip)
+            val equippedName = afterEquip.slots.firstOrNull { it.slotId == slotId }?.name
+                ?: afterEquip.abilities.firstOrNull { it.id == abilityId }?.name
             _uiState.update {
                 it.copy(
                     isSubmitting = false,
@@ -177,28 +262,37 @@ class CharacterAbilitiesViewModel @Inject constructor(
                 )
             }
             loadMissingSpriteSheets(afterEquip)
+            maybeTriggerSyncPrompt(equippedName)
         }
     }
 
     /** 装备技能到指定同色槽位（#form_equipslot -> equip_slot + equip_ability） */
     fun equipAbility(abilityId: String, slotId: String) {
         if (_uiState.value.isSubmitting || abilityId.isBlank() || slotId.isBlank()) return
+        val abilityName = _uiState.value.page.abilities.firstOrNull { it.id == abilityId }?.name
         submitPost(
-            mapOf(
+            params = mapOf(
                 "equip_slot" to slotId,
                 "equip_ability" to abilityId,
             ),
+            onSuccess = { parsed ->
+                val resolved = parsed.slots.firstOrNull { it.slotId == slotId }?.name?.takeIf { it.isNotBlank() }
+                    ?: abilityName
+                maybeTriggerSyncPrompt(resolved)
+            },
         )
     }
 
     /** 从指定槽位卸下技能（#form_equipslot -> equip_slot + equip_ability=0） */
     fun unequipSlot(slotId: String) {
         if (_uiState.value.isSubmitting || slotId.isBlank()) return
+        val removedName = _uiState.value.page.slots.firstOrNull { it.slotId == slotId }?.name
         submitPost(
-            mapOf(
+            params = mapOf(
                 "equip_slot" to slotId,
                 "equip_ability" to "0",
             ),
+            onSuccess = { maybeTriggerSyncPrompt(removedName) },
         )
     }
 
@@ -303,6 +397,7 @@ class CharacterAbilitiesViewModel @Inject constructor(
     }
 
     private fun recordObservedAbilityIds(page: CharacterAbilitiesPage) {
+        viewModelScope.launch { equippedAbilitiesCache.updateFromPage(page) }
         page.abilities.forEach { ab ->
             if (ab.name.isNotBlank() && ab.id.isNotBlank()) {
                 observedAbilityIds[ab.name.trim().lowercase()] = ab.id
@@ -313,6 +408,7 @@ class CharacterAbilitiesViewModel @Inject constructor(
     private fun submitPost(
         params: Map<String, String>,
         fallbackMessage: ((CharacterAbilitiesPage) -> String?)? = null,
+        onSuccess: ((CharacterAbilitiesPage) -> Unit)? = null,
     ) {
         val url = _uiState.value.currentUrl
         viewModelScope.launch {
@@ -334,6 +430,7 @@ class CharacterAbilitiesViewModel @Inject constructor(
                     )
                 }
                 loadMissingSpriteSheets(parsed)
+                onSuccess?.invoke(parsed)
             }
         }
     }

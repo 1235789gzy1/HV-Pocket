@@ -244,6 +244,8 @@ class NewsMonitorManager @Inject constructor(
         return if (parser.isEnteredBattle(result.body, result.finalUrl)) {
             // 遭遇战固定发生在主世界：锁定本场战斗的世界，避免后续战斗请求被改写到异世界。
             battleWorldSession.enter(isekai = false)
+            // 已从应用内或通知成功进入遭遇战：立即消除旧的遭遇战通知
+            notificationManager.clearEncounterNotification()
             // 标记本场为遭遇战，战斗结束后立即自动拉取新的遭遇战 key（实现连打两场）
             pendingPostEncounterRefresh.set(true)
             EncounterEnterResult.EnteredBattle(result.finalUrl, result.body)
@@ -288,6 +290,8 @@ class NewsMonitorManager @Inject constructor(
      * 使玩家在打完一场后可立刻连打下一场。
      */
     fun onBattleFinished() {
+        // 遭遇战结算完成时兜底消除旧通知（若后续查到新遭遇战 key 会重新发新通知）
+        notificationManager.clearEncounterNotification()
         if (pendingPostEncounterRefresh.compareAndSet(true, false)) {
             scope.launch {
                 Timber.i("Encounter battle finished; immediately checking news.php for next encounter key")

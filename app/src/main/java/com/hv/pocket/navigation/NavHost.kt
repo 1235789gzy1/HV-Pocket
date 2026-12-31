@@ -180,6 +180,8 @@ fun HentaiverseNavHost(
     onConsumeEnterEncounter: () -> Unit = {},
     pendingOpenMailToken: Long = 0L,
     onConsumeOpenMail: () -> Unit = {},
+    pendingNavigateRoute: Pair<String, Long>? = null,
+    onConsumeNavigateRoute: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
@@ -269,6 +271,21 @@ fun HentaiverseNavHost(
         onConsumeOpenMail()
         if (curRoute != Screen.BazaarMoogleMail.route) {
             navController.navigate(Screen.BazaarMoogleMail.route) {
+                launchSingleTop = true
+            }
+        }
+    }
+
+    // 各类功能通知（怪物实验室送礼 / 训练完成 / 彩票开奖等）点击直达对应页面
+    LaunchedEffect(pendingNavigateRoute, currentDestination?.route, inBattle) {
+        val req = pendingNavigateRoute ?: return@LaunchedEffect
+        val curRoute = currentDestination?.route ?: return@LaunchedEffect
+        if (curRoute == Screen.Start.route || curRoute == Screen.Login.route || curRoute == Screen.Onboarding.route) {
+            return@LaunchedEffect
+        }
+        onConsumeNavigateRoute()
+        if (!inBattle && curRoute != req.first) {
+            navController.navigate(req.first) {
                 launchSingleTop = true
             }
         }

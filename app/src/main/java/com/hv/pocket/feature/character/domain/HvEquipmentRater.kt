@@ -57,14 +57,65 @@ object HvEquipmentRater {
         "Flimsy" to 0.15,
     )
 
-    /** 词缀协同分值修正（千分制直接分值：满配同系 +80，异系冲突 -250）。 */
+    /** 词缀协同分值修正（千分制直接分值：满配 BiS 协同 +80，优质协同 +40~+60，异系冲突 -250）。 */
     private val SYNERGIES: Map<String, Double> = mapOf(
+        // 同系双元素法杖 BiS (+80)
         "Fiery+Surtr" to 80.0,
         "Arctic+Niflheim" to 80.0,
         "Shocking+Mjolnir" to 80.0,
         "Tempestuous+Freyr" to 80.0,
         "Hallowed+Heimdall" to 80.0,
         "Demonic+Fenrir" to 80.0,
+        // 六系法杖双乘区 BiS：元素/神圣/黑暗前缀 + 毁灭(基础魔伤×EDB) (+80)
+        "Fiery+Destruction" to 80.0,
+        "Arctic+Destruction" to 80.0,
+        "Shocking+Destruction" to 80.0,
+        "Tempestuous+Destruction" to 80.0,
+        "Hallowed+Destruction" to 80.0,
+        "Demonic+Destruction" to 80.0,
+        // 元素/神圣/黑暗法杖 + 熟练度/专注优质协同 (+50 ~ +55)
+        "Fiery+Elementalist" to 55.0,
+        "Arctic+Elementalist" to 55.0,
+        "Shocking+Elementalist" to 55.0,
+        "Tempestuous+Elementalist" to 55.0,
+        "Hallowed+Heaven-sent" to 55.0,
+        "Demonic+Demon-fiend" to 55.0,
+        "Fiery+Focus" to 50.0,
+        "Arctic+Focus" to 50.0,
+        "Shocking+Focus" to 50.0,
+        "Tempestuous+Focus" to 50.0,
+        // 物理 / 虚空武器 BiS 协同 (+40 ~ +80)
+        "Ethereal+Slaughter" to 80.0,
+        "Ethereal+Balance" to 60.0,
+        "Ethereal+Battlecaster" to 45.0,
+        "Savage+Slaughter" to 80.0,
+        "Savage+Balance" to 55.0,
+        "Agile+Slaughter" to 40.0,
+        "Agile+Balance" to 40.0,
+        "Agile+Nimble" to 40.0,
+        // 布甲 / 盾牌主流协同 (+45 ~ +60)
+        "Radiant+Surtr" to 60.0,
+        "Radiant+Niflheim" to 60.0,
+        "Radiant+Mjolnir" to 60.0,
+        "Radiant+Freyr" to 60.0,
+        "Radiant+Heimdall" to 60.0,
+        "Radiant+Fenrir" to 60.0,
+        "Radiant+Elementalist" to 55.0,
+        "Radiant+Heaven-sent" to 55.0,
+        "Radiant+Demon-fiend" to 55.0,
+        "Mystic+Surtr" to 45.0,
+        "Mystic+Niflheim" to 45.0,
+        "Mystic+Mjolnir" to 45.0,
+        "Mystic+Freyr" to 45.0,
+        "Mystic+Heimdall" to 45.0,
+        "Mystic+Fenrir" to 45.0,
+        "Charged+Surtr" to 45.0,
+        "Charged+Niflheim" to 45.0,
+        "Charged+Mjolnir" to 45.0,
+        "Charged+Freyr" to 45.0,
+        "Shielding+Barrier" to 50.0,
+        "Reinforced+Barrier" to 50.0,
+        // 异系冲突重度扣分 (-250)
         "Shocking+Fenrir" to -250.0,
         "Tempestuous+Fenrir" to -250.0,
         "Fiery+Fenrir" to -250.0,
@@ -83,15 +134,13 @@ object HvEquipmentRater {
         "Demonic+Freyr" to -250.0,
         "Hallowed+Fenrir" to -250.0,
         "Demonic+Heimdall" to -250.0,
+        // 次级错配扣分 (-50 ~ -120)
         "Hallowed+Focus" to -50.0,
         "Demonic+Focus" to -50.0,
         "Charged+Heimdall" to -120.0,
         "Charged+Fenrir" to -120.0,
         "Charged+Heaven-sent" to -100.0,
         "Charged+Demon-fiend" to -100.0,
-        "Savage+Slaughter" to 80.0,
-        "Savage+Balance" to 55.0,
-        "Agile+Slaughter" to 40.0,
     )
 
     private val KNOWN_PREFIXES: List<String> = listOf(

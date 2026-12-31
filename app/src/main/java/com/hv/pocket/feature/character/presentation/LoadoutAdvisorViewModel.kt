@@ -8,7 +8,13 @@ import com.hv.pocket.feature.character.data.CharacterOverviewRepository
 import com.hv.pocket.feature.character.data.DynEquipData
 import com.hv.pocket.feature.character.data.EquipSlotSelectionPage
 import com.hv.pocket.feature.character.data.EquipmentParser
+import com.hv.pocket.feature.character.data.EquippedAbilitiesCache
 import com.hv.pocket.feature.character.data.EquippedGearCache
+import com.hv.pocket.feature.character.domain.GearAbilityConsistencyChecker
+import com.hv.pocket.feature.character.domain.GearAbilityConsistencyChecker.GearAbilityConsistencyReport
+import com.hv.pocket.feature.character.domain.SmartAbilitySwitchCoordinator
+import com.hv.pocket.feature.character.domain.SmartAbilitySwitchCoordinator.SmartAbilityProgress
+import com.hv.pocket.feature.character.domain.SmartAbilitySwitchCoordinator.SmartAbilitySwitchResult
 import com.hv.pocket.feature.character.domain.LoadoutAdvisorEngine
 import com.hv.pocket.feature.character.domain.LoadoutAdvisorEngine.AdvisorConfig
 import com.hv.pocket.feature.character.domain.LoadoutAdvisorEngine.AdvisorOutput
@@ -48,6 +54,11 @@ data class LoadoutAdvisorUiState(
     val recommendations: List<BuildRecommendation> = emptyList(),
     val config: AdvisorConfig = AdvisorConfig(),
     val output: AdvisorOutput? = null,
+    val abilityConsistencyReport: GearAbilityConsistencyReport? = null,
+    val currentWorldIsIsekai: Boolean = false,
+    val smartSwitchProgress: SmartAbilityProgress? = null,
+    val smartSwitchResult: SmartAbilitySwitchResult? = null,
+    val justAppliedGear: Boolean = false,
     val errorMessage: String? = null,
     val statusMessage: String? = null,
 )
@@ -57,6 +68,8 @@ class LoadoutAdvisorViewModel @Inject constructor(
     private val httpClient: HvHttpClient,
     private val parser: EquipmentParser,
     private val equippedGearCache: EquippedGearCache,
+    private val equippedAbilitiesCache: EquippedAbilitiesCache,
+    private val smartAbilitySwitchCoordinator: SmartAbilitySwitchCoordinator,
     private val overviewRepository: CharacterOverviewRepository,
 ) : ViewModel() {
 
@@ -134,7 +147,9 @@ class LoadoutAdvisorViewModel @Inject constructor(
                     )
                 }
 
-                if (!slot.isUnavailable) {
+                // 副手槽位（logicalSlot == 2）在空主手、双手武器或法杖状态下会被 HV 页面标为 Unavailable，
+                // 但直接请求 ?s=Character&ss=eq&equip_slot=2 仍可获取盾牌与副手武器候选，绝不能跳过！
+                if (!slot.isUnavailable || logicalSlot == 2) {
                     val url = slot.clickUrl ?: "$EQUIP_URL&equip_slot=${slot.slotId}"
                     val res = runCatching { httpClient.get(url) }.getOrNull()
                     if (res != null && res.isSuccess) {
@@ -143,6 +158,9 @@ class LoadoutAdvisorViewModel @Inject constructor(
                         if (picker.isLoggedIn) {
                             pickersBySlot[logicalSlot] = picker
                             picker.candidates.forEach { cand ->
+                                // 严格以当前激活套装槽位实际穿戴的 equipId 判断是否「当前已穿戴」；
+                                // 不能用 || cand.isEquipped（HV 候选列表里 🗡️ 标记包含其他套装 1/2/3 已穿戴的装备，
+                                // 否则切到第 2 套装备时会把第 1 套的装备误认成第 2 套当前穿戴导致换装错乱）。
                                 val isCur = slot.equipId != null && cand.equipId == slot.equipId
                                 slotCandidates += SlotCandidate(
                                     slotId = logicalSlot,
@@ -152,7 +170,7 @@ class LoadoutAdvisorViewModel @Inject constructor(
                                     name = cand.name,
                                     quality = cand.quality,
                                     detail = cand.inlineDetail,
-                                    isCurrentlyEquipped = isCur || cand.isEquipped,
+                                    isCurrentlyEquipped = isCur,
                                     isUnavailable = cand.name.trimStart().startsWith("▲"),
                                 )
                             }
@@ -188,10 +206,64 @@ class LoadoutAdvisorViewModel @Inject constructor(
                     isComputing = true,
                     recommendations = recs,
                     config = syncedConfig,
+                    justAppliedGear = false,
                 )
             }
+            checkAbilityConsistencyAsync(eqPage)
             runAdviseAsync(syncedConfig)
         }
+    }
+
+    fun recheckAbilityConsistency(forceFetchAbilities: Boolean = false) {
+        val currentPage = _uiState.value.equipPage ?: return
+        checkAbilityConsistencyAsync(currentPage, forceFetchAbilities)
+    }
+
+    private fun checkAbilityConsistencyAsync(
+        eqPage: CharacterEquipmentPage,
+        forceFetch: Boolean = false,
+    ) {
+        if (!eqPage.isLoggedIn || eqPage.slots.isEmpty()) return
+        viewModelScope.launch {
+            val isIsekai = smartAbilitySwitchCoordinator.currentIsIsekai()
+            val abilitySlots = runCatching { equippedAbilitiesCache.getOrFetch(force = forceFetch) }.getOrNull()
+                ?: return@launch
+            val report = GearAbilityConsistencyChecker.check(eqPage.slots, abilitySlots)
+            _uiState.update {
+                it.copy(
+                    abilityConsistencyReport = report,
+                    currentWorldIsIsekai = isIsekai,
+                )
+            }
+        }
+    }
+
+    /** 一键智能配置独立技能槽位（全程锁定当前世界，绝不消耗技能点）。 */
+    fun runSmartAbilitySwitch() {
+        val currentPage = _uiState.value.equipPage ?: return
+        if (_uiState.value.smartSwitchProgress != null) return
+        viewModelScope.launch {
+            val lockedIsIsekai = smartAbilitySwitchCoordinator.currentIsIsekai()
+            val result = smartAbilitySwitchCoordinator.execute(
+                equipmentPage = currentPage,
+                lockedIsIsekai = lockedIsIsekai,
+                onProgress = { prog ->
+                    _uiState.update { it.copy(smartSwitchProgress = prog) }
+                },
+            )
+            _uiState.update {
+                it.copy(
+                    smartSwitchProgress = null,
+                    smartSwitchResult = result,
+                    abilityConsistencyReport = result.updatedReport ?: it.abilityConsistencyReport,
+                    currentWorldIsIsekai = lockedIsIsekai,
+                )
+            }
+        }
+    }
+
+    fun dismissSmartSwitchResult() {
+        _uiState.update { it.copy(smartSwitchResult = null) }
     }
 
     private fun buildBaseline(
@@ -399,57 +471,103 @@ class LoadoutAdvisorViewModel @Inject constructor(
         _uiState.update { it.copy(errorMessage = null, statusMessage = null) }
     }
 
-    fun applyPlan(plan: LoadoutPlan, isZh: Boolean) {
+    fun applyPlan(plan: LoadoutPlan, isZh: Boolean, targetSetNumber: Int? = null) {
         if (_uiState.value.isApplying || _uiState.value.isScanning) return
-        val curSlots = _uiState.value.equipPage?.slots.orEmpty()
-            .mapIndexed { idx, s -> toLogicalSlot(s.slotId, s.slotName, idx) to s }
-            .toMap()
-
-        data class SlotStep(val logicalSlot: Int, val targetEquipId: Long?)
-        val steps = mutableListOf<SlotStep>()
-
-        val curOff = curSlots[2]?.equipId
-        val targetOff = plan.slots[2]?.equipId
-        if (targetOff == null && curOff != null) {
-            steps += SlotStep(2, null)
-        }
-        val curMain = curSlots[1]?.equipId
-        val targetMain = plan.slots[1]?.equipId
-        if (targetMain != null && targetMain != curMain) {
-            steps += SlotStep(1, targetMain)
-        }
-        if (targetOff != null && targetOff != curOff) {
-            steps += SlotStep(2, targetOff)
-        }
-        for (logicalSlot in 3..7) {
-            val curId = curSlots[logicalSlot]?.equipId
-            val targetId = plan.slots[logicalSlot]?.equipId
-            if (targetId != null && targetId != curId) {
-                steps += SlotStep(logicalSlot, targetId)
-            }
-        }
-
-        if (steps.isEmpty()) {
-            _uiState.update {
-                it.copy(statusMessage = if (isZh) "当前穿戴已与该方案完全一致" else "Current gear already matches this plan")
-            }
-            return
-        }
+        val initialEquipPage = _uiState.value.equipPage ?: return
+        val resolvedTargetSet = targetSetNumber ?: initialEquipPage.activeSet
+        val needSwitchSet = resolvedTargetSet != initialEquipPage.activeSet
 
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     isApplying = true,
                     applyDone = 0,
-                    applyTotal = steps.size,
+                    applyTotal = 7,
                     errorMessage = null,
                     statusMessage = null,
                 )
             }
+
+            // 1. 若用户选择了其他装备套装槽位（如在 SET 1 上把新流派放到 SET 2），先切换到目标套装
+            val activeEquipPage = if (needSwitchSet) {
+                val swParams = LinkedHashMap(initialEquipPage.setFormHiddenInputs)
+                swParams["equip_set"] = resolvedTargetSet.toString()
+                val swRes = httpClient.postForm(EQUIP_URL, swParams)
+                if (!swRes.isSuccess) {
+                    _uiState.update {
+                        it.copy(isApplying = false, errorMessage = swRes.errorMessage ?: "HTTP ${swRes.statusCode}")
+                    }
+                    return@launch
+                }
+                val swDyn = fetchDynMap(swRes.body)
+                val swParsed = parser.parseEquipmentPage(swRes.body, swDyn)
+                if (!swParsed.isLoggedIn) {
+                    _uiState.update { it.copy(isApplying = false, isLoggedIn = false) }
+                    return@launch
+                }
+                equippedGearCache.updateFromEquipmentPage(swParsed)
+                swParsed
+            } else {
+                initialEquipPage
+            }
+
+            val curSlots = activeEquipPage.slots
+                .mapIndexed { idx, s -> toLogicalSlot(s.slotId, s.slotName, idx) to s }
+                .toMap()
+
+            data class SlotStep(val logicalSlot: Int, val targetEquipId: Long?)
+            val steps = mutableListOf<SlotStep>()
+
+            val curMain = curSlots[1]?.equipId
+            val curOff = curSlots[2]?.equipId
+            val targetMain = plan.slots[1]?.equipId
+            val targetOff = plan.slots[2]?.equipId
+            // 若目标主手当前正穿在副手（如双持主副手互换），必须先卸下副手释放该装备 ID，否则 HV 服务端会拒绝同套双槽穿戴同一件物品
+            val needPreUnequipOff = (targetOff == null && curOff != null) ||
+                (targetMain != null && targetMain == curOff)
+            if (needPreUnequipOff) {
+                steps += SlotStep(2, null)
+            }
+            if (targetMain != null && targetMain != curMain) {
+                steps += SlotStep(1, targetMain)
+            }
+            if (targetOff != null && (targetOff != curOff || needPreUnequipOff)) {
+                steps += SlotStep(2, targetOff)
+            }
+            for (logicalSlot in 3..7) {
+                val curId = curSlots[logicalSlot]?.equipId
+                val targetId = plan.slots[logicalSlot]?.equipId
+                if (targetId != null && targetId != curId) {
+                    steps += SlotStep(logicalSlot, targetId)
+                }
+            }
+
+            if (steps.isEmpty()) {
+                _uiState.update {
+                    it.copy(
+                        isApplying = false,
+                        equipPage = activeEquipPage,
+                        statusMessage = if (isZh) {
+                            "SET $resolvedTargetSet 当前穿戴已与该方案完全一致"
+                        } else {
+                            "SET $resolvedTargetSet already matches this plan"
+                        },
+                    )
+                }
+                return@launch
+            }
+
+            _uiState.update { it.copy(applyDone = 0, applyTotal = steps.size) }
+
             var applied = 0
             for (step in steps) {
                 val hvSlotId = cachedHvSlotIdByLogical[step.logicalSlot] ?: defaultHvSlotId(step.logicalSlot)
-                val picker = cachedSlotPickers[step.logicalSlot] ?: run {
+                // 切换套装后重新获取目标槽位表单，确保隐藏字段与目标套装完全一致
+                val picker = if (!needSwitchSet) {
+                    cachedSlotPickers[step.logicalSlot]
+                } else {
+                    null
+                } ?: run {
                     val res = runCatching { httpClient.get("$EQUIP_URL&equip_slot=$hvSlotId") }.getOrNull()
                     res?.takeIf { it.isSuccess }?.let { parser.parseSlotSelectionPage(it.body, hvSlotId, emptyMap()) }
                 }
@@ -494,22 +612,40 @@ class LoadoutAdvisorViewModel @Inject constructor(
                     val recomputed = withContext(Dispatchers.Default) {
                         LoadoutAdvisorEngine.advise(cachedCandidatesBySlot, updatedCfg)
                     }
+                    val lockedIsIsekai = smartAbilitySwitchCoordinator.currentIsIsekai()
+                    val abilitySlots = runCatching { equippedAbilitiesCache.getOrFetch(force = needSwitchSet) }.getOrNull()
+                    val consistencyReport = abilitySlots?.let {
+                        GearAbilityConsistencyChecker.check(parsed.slots, it)
+                    }
                     _uiState.update {
                         it.copy(
                             equipPage = parsed,
                             recommendations = recs,
                             config = updatedCfg,
                             output = recomputed,
+                            abilityConsistencyReport = consistencyReport ?: it.abilityConsistencyReport,
+                            currentWorldIsIsekai = lockedIsIsekai,
+                            justAppliedGear = true,
                         )
                     }
                 }
             }
             runCatching { overviewRepository.refreshCharacter() }
 
+            val mismatchCount = _uiState.value.abilityConsistencyReport?.mismatches?.size ?: 0
+            val setTag = if (needSwitchSet) "SET $resolvedTargetSet " else ""
             _uiState.update {
                 it.copy(
                     isApplying = false,
-                    statusMessage = if (isZh) "已一键更换 $applied 件装备！" else "Applied $applied gear changes!",
+                    statusMessage = if (mismatchCount > 0) {
+                        if (isZh) {
+                            "已在 ${setTag}更换 $applied 件装备，检测到 $mismatchCount 项技能与新装备不匹配！"
+                        } else {
+                            "Applied $applied changes to ${setTag.trim()}, $mismatchCount abilities mismatch!"
+                        }
+                    } else {
+                        if (isZh) "已在 ${setTag}一键更换 $applied 件装备！" else "Applied $applied gear changes to ${setTag.trim()}!"
+                    },
                 )
             }
         }

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -60,6 +61,7 @@ import com.hv.pocket.feature.character.data.AbilityCategoryTab
 import com.hv.pocket.feature.character.data.AbilityEntry
 import com.hv.pocket.feature.character.data.AbilitySlotEntry
 import com.hv.pocket.feature.character.data.AbilitySlotType
+import com.hv.pocket.feature.character.domain.SmartAbilitySwitchCoordinator
 
 private val SLOT_RED = Color(0xFFC62828)
 private val SLOT_GREEN = Color(0xFF2E7D32)
@@ -321,6 +323,44 @@ fun CharacterAbilitiesScreen(navController: NavController) {
                                             Spacer(Modifier.width(4.dp))
                                             Text(stringResource(R.string.sub_ab_reset_all_btn), style = MaterialTheme.typography.labelSmall)
                                         }
+                                    }
+                                }
+                            }
+
+                            // 独立技能模式下的常驻「同步到其他套装」入口
+                            val syncMeta = state.syncMeta
+                            if (syncMeta != null && syncMeta.canSyncOtherSets) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = if (isZh) {
+                                            "独立技能已开启 · 当前 SET ${syncMeta.activeSet}"
+                                        } else {
+                                            "Per-Set Abilities ON · SET ${syncMeta.activeSet}"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    FilledTonalButton(
+                                        onClick = { viewModel.openSyncDialogManually() },
+                                        enabled = !state.isSubmitting && state.syncProgress == null,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.heightIn(min = 30.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Sync,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = if (isZh) "同步到其他套装" else "Sync Other Sets",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
                                     }
                                 }
                             }
@@ -684,6 +724,283 @@ fun CharacterAbilitiesScreen(navController: NavController) {
             },
             confirmButton = {
                 TextButton(onClick = { pendingEquipAbility = null }) { Text(stringResource(R.string.sub_cancel)) }
+            },
+        )
+    }
+
+    // 独立技能模式下的「一键同步通用技能到其他套装」弹窗组（确认/进度/结果）
+    CrossSetAbilitySyncDialogs(
+        syncMeta = state.syncMeta,
+        showPrompt = state.showSyncPrompt,
+        reasonAbilityNameEn = state.syncPromptReasonName,
+        progress = state.syncProgress,
+        result = state.syncResult,
+        language = language,
+        isZh = isZh,
+        onDismissPrompt = { viewModel.dismissSyncPrompt() },
+        onConfirmSync = { targets, skipArmor, skipWeapon ->
+            viewModel.executeSyncToOtherSets(targets, skipArmor, skipWeapon)
+        },
+        onDismissResult = { viewModel.dismissSyncResult() },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CrossSetAbilitySyncDialogs(
+    syncMeta: SmartAbilitySwitchCoordinator.CrossSetSyncMeta?,
+    showPrompt: Boolean,
+    reasonAbilityNameEn: String?,
+    progress: SmartAbilitySwitchCoordinator.SmartAbilityProgress?,
+    result: SmartAbilitySwitchCoordinator.CrossSetSyncResult?,
+    language: String,
+    isZh: Boolean,
+    onDismissPrompt: () -> Unit,
+    onConfirmSync: (targetSets: List<Int>, skipArmor: Boolean, skipWeapon: Boolean) -> Unit,
+    onDismissResult: () -> Unit,
+) {
+    // 1. 同步选项与确认弹窗
+    if (showPrompt && syncMeta != null && syncMeta.canSyncOtherSets && progress == null) {
+        var selectedTargets by remember(syncMeta) { mutableStateOf(syncMeta.otherSets.toSet()) }
+        var skipArmor by remember { mutableStateOf(true) }
+        var skipWeapon by remember { mutableStateOf(true) }
+
+        val worldLabel = if (isZh) {
+            SmartAbilitySwitchCoordinator.worldLabelZh(syncMeta.isIsekai)
+        } else {
+            SmartAbilitySwitchCoordinator.worldLabelEn(syncMeta.isIsekai)
+        }
+
+        AlertDialog(
+            onDismissRequest = onDismissPrompt,
+            title = {
+                Text(
+                    text = if (isZh) "🔄 同步通用技能到其他套装" else "🔄 Sync General Abilities",
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = if (isZh) {
+                                "锁定环境：$worldLabel · 当前来源 SET ${syncMeta.activeSet}"
+                            } else {
+                                "Locked: $worldLabel · Source SET ${syncMeta.activeSet}"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+
+                    if (!reasonAbilityNameEn.isNullOrBlank()) {
+                        val displayAb = AbilityDictZh.displayName(reasonAbilityNameEn, language)
+                        Text(
+                            text = if (isZh) {
+                                "你刚调整了通用技能「$displayAb」，是否顺手同步到其他装备套装？"
+                            } else {
+                                "You just updated \"$displayAb\". Sync general abilities to other sets?"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    } else {
+                        Text(
+                            text = if (isZh) {
+                                "将当前 SET ${syncMeta.activeSet} 的通用技能同步到所选套装，自动保留目标套装原有的装备精通技能。"
+                            } else {
+                                "Sync general abilities from SET ${syncMeta.activeSet} to selected sets while preserving their armor/weapon masteries."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+
+                    Text(
+                        text = if (isZh) "同步目标套装：" else "Target sets:",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        syncMeta.otherSets.forEach { setNum ->
+                            val selected = setNum in selectedTargets
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    selectedTargets = if (selected) selectedTargets - setNum else selectedTargets + setNum
+                                },
+                                label = { Text("SET $setNum", style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { skipArmor = !skipArmor },
+                    ) {
+                        Checkbox(checked = skipArmor, onCheckedChange = { skipArmor = it })
+                        Text(
+                            text = if (isZh) "跳过护甲精通技能（保留目标布/轻/重甲技能）" else "Skip armor masteries (Cloth/Light/Heavy)",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { skipWeapon = !skipWeapon },
+                    ) {
+                        Checkbox(checked = skipWeapon, onCheckedChange = { skipWeapon = it })
+                        Text(
+                            text = if (isZh) "跳过武器精通技能（保留目标武器流派技能）" else "Skip weapon masteries (1H/2H/DW/Niten/Staff)",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+
+                    Text(
+                        text = if (isZh) {
+                            "🛡️ 全程锁定$worldLabel，同步完毕后自动切回 SET ${syncMeta.activeSet}，绝不消耗技能点。"
+                        } else {
+                            "🛡️ Locked to $worldLabel, automatically restores SET ${syncMeta.activeSet}, zero AP spent."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { onConfirmSync(selectedTargets.sorted(), skipArmor, skipWeapon) },
+                    enabled = selectedTargets.isNotEmpty(),
+                ) {
+                    Text(if (isZh) "开始同步" else "Sync Now")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissPrompt) {
+                    Text(if (isZh) "暂不同步" else "Not Now")
+                }
+            },
+        )
+    }
+
+    // 2. 实时同步进度弹窗
+    if (progress != null) {
+        val progWorld = if (isZh) {
+            SmartAbilitySwitchCoordinator.worldLabelZh(progress.isIsekai)
+        } else {
+            SmartAbilitySwitchCoordinator.worldLabelEn(progress.isIsekai)
+        }
+        AlertDialog(
+            onDismissRequest = { /* 执行中禁止误触关闭 */ },
+            title = {
+                Text(
+                    text = if (isZh) "正在同步套装技能…" else "Syncing Ability Sets…",
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "$progWorld · SET ${progress.activeSet} (${progress.stepIndex}/${progress.totalSteps})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    LinearProgressIndicator(
+                        progress = { (progress.stepIndex.toFloat() / progress.totalSteps.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = if (isZh) progress.titleZh else progress.titleEn,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    val detail = if (isZh) progress.detailZh else progress.detailEn
+                    if (detail.isNotBlank()) {
+                        Text(
+                            text = detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+        )
+    }
+
+    // 3. 同步结果报告弹窗
+    if (result != null) {
+        val resWorld = if (isZh) {
+            SmartAbilitySwitchCoordinator.worldLabelZh(result.isIsekai)
+        } else {
+            SmartAbilitySwitchCoordinator.worldLabelEn(result.isIsekai)
+        }
+        AlertDialog(
+            onDismissRequest = onDismissResult,
+            title = {
+                Text(
+                    text = if (result.success) {
+                        if (isZh) "✅ 套装技能同步完成" else "✅ Ability Sync Complete"
+                    } else {
+                        if (isZh) "同步未完全完成" else "Sync Incomplete"
+                    },
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = if (isZh) "$resWorld · 已切回原套装 SET ${result.sourceSet}" else "$resWorld · Restored SET ${result.sourceSet}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (!result.restoredSourceSet) {
+                        Text(
+                            text = if (isZh) "⚠️ 自动切回 SET ${result.sourceSet} 失败，请到装备页确认当前套装。" else "⚠️ Failed to restore SET ${result.sourceSet}; please check Equipment.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    result.errorMessage?.let { err ->
+                        Text(text = err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                    result.outcomes.forEach { o ->
+                        val extraSkip = if (o.skippedNoSpaceCount > 0) {
+                            if (isZh) "，槽位不足跳过 ${o.skippedNoSpaceCount} 项" else ", ${o.skippedNoSpaceCount} skipped (full)"
+                        } else ""
+                        Text(
+                            text = if (isZh) {
+                                "• SET ${o.targetSet}：写入 ${o.updatedCount} 项、清理 ${o.clearedCount} 项，保留受保护精通 ${o.preservedProtectedCount} 项$extraSkip"
+                            } else {
+                                "• SET ${o.targetSet}: +${o.updatedCount} synced, -${o.clearedCount} cleared, ${o.preservedProtectedCount} protected kept$extraSkip"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = onDismissResult) {
+                    Text(if (isZh) "完成" else "Done")
+                }
             },
         )
     }

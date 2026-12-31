@@ -58,8 +58,15 @@ class HvNotificationManager @Inject constructor(
         const val EXTRA_OPEN_MAIL = "com.hv.pocket.extra.OPEN_MAIL"
         const val EXTRA_OPEN_MAIL_ID = "com.hv.pocket.extra.OPEN_MAIL_ID"
         const val ACTION_OPEN_MAIL = "com.hv.pocket.action.OPEN_MAIL"
+        const val EXTRA_NAVIGATE_ROUTE = "com.hv.pocket.extra.NAVIGATE_ROUTE"
+        const val ACTION_OPEN_ROUTE = "com.hv.pocket.action.OPEN_ROUTE"
         private const val REQ_ENTER_ENCOUNTER = 1002
+        private const val REQ_OPEN_TRAINING = 1003
+        private const val REQ_OPEN_TRAINING_PLAN = 1004
+        private const val REQ_OPEN_LOTTERY_WEAPON = 1006
+        private const val REQ_OPEN_LOTTERY_ARMOR = 1007
         private const val REQ_OPEN_MAIL = 1008
+        private const val REQ_OPEN_MONSTER_LAB = 1009
         private val ALERT_VIBRATION_PATTERN = longArrayOf(0L, 220L, 120L, 220L)
     }
 
@@ -194,12 +201,18 @@ class HvNotificationManager @Inject constructor(
             if (isWeapon) R.string.notif_lottery_weapon_title else R.string.notif_lottery_armor_title,
             lotteryId,
         )
+        val lotteryRoute = if (isWeapon) {
+            com.hv.pocket.navigation.Screen.BazaarWeaponLottery.route
+        } else {
+            com.hv.pocket.navigation.Screen.BazaarArmorLottery.route
+        }
+        val lotteryReq = if (isWeapon) REQ_OPEN_LOTTERY_WEAPON else REQ_OPEN_LOTTERY_ARMOR
         val notification = NotificationCompat.Builder(context, CHANNEL_LOTTERY)
             .setSmallIcon(R.drawable.ic_hv_favicon)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setContentIntent(createMainIntent())
+            .setContentIntent(createOpenRouteIntent(lotteryRoute, lotteryReq))
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
@@ -219,7 +232,12 @@ class HvNotificationManager @Inject constructor(
             .setContentTitle(title)
             .setContentText(summary)
             .setStyle(NotificationCompat.BigTextStyle().bigText(expanded))
-            .setContentIntent(createMainIntent())
+            .setContentIntent(
+                createOpenRouteIntent(
+                    com.hv.pocket.navigation.Screen.BazaarMonsterLab.route,
+                    REQ_OPEN_MONSTER_LAB,
+                ),
+            )
             .setAutoCancel(true)
             .build()
         NotificationManagerCompat.from(context).notify(NOTIF_ID_MONSTER_LAB, notification)
@@ -334,6 +352,13 @@ class HvNotificationManager @Inject constructor(
         updateLauncherBadge(0)
     }
 
+    /** 进入遭遇战或战斗结算后立即清除旧的遭遇战通知，避免残留过时提醒。 */
+    fun clearEncounterNotification() {
+        runCatching {
+            NotificationManagerCompat.from(context).cancel(NOTIF_ID_ENCOUNTER)
+        }
+    }
+
     /**
      * 更新桌面应用图标角标数字（除 Android 8+ 通知渠道原生 setNumber + MIUI extraNotification 外，
      * 兼容华为/荣耀/Vivo/OPPO/三星桌面角标接口）。
@@ -420,7 +445,12 @@ class HvNotificationManager @Inject constructor(
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setContentIntent(createMainIntent())
+            .setContentIntent(
+                createOpenRouteIntent(
+                    com.hv.pocket.navigation.Screen.CharacterTraining.route,
+                    REQ_OPEN_TRAINING,
+                ),
+            )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .build()
@@ -439,7 +469,12 @@ class HvNotificationManager @Inject constructor(
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setContentIntent(createMainIntent())
+            .setContentIntent(
+                createOpenRouteIntent(
+                    com.hv.pocket.navigation.Screen.CharacterTraining.route,
+                    REQ_OPEN_TRAINING_PLAN,
+                ),
+            )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .build()
@@ -458,7 +493,12 @@ class HvNotificationManager @Inject constructor(
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setContentIntent(createMainIntent())
+            .setContentIntent(
+                createOpenRouteIntent(
+                    com.hv.pocket.navigation.Screen.CharacterTraining.route,
+                    REQ_OPEN_TRAINING_PLAN,
+                ),
+            )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .build()
@@ -495,6 +535,20 @@ class HvNotificationManager @Inject constructor(
         return PendingIntent.getActivity(
             context,
             REQ_ENTER_ENCOUNTER,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun createOpenRouteIntent(route: String, requestCode: Int): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            action = ACTION_OPEN_ROUTE
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_NAVIGATE_ROUTE, route)
+        }
+        return PendingIntent.getActivity(
+            context,
+            requestCode,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
