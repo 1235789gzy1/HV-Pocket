@@ -59,7 +59,7 @@ fun computeVersionCode(versionName: String): Int {
     return major * 1_000_000 + minor * 10_000 + patch * 100 + stage
 }
 
-val appVersionName = "1.7.2-beta.1"
+val appVersionName = "1.7.2"
 
 android {
     namespace = "com.hv.pocket"
@@ -125,6 +125,12 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    // Disable Google's encrypted DependencyInfoBlock for F-Droid compliance & Reproducible Builds
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
 
     packaging {

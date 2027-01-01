@@ -43,6 +43,7 @@ import com.hv.pocket.feature.battle.data.BattleEntryAction
 import com.hv.pocket.feature.battle.data.ItemWorldEquipItem
 import com.hv.pocket.feature.character.data.EquipFilterState
 import com.hv.pocket.feature.character.data.EquipmentQuality
+import com.hv.pocket.feature.character.presentation.CharacterSharedTopAppBar
 import com.hv.pocket.navigation.Screen
 
 @Composable
@@ -178,21 +179,17 @@ fun BattleRingOfBloodScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                expandedHeight = 44.dp,
-                title = { Text(stringResource(R.string.nav_battle)) },
-                actions = {
+            CharacterSharedTopAppBar(
+                navController = navController,
+                titleText = stringResource(R.string.nav_battle),
+                onRefresh = { viewModel.loadRingOfBlood() },
+                isRefreshing = uiState.isLoading,
+                refreshEnabled = !uiState.isLoading && !uiState.isEntering,
+                extraActions = {
                     IconButton(onClick = { navController.navigate(Screen.BattleHistory.route) }) {
                         Icon(Icons.Default.History, contentDescription = stringResource(R.string.battle_history_title))
                     }
-                    IconButton(
-                        onClick = { viewModel.loadRingOfBlood() },
-                        enabled = !uiState.isLoading && !uiState.isEntering,
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.common_refresh))
-                    }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
     ) { ip ->
@@ -280,21 +277,17 @@ fun BattleGrindFestScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                expandedHeight = 44.dp,
-                title = { Text(stringResource(R.string.nav_battle)) },
-                actions = {
+            CharacterSharedTopAppBar(
+                navController = navController,
+                titleText = stringResource(R.string.nav_battle),
+                onRefresh = { viewModel.loadGrindFest() },
+                isRefreshing = uiState.isLoading,
+                refreshEnabled = !uiState.isLoading && !uiState.isEntering,
+                extraActions = {
                     IconButton(onClick = { navController.navigate(Screen.BattleHistory.route) }) {
                         Icon(Icons.Default.History, contentDescription = stringResource(R.string.battle_history_title))
                     }
-                    IconButton(
-                        onClick = { viewModel.loadGrindFest() },
-                        enabled = !uiState.isLoading && !uiState.isEntering,
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.common_refresh))
-                    }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
     ) { ip ->
@@ -397,21 +390,17 @@ fun BattleTowerScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                expandedHeight = 44.dp,
-                title = { Text(stringResource(R.string.nav_battle)) },
-                actions = {
+            CharacterSharedTopAppBar(
+                navController = navController,
+                titleText = stringResource(R.string.nav_battle),
+                onRefresh = { viewModel.loadTower() },
+                isRefreshing = uiState.isLoading,
+                refreshEnabled = !uiState.isLoading && !uiState.isEntering,
+                extraActions = {
                     IconButton(onClick = { navController.navigate(Screen.BattleHistory.route) }) {
                         Icon(Icons.Default.History, contentDescription = stringResource(R.string.battle_history_title))
                     }
-                    IconButton(
-                        onClick = { viewModel.loadTower() },
-                        enabled = !uiState.isLoading && !uiState.isEntering,
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.common_refresh))
-                    }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
     ) { ip ->
@@ -836,21 +825,17 @@ fun BattleItemWorldScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                expandedHeight = 44.dp,
-                title = { Text(stringResource(R.string.nav_battle)) },
-                actions = {
+            CharacterSharedTopAppBar(
+                navController = navController,
+                titleText = stringResource(R.string.nav_battle),
+                onRefresh = { viewModel.loadItemWorld() },
+                isRefreshing = uiState.isLoading,
+                refreshEnabled = !uiState.isLoading && !uiState.isEntering,
+                extraActions = {
                     IconButton(onClick = { navController.navigate(Screen.BattleHistory.route) }) {
                         Icon(Icons.Default.History, contentDescription = stringResource(R.string.battle_history_title))
                     }
-                    IconButton(
-                        onClick = { viewModel.loadItemWorld() },
-                        enabled = !uiState.isLoading && !uiState.isEntering,
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.common_refresh))
-                    }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
     ) { ip ->

@@ -145,4 +145,24 @@ class GearAbilityConsistencyCheckerTest {
         val report = GearAbilityConsistencyChecker.check(emptyGear, abilities)
         assertFalse(report.hasMismatches)
     }
+
+    @Test
+    fun equippedHeavyAnd1HWithNoMasteryAbilitiesFlagsMissingGroups() {
+        val gear = listOf(
+            slot(1, "Main Hand", "Legendary Ethereal Shortsword of Slaughter", "One-handed"),
+            slot(2, "Off-Hand", "Legendary Reinforced Tower Shield of the Barrier", "Shield"),
+            slot(13, "Helmet", "Legendary Power Helmet of Warding", "Heavy Armor"),
+            slot(11, "Body", "Legendary Power Armor of Warding", "Heavy Armor"),
+            slot(14, "Hands", "Legendary Power Gauntlets of Warding", "Heavy Armor"),
+        )
+        val abilities = listOf(
+            ability("HP Tank"),
+            ability("Better Regen"),
+        )
+
+        val report = GearAbilityConsistencyChecker.check(gear, abilities)
+        assertTrue(report.hasMismatches)
+        assertEquals(2, report.mismatches.size)
+        assertTrue(report.mismatches.all { it.isMissing })
+    }
 }

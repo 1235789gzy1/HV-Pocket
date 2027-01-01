@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 An unofficial native Android client for [HentaiVerse](https://hentaiverse.org), built with Kotlin, Jetpack Compose, and Material 3. Game pages are parsed directly into native screens, with an embedded WebView handling login and interactive verification.
 
-**Android 8.0+ (API 26)** · **arm64-v8a** · **Kotlin + Jetpack Compose**
+**Android 8.0+ (API 26)** · **arm64-v8a** · **Kotlin + Jetpack Compose** · **[GPL-3.0 License](LICENSE)**
 
 [Official Website & Guide](https://1235789gzy1.github.io/HV-Pocket/) · [Releases](https://github.com/1235789gzy1/HV-Pocket/releases) · [Telegram Channel](https://t.me/HV_Pocket) · [Issues](https://github.com/1235789gzy1/HV-Pocket/issues)
 

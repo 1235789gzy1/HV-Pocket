@@ -436,10 +436,13 @@ fun BazaarMonsterLabScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                expandedHeight = 44.dp,
-                title = { Text(stringResource(R.string.nav_bazaar)) },
-                actions = {
+            com.hv.pocket.feature.character.presentation.CharacterSharedTopAppBar(
+                navController = navController,
+                titleText = stringResource(R.string.nav_bazaar),
+                onRefresh = { viewModel.fetchMonsterLab() },
+                isRefreshing = state.isLoading,
+                refreshEnabled = !state.isLoading,
+                extraActions = {
                     if (firstEmptySlot != null) {
                         IconButton(
                             onClick = { viewModel.openCreateMonster(firstEmptySlot.createUrl) },
@@ -454,15 +457,7 @@ fun BazaarMonsterLabScreen(
                     IconButton(onClick = { showSummaryDialog = true }) {
                         Icon(Icons.Outlined.Assessment, contentDescription = stringResource(R.string.monsterlab_summary_btn))
                     }
-                    IconButton(onClick = { viewModel.fetchMonsterLab() }, enabled = !state.isLoading) {
-                        if (state.isLoading) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.common_refresh))
-                        }
-                    }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
     ) { ip ->

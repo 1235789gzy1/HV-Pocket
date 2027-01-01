@@ -228,10 +228,13 @@ fun BazaarShrineScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                expandedHeight = 44.dp,
-                title = { Text(stringResource(R.string.nav_bazaar)) },
-                actions = {
+            com.hv.pocket.feature.character.presentation.CharacterSharedTopAppBar(
+                navController = navController,
+                titleText = stringResource(R.string.nav_bazaar),
+                onRefresh = { viewModel.refresh() },
+                isRefreshing = state.isLoading,
+                refreshEnabled = !state.isLoading && !state.isSubmitting,
+                extraActions = {
                     TextButton(onClick = { showHistoryPage = true }) {
                         Icon(
                             Icons.Default.BarChart,
@@ -241,11 +244,7 @@ fun BazaarShrineScreen(navController: NavController) {
                         Spacer(Modifier.width(4.dp))
                         Text(stringResource(R.string.shr_stats_btn))
                     }
-                    IconButton(onClick = { viewModel.refresh() }, enabled = !state.isLoading && !state.isSubmitting) {
-                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sub_refresh))
-                    }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
     ) { ip ->

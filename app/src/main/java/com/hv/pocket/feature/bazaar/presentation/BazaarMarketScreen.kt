@@ -175,18 +175,12 @@ fun BazaarMarketScreen(navController: NavController) {
             val marketScrollHeader: LazyListScope.() -> Unit = {
                 item(key = "market_scroll_chrome") {
                     Column(Modifier.fillMaxWidth()) {
-                        TopAppBar(
-                            expandedHeight = 44.dp,
-                            title = { Text(stringResource(R.string.nav_bazaar)) },
-                            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-                            actions = {
-                                IconButton(
-                                    onClick = { viewModel.refresh() },
-                                    enabled = !state.isLoading && !state.isFetchingAllCategories,
-                                ) {
-                                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.mk_refresh))
-                                }
-                            },
+                        com.hv.pocket.feature.character.presentation.CharacterSharedTopAppBar(
+                            navController = navController,
+                            titleText = stringResource(R.string.nav_bazaar),
+                            onRefresh = { viewModel.refresh() },
+                            isRefreshing = state.isLoading,
+                            refreshEnabled = !state.isLoading && !state.isFetchingAllCategories,
                         )
                         BazaarSubTabRow(navController, selectedIndex = 3)
                         MarketBalanceCard(

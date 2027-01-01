@@ -53,6 +53,7 @@ object GearAbilityConsistencyChecker {
         val requiredCategoryZh: String,
         val currentGearZh: String,
         val currentGearEn: String,
+        val isMissing: Boolean = false,
     )
 
     data class GearAbilityConsistencyReport(
@@ -72,6 +73,12 @@ object GearAbilityConsistencyChecker {
         "Niten Ichiryuu",
         "Staff",
     )
+    private val NITEN_COMPATIBLE_ABILITIES = setOf(
+        "2h damage",
+        "dw accuracy",
+        "2h parry",
+        "dw crit",
+    )
 
     fun check(
         equipmentSlots: List<EquipmentSlotItem>,
@@ -82,6 +89,9 @@ object GearAbilityConsistencyChecker {
         val activeWeapon = detectActiveWeaponStyle(equipmentSlots)
 
         val mismatches = mutableListOf<AbilityMismatchItem>()
+        var hasMatchingArmorAbility = false
+        var hasMatchingWeaponAbility = false
+
         for (slot in abilitySlots) {
             if (slot.isLocked || slot.isEmpty || slot.name.isBlank()) continue
             val rawName = slot.name.trim()
@@ -93,7 +103,9 @@ object GearAbilityConsistencyChecker {
                 categoryEn in ARMOR_CATEGORIES -> {
                     // 空护甲槽（未穿戴任何护甲，例如空白的 SET 2）忽略提示，避免误报
                     if (totalEquippedArmor == 0) continue
-                    if (activeArmor.requiredCategoryEn != categoryEn) {
+                    if (activeArmor.requiredCategoryEn == categoryEn) {
+                        hasMatchingArmorAbility = true
+                    } else {
                         val currentZh = buildArmorSummaryZh(activeArmor, armorCounts)
                         val currentEn = buildArmorSummaryEn(activeArmor, armorCounts)
                         mismatches += AbilityMismatchItem(
@@ -110,7 +122,12 @@ object GearAbilityConsistencyChecker {
                 categoryEn in WEAPON_CATEGORIES -> {
                     // 空武器槽（主副手未装备任何武器，例如空白的 SET 2）忽略提示，避免误报
                     if (activeWeapon == ActiveWeaponStyle.NONE) continue
-                    if (activeWeapon.requiredCategoryEn != categoryEn) {
+                    // HV 二天一流树实际复用 2H Damage / DW Accuracy / 2H Parry / DW Crit 四项技能
+                    val validForNiten = activeWeapon == ActiveWeaponStyle.NITEN &&
+                        rawName.lowercase(Locale.ROOT) in NITEN_COMPATIBLE_ABILITIES
+                    if (validForNiten || activeWeapon.requiredCategoryEn == categoryEn) {
+                        hasMatchingWeaponAbility = true
+                    } else {
                         mismatches += AbilityMismatchItem(
                             kind = MismatchKind.WEAPON,
                             abilityNameEn = rawName,
@@ -123,6 +140,36 @@ object GearAbilityConsistencyChecker {
                     }
                 }
             }
+        }
+
+        // 缺失检测：当已穿戴成型护甲套（≥3 件）或已装备武器，但技能栏里完全没有对应护甲/武器精通技能时同样提醒！
+        val armorCatEn = activeArmor.requiredCategoryEn
+        if (armorCatEn != null && !hasMatchingArmorAbility && mismatches.none { it.kind == MismatchKind.ARMOR }) {
+            val catZh = AbilityDictZh.displayCategory(armorCatEn, "zh")
+            mismatches += AbilityMismatchItem(
+                kind = MismatchKind.ARMOR,
+                abilityNameEn = "Missing $armorCatEn abilities",
+                abilityNameZh = "未装备${catZh}技能组",
+                requiredCategoryEn = armorCatEn,
+                requiredCategoryZh = catZh,
+                currentGearZh = buildArmorSummaryZh(activeArmor, armorCounts),
+                currentGearEn = buildArmorSummaryEn(activeArmor, armorCounts),
+                isMissing = true,
+            )
+        }
+        val weaponCatEn = activeWeapon.requiredCategoryEn
+        if (weaponCatEn != null && !hasMatchingWeaponAbility && mismatches.none { it.kind == MismatchKind.WEAPON }) {
+            val catZh = AbilityDictZh.displayCategory(weaponCatEn, "zh")
+            mismatches += AbilityMismatchItem(
+                kind = MismatchKind.WEAPON,
+                abilityNameEn = "Missing $weaponCatEn abilities",
+                abilityNameZh = "未装备${catZh}技能组",
+                requiredCategoryEn = weaponCatEn,
+                requiredCategoryZh = catZh,
+                currentGearZh = activeWeapon.zhLabel,
+                currentGearEn = activeWeapon.enLabel,
+                isMissing = true,
+            )
         }
 
         return GearAbilityConsistencyReport(

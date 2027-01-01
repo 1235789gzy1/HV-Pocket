@@ -4,7 +4,7 @@
 
 [HentaiVerse](https://hentaiverse.org) 的非官方原生 Android 客户端，基于 Kotlin、Jetpack Compose 与 Material 3 开发。客户端将游戏网页直接解析为原生界面，登录与交互验证通过内置 WebView 完成。
 
-**Android 8.0+（API 26）** · **arm64-v8a** · **Kotlin + Jetpack Compose**
+**Android 8.0+（API 26）** · **arm64-v8a** · **Kotlin + Jetpack Compose** · **[GPL-3.0 开源协议](LICENSE)**
 
 [官方网站与教程](https://1235789gzy1.github.io/HV-Pocket/) · [下载发行版](https://github.com/1235789gzy1/HV-Pocket/releases) · [Telegram 频道](https://t.me/HV_Pocket) · [问题反馈](https://github.com/1235789gzy1/HV-Pocket/issues)
 

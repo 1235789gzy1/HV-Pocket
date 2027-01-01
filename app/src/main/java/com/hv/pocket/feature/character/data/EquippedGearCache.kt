@@ -139,6 +139,10 @@ class EquippedGearCache @Inject constructor(
     val mainHand: StateFlow<EquippedWeaponSnapshot> = _mainHand.asStateFlow()
     private val _offHand = MutableStateFlow(EquippedWeaponSnapshot())
     val offHand: StateFlow<EquippedWeaponSnapshot> = _offHand.asStateFlow()
+    private val _activeEquipmentSet = MutableStateFlow(1)
+    val activeEquipmentSet: StateFlow<Int> = _activeEquipmentSet.asStateFlow()
+    private val _availableEquipmentSets = MutableStateFlow<List<Int>>(listOf(1))
+    val availableEquipmentSets: StateFlow<List<Int>> = _availableEquipmentSets.asStateFlow()
 
     /** 当前快照属于哪个世界：false=主世界(赛季外)，true=异世界(赛季服)。 */
     @Volatile
@@ -147,6 +151,10 @@ class EquippedGearCache @Inject constructor(
     /** 两个世界各自的内存快照，避免切换世界或跨世界打遭遇战时互相覆盖。 */
     private val worldSnapshots =
         java.util.concurrent.ConcurrentHashMap<Boolean, Pair<EquippedWeaponSnapshot, EquippedWeaponSnapshot>>()
+
+    /** 两个世界各自的当前激活套装号与可用套装列表（供全应用顶栏展示 ①②③ 套装徽标）。 */
+    private val worldSetState =
+        java.util.concurrent.ConcurrentHashMap<Boolean, Pair<Int, List<Int>>>()
 
     /** 两个世界各自缓存的完整 7 槽位装备页（含 inlineDetail 与实时 #stats_scrollable），供商店提升估算直接复用。 */
     private val worldEquipPages =
@@ -204,6 +212,9 @@ class EquippedGearCache @Inject constructor(
         val (main, off) = worldSnapshots[isekai] ?: loadWorldFromPrefs(isekai, prefs)
         _mainHand.value = main
         _offHand.value = off
+        val (activeSet, sets) = worldSetState[isekai] ?: (1 to listOf(1))
+        _activeEquipmentSet.value = activeSet
+        _availableEquipmentSets.value = sets
     }
 
     private fun rememberSnapshot() {
@@ -267,6 +278,14 @@ class EquippedGearCache @Inject constructor(
 
     fun updateFromEquipmentPage(page: CharacterEquipmentPage, targetIsekai: Boolean = currentWorldIsekai) {
         val isekai = targetIsekai
+        if (page.isLoggedIn && page.sets.isNotEmpty()) {
+            val avail = page.sets.map { it.setNumber }.distinct().sorted()
+            worldSetState[isekai] = page.activeSet to avail
+            if (isekai == currentWorldIsekai) {
+                _activeEquipmentSet.value = page.activeSet
+                _availableEquipmentSets.value = avail
+            }
+        }
         if (page.isLoggedIn && page.slots.isNotEmpty()) {
             val prev = worldEquipPages[isekai]
             val newDetailCount = page.slots.count { it.inlineDetail != null }

@@ -95,18 +95,12 @@ fun CurrencyExchangeScreen(
     Scaffold(
         topBar = {
             if (!isLandscape) {
-                TopAppBar(
-                    expandedHeight = 44.dp,
-                    title = { Text(stringResource(R.string.bazaar_tab_exchange)) },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-                    actions = {
-                        IconButton(
-                            onClick = { viewModel.refresh() },
-                            enabled = !state.isLoading && !state.isSubmitting,
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.common_refresh))
-                        }
-                    },
+                com.hv.pocket.feature.character.presentation.CharacterSharedTopAppBar(
+                    navController = navController,
+                    titleText = stringResource(R.string.bazaar_tab_exchange),
+                    onRefresh = { viewModel.refresh() },
+                    isRefreshing = state.isLoading,
+                    refreshEnabled = !state.isLoading && !state.isSubmitting,
                 )
             }
         },

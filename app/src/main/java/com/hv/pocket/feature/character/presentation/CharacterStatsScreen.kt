@@ -11,8 +11,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -147,10 +151,13 @@ fun CharacterSharedTopAppBar(
     isRefreshing: Boolean = false,
     refreshEnabled: Boolean = true,
     sharedViewModel: CharacterStatsViewModel? = null,
+    titleText: String? = null,
+    extraActions: @Composable RowScope.() -> Unit = {},
 ) {
     val graphEntry = remember(navController, sharedViewModel) {
         if (sharedViewModel != null) null
-        else runCatching { navController.getBackStackEntry(Screen.CharacterGraph.route) }.getOrNull()
+        else runCatching { navController.getBackStackEntry(Screen.MainGraph.route) }.getOrNull()
+            ?: runCatching { navController.getBackStackEntry(Screen.CharacterGraph.route) }.getOrNull()
     }
     val viewModel: CharacterStatsViewModel = sharedViewModel
         ?: if (graphEntry != null) hiltViewModel(graphEntry) else hiltViewModel()
@@ -159,6 +166,7 @@ fun CharacterSharedTopAppBar(
     val staminaDialog by viewModel.staminaDialog.collectAsStateWithLifecycle()
     val difficultyDialog by viewModel.difficultyDialog.collectAsStateWithLifecycle()
     val mailMonitorState by viewModel.mailMonitorState.collectAsStateWithLifecycle()
+    val activeEquipmentSet by viewModel.activeEquipmentSet.collectAsStateWithLifecycle()
     val isIsekaiMode = com.hv.pocket.core.data.preferences.LocalIsIsekai.current
     val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
     val page = uiState.page ?: CharacterOverviewPage.PLACEHOLDER
@@ -181,8 +189,19 @@ fun CharacterSharedTopAppBar(
     if (difficultyDialog.isOpen) {
         QuickDifficultyDialog(
             dialogState = difficultyDialog,
+            personas = page.personas,
             language = language,
-            onSelect = { viewModel.applyDifficulty(it) },
+            onSelectSet = { setNum ->
+                viewModel.switchEquipmentSetFromQuickDialog(setNum) {
+                    onRefresh?.invoke()
+                }
+            },
+            onSelectDifficulty = { viewModel.applyDifficulty(it) },
+            onSelectPersona = { personaId ->
+                viewModel.switchPersonaFromQuickDialog(personaId) {
+                    onRefresh?.invoke()
+                }
+            },
             onDismiss = { viewModel.dismissDifficultyDialog() },
         )
     }
@@ -217,7 +236,7 @@ fun CharacterSharedTopAppBar(
         expandedHeight = 56.dp,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(stringResource(R.string.nav_character))
+                Text(titleText ?: stringResource(R.string.nav_character))
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -245,8 +264,19 @@ fun CharacterSharedTopAppBar(
                     if (page.difficultyName.isNotBlank()) {
                         val diffLabel = SettingsDictZh.challengeShortName(page.difficultyName, language)
                         val diffMult = SettingsDictZh.challengeMultiplier(page.difficultyName)
+                        val setCircle = circledSetNumber(activeEquipmentSet)
+                        val diffText = buildString {
+                            append("⚔️ ")
+                            append(diffLabel)
+                            if (diffMult.isNotBlank()) {
+                                append(" ")
+                                append(diffMult)
+                            }
+                            append(" ")
+                            append(setCircle)
+                        }
                         StatusChip(
-                            label = if (diffMult.isNotBlank()) "⚔️ $diffLabel $diffMult" else "⚔️ $diffLabel",
+                            label = diffText,
                             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                             onClick = { viewModel.openDifficultyDialog() },
@@ -273,6 +303,7 @@ fun CharacterSharedTopAppBar(
             }
         },
         actions = {
+            extraActions()
             val unreadMailCount = mailMonitorState.unreadCount
             if (page.hasUnreadMail || unreadMailCount > 0) {
                 IconButton(
@@ -321,6 +352,19 @@ fun CharacterSharedTopAppBar(
             titleContentColor = MaterialTheme.colorScheme.onSurface,
         ),
     )
+}
+
+private fun circledSetNumber(setNumber: Int): String = when (setNumber) {
+    1 -> "①"
+    2 -> "②"
+    3 -> "③"
+    4 -> "④"
+    5 -> "⑤"
+    6 -> "⑥"
+    7 -> "⑦"
+    8 -> "⑧"
+    9 -> "⑨"
+    else -> "#$setNumber"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -2751,107 +2795,231 @@ private fun StaminaRecoveryDialog(
     )
 }
 
+private data class CanonicalChallengeTier(
+    val key: String,
+    val multNum: String,
+    val unlockLv: Int,
+)
+
+private val CANONICAL_CHALLENGE_TIERS = listOf(
+    CanonicalChallengeTier("Normal", "×1", 0),
+    CanonicalChallengeTier("Hard", "×2", 25),
+    CanonicalChallengeTier("Nightmare", "×3", 50),
+    CanonicalChallengeTier("Hell", "×5", 100),
+    CanonicalChallengeTier("Nintendo", "×10", 150),
+    CanonicalChallengeTier("IWBTH", "×15", 200),
+    CanonicalChallengeTier("PFUDOR", "×20", 250),
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QuickDifficultyDialog(
     dialogState: DifficultyDialogState,
+    personas: List<com.hv.pocket.feature.character.data.PersonaOption>,
     language: String,
-    onSelect: (SettingsRadioOption) -> Unit,
+    onSelectSet: (Int) -> Unit,
+    onSelectDifficulty: (SettingsRadioOption) -> Unit,
+    onSelectPersona: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val isZh = HvDictionary.isZh(language)
+    val isBusy = dialogState.isSubmitting || dialogState.isSwitchingSet || dialogState.isSwitchingPersona
+
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.rotateDialogWithDevice(),
-        title = { Text(stringResource(R.string.home_difficulty_title)) },
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(if (isZh) "快捷切换" else "Quick Switch", modifier = Modifier.weight(1f))
+                if (dialogState.isLoading || isBusy) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                }
+            }
+        },
         text = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 380.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (dialogState.isLoading) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(vertical = 12.dp),
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Text(stringResource(R.string.common_loading), style = MaterialTheme.typography.bodySmall)
-                    }
-                } else if (dialogState.options.isEmpty()) {
+                // ── 顶部：装备套装切换（① ② ③）──
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = dialogState.errorMessage ?: stringResource(R.string.home_difficulty_empty),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = if (isZh) "装备套装" else "Equipment Set",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
                     )
-                } else {
-                    dialogState.options.forEach { opt ->
-                        val isSelected = opt.value == dialogState.selectedValue
-                        val info = SettingsDictZh.challengeInfo(opt.label, language)
-                        val title = info?.titleZh ?: opt.label
-                        val subtitle = info?.detailZh ?: opt.description
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(enabled = !dialogState.isSubmitting) { onSelect(opt) }
-                                .padding(vertical = 6.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = isSelected,
-                                onClick = { if (!dialogState.isSubmitting) onSelect(opt) },
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                val mult = SettingsDictZh.challengeMultiplier(opt.label)
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Text(
-                                        text = title,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    if (mult.isNotBlank()) {
-                                        Surface(
-                                            shape = RoundedCornerShape(4.dp),
-                                            color = if (isSelected) {
-                                                MaterialTheme.colorScheme.primaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
-                                            },
-                                        ) {
-                                            Text(
-                                                text = mult,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (isSelected) {
-                                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                                } else {
-                                                    MaterialTheme.colorScheme.onTertiaryContainer
-                                                },
-                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                                if (subtitle.isNotBlank()) {
-                                    Text(
-                                        text = subtitle,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                    val sets = dialogState.availableSets.ifEmpty { listOf(dialogState.activeSet) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        sets.forEach { setNum ->
+                            val selected = setNum == dialogState.activeSet
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                border = BorderStroke(
+                                    width = if (selected) 1.5.dp else 0.75.dp,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant
+                                    },
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(enabled = !isBusy && !selected) { onSelectSet(setNum) },
+                            ) {
+                                Text(
+                                    text = "${circledSetNumber(setNum)} SET $setNum",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                )
                             }
                         }
-                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     }
                 }
-                dialogState.errorMessage?.takeIf { dialogState.options.isNotEmpty() }?.let { err ->
+
+                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                // ── 中部：固定 7 档难度（×1 ～ ×20），未解锁置灰，防止弹窗尺寸跳变 ──
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = if (isZh) "战斗难度（×1 ～ ×20）" else "Challenge Level (×1 – ×20)",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    val optionByKey = remember(dialogState.options) {
+                        dialogState.options.associateBy { it.label.trim().lowercase(Locale.ROOT) }
+                    }
+                    // 固定 2 行（4 + 3 均分列宽），无论解锁几档布局完全稳定不跳变
+                    val rows = listOf(
+                        CANONICAL_CHALLENGE_TIERS.subList(0, 4),
+                        CANONICAL_CHALLENGE_TIERS.subList(4, 7),
+                    )
+                    rows.forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            rowItems.forEach { tier ->
+                                val matched = optionByKey[tier.key.lowercase(Locale.ROOT)]
+                                val isUnlocked = !dialogState.isLoading && matched != null
+                                val isSelected = matched != null && matched.value == dialogState.selectedValue
+                                val shortName = SettingsDictZh.challengeShortName(tier.key, language)
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = when {
+                                        isSelected -> MaterialTheme.colorScheme.tertiaryContainer
+                                        isUnlocked -> MaterialTheme.colorScheme.surfaceContainerHigh
+                                        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                                    },
+                                    border = BorderStroke(
+                                        width = if (isSelected) 1.5.dp else 0.75.dp,
+                                        color = when {
+                                            isSelected -> MaterialTheme.colorScheme.tertiary
+                                            isUnlocked -> MaterialTheme.colorScheme.outlineVariant
+                                            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                        },
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(enabled = isUnlocked && !isBusy && !isSelected) {
+                                            matched?.let(onSelectDifficulty)
+                                        },
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier.padding(vertical = 7.dp, horizontal = 2.dp),
+                                    ) {
+                                        Text(
+                                            text = tier.multNum,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = when {
+                                                isSelected -> MaterialTheme.colorScheme.onTertiaryContainer
+                                                isUnlocked -> MaterialTheme.colorScheme.onSurface
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                                            },
+                                            maxLines = 1,
+                                        )
+                                        Text(
+                                            text = shortName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = when {
+                                                isSelected -> MaterialTheme.colorScheme.onTertiaryContainer
+                                                isUnlocked -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                            if (rowItems.size < 4) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+
+                // ── 底部：人格切换（Persona）──
+                if (personas.isNotEmpty()) {
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = if (isZh) "人格切换" else "Persona",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            personas.forEach { persona ->
+                                FilterChip(
+                                    selected = persona.isSelected,
+                                    enabled = !isBusy && !persona.isSelected,
+                                    onClick = { onSelectPersona(persona.id) },
+                                    label = {
+                                        Text(
+                                            text = persona.name,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (persona.isSelected) FontWeight.Bold else FontWeight.Normal,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                dialogState.errorMessage?.let { err ->
                     Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
             }

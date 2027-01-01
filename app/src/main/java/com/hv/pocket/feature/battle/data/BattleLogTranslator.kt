@@ -107,6 +107,13 @@ object BattleLogTranslator {
         Regex("""^Your (.+?) crits (.+?) for ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "你的 $1 暴击了 $2，造成 $3 点$4伤害",
         Regex("""^Your (.+?) hits (.+?) for ([\d,]+) (?:points of )?(.+?) damage\.?$""") to "你的 $1 击中了 $2，造成 $3 点$4伤害",
 
+        // ── 元素打击 / 虚空打击附加伤害（Fire/Cold/Elec/Wind/Holy/Dark/Void Strike）──
+        Regex("""^([A-Za-z]+) Strike crits (.+?), causing ([\d,]+) additional (?:points of )?(.+?) damage\.?$""", RegexOption.IGNORE_CASE) to "$1打击暴击了 $2，造成 $3 点额外$4伤害",
+        Regex("""^([A-Za-z]+) Strike hits (.+?), causing ([\d,]+) additional (?:points of )?(.+?) damage\.?$""", RegexOption.IGNORE_CASE) to "$1打击击中了 $2，造成 $3 点额外$4伤害",
+        Regex("""^([A-Za-z]+) Strike glances (.+?), causing ([\d,]+) additional (?:points of )?(.+?) damage\.?$""", RegexOption.IGNORE_CASE) to "$1打击擦伤了 $2，造成 $3 点额外$4伤害",
+        Regex("""^([A-Za-z]+) Strike hits (.+?), causing ([\d,]+) (?:points of )?(.+?) damage\.?$""", RegexOption.IGNORE_CASE) to "$1打击击中了 $2，造成 $3 点$4伤害",
+        Regex("""^([A-Za-z]+) Strike hits (.+?) for ([\d,]+) (?:additional )?(?:points of )?(.+?) damage\.?$""", RegexOption.IGNORE_CASE) to "$1打击击中了 $2，造成 $3 点$4伤害",
+
         // ── 闪避 / 格挡 / 招架 / 抵抗（敌人对你的防御 & 你对敌人的防御）───────
         Regex("""^(.+?) deftly evades your offhand attack\.?$""") to "$1 灵巧地闪避了你的副手攻击",
         Regex("""^(.+?) evades your offhand attack\.?$""") to "$1 闪避了你的副手攻击",

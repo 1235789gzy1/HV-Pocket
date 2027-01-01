@@ -18,6 +18,7 @@ import com.hv.pocket.feature.battle.domain.BattleStateManager
 import com.hv.pocket.feature.character.data.CharacterOverviewRepository
 import com.hv.pocket.feature.character.data.CharacterOverviewUiState
 import com.hv.pocket.feature.character.data.CharacterSubPagesParser
+import com.hv.pocket.feature.character.data.EquipmentParser
 import com.hv.pocket.feature.character.data.EquippedGearCache
 import com.hv.pocket.feature.character.data.HomeCacheStore
 import com.hv.pocket.feature.character.data.HvCustomFontHelper
@@ -60,9 +61,14 @@ data class DifficultyDialogState(
     val isOpen: Boolean = false,
     val isLoading: Boolean = false,
     val isSubmitting: Boolean = false,
+    val isSwitchingSet: Boolean = false,
+    val isSwitchingPersona: Boolean = false,
     val options: List<SettingsRadioOption> = emptyList(),
     val selectedValue: String = "",
     val rawFormDefaults: Map<String, String> = emptyMap(),
+    val activeSet: Int = 1,
+    val availableSets: List<Int> = listOf(1),
+    val setFormHiddenInputs: Map<String, String> = emptyMap(),
     val errorMessage: String? = null,
 )
 
@@ -80,6 +86,7 @@ class CharacterStatsViewModel @Inject constructor(
     private val httpClient: HvHttpClient,
     private val bazaarParser: BazaarSubPagesParser,
     private val characterSubPagesParser: CharacterSubPagesParser,
+    private val equipmentParser: EquipmentParser,
     private val preferencesRepository: AppPreferencesRepository,
     private val equippedGearCache: EquippedGearCache,
     private val preBattleCheckRepository: PreBattleCheckRepository,
@@ -93,6 +100,9 @@ class CharacterStatsViewModel @Inject constructor(
     fun toggleStatGroup(groupKey: String) {
         viewModelScope.launch { uiLayoutRepository.toggleHomeStatGroup(groupKey) }
     }
+
+    val activeEquipmentSet: StateFlow<Int> = equippedGearCache.activeEquipmentSet
+    val availableEquipmentSets: StateFlow<List<Int>> = equippedGearCache.availableEquipmentSets
 
     val newsState: StateFlow<NewsMonitorState> = newsMonitorManager.state
     val mailMonitorState: StateFlow<MailMonitorState> = mailMonitorManager.state
@@ -343,16 +353,43 @@ class CharacterStatsViewModel @Inject constructor(
         }
     }
 
-    // ── Quick Difficulty Switcher (?s=Character&ss=se) ────────────────────────
+    // ── Quick Difficulty / Equipment Set / Persona Switcher ───────────────────
     fun openDifficultyDialog() {
         _difficultyDialog.update {
-            it.copy(isOpen = true, isLoading = true, errorMessage = null)
+            it.copy(
+                isOpen = true,
+                isLoading = true,
+                errorMessage = null,
+                activeSet = equippedGearCache.activeEquipmentSet.value,
+                availableSets = equippedGearCache.availableEquipmentSets.value,
+            )
         }
         viewModelScope.launch {
-            val res = httpClient.get(SETTINGS_URL)
-            if (!res.isSuccess) {
+            val settingsDeferred = async { runCatching { httpClient.get(SETTINGS_URL) }.getOrNull() }
+            val eqDeferred = async { runCatching { httpClient.get(EQUIP_URL) }.getOrNull() }
+            val res = settingsDeferred.await()
+            val eqRes = eqDeferred.await()
+
+            val eqParsed = eqRes?.takeIf { it.isSuccess }?.let {
+                equipmentParser.parseEquipmentPage(it.body, emptyMap())
+            }
+            if (eqParsed != null && eqParsed.isLoggedIn) {
+                equippedGearCache.updateFromEquipmentPage(eqParsed)
+            }
+            val sets = eqParsed?.sets?.map { it.setNumber }?.distinct()?.sorted()?.takeIf { it.isNotEmpty() }
+                ?: equippedGearCache.availableEquipmentSets.value
+            val activeSet = eqParsed?.takeIf { it.isLoggedIn }?.activeSet
+                ?: equippedGearCache.activeEquipmentSet.value
+
+            if (res == null || !res.isSuccess) {
                 _difficultyDialog.update {
-                    it.copy(isLoading = false, errorMessage = res.errorMessage ?: "HTTP ${res.statusCode}")
+                    it.copy(
+                        isLoading = false,
+                        activeSet = activeSet,
+                        availableSets = sets,
+                        setFormHiddenInputs = eqParsed?.setFormHiddenInputs.orEmpty(),
+                        errorMessage = res?.errorMessage ?: "HTTP ${res?.statusCode ?: -1}",
+                    )
                 }
                 return@launch
             }
@@ -365,6 +402,9 @@ class CharacterStatsViewModel @Inject constructor(
                     options = parsed.challengeLevels,
                     selectedValue = selected,
                     rawFormDefaults = parsed.rawFormDefaults,
+                    activeSet = activeSet,
+                    availableSets = sets,
+                    setFormHiddenInputs = eqParsed?.setFormHiddenInputs.orEmpty(),
                     errorMessage = null,
                 )
             }
@@ -377,7 +417,7 @@ class CharacterStatsViewModel @Inject constructor(
 
     fun applyDifficulty(option: SettingsRadioOption) {
         val current = _difficultyDialog.value
-        if (current.isSubmitting) return
+        if (current.isSubmitting || current.isSwitchingSet || current.isSwitchingPersona) return
         viewModelScope.launch {
             _difficultyDialog.update { it.copy(isSubmitting = true, errorMessage = null) }
             val form = LinkedHashMap(current.rawFormDefaults)
@@ -392,6 +432,59 @@ class CharacterStatsViewModel @Inject constructor(
             }
             _difficultyDialog.update { it.copy(isOpen = false, isSubmitting = false, selectedValue = option.value) }
             repository.refreshCharacter()
+        }
+    }
+
+    fun switchEquipmentSetFromQuickDialog(
+        setNumber: Int,
+        onSwitched: () -> Unit = {},
+    ) {
+        val current = _difficultyDialog.value
+        if (current.isSubmitting || current.isSwitchingSet || current.isSwitchingPersona) return
+        if (current.activeSet == setNumber) return
+        viewModelScope.launch {
+            _difficultyDialog.update { it.copy(isSwitchingSet = true, errorMessage = null) }
+            val params = LinkedHashMap(current.setFormHiddenInputs)
+            params["equip_set"] = setNumber.toString()
+            val res = httpClient.postForm(EQUIP_URL, params)
+            if (!res.isSuccess) {
+                _difficultyDialog.update {
+                    it.copy(isSwitchingSet = false, errorMessage = res.errorMessage ?: "HTTP ${res.statusCode}")
+                }
+                return@launch
+            }
+            val parsed = equipmentParser.parseEquipmentPage(res.body, emptyMap())
+            if (parsed.isLoggedIn) {
+                equippedGearCache.updateFromEquipmentPage(parsed)
+                if (parsed.slots.isEmpty()) equippedGearCache.syncFromServer(force = true)
+            }
+            runCatching { repository.refreshCharacter() }
+            _difficultyDialog.update {
+                it.copy(
+                    isSwitchingSet = false,
+                    activeSet = if (parsed.isLoggedIn) parsed.activeSet else setNumber,
+                    availableSets = parsed.sets.map { s -> s.setNumber }.distinct().sorted().ifEmpty { it.availableSets },
+                    setFormHiddenInputs = parsed.setFormHiddenInputs.ifEmpty { it.setFormHiddenInputs },
+                )
+            }
+            onSwitched()
+        }
+    }
+
+    fun switchPersonaFromQuickDialog(
+        personaId: String,
+        onSwitched: () -> Unit = {},
+    ) {
+        val current = _difficultyDialog.value
+        if (current.isSubmitting || current.isSwitchingSet || current.isSwitchingPersona) return
+        viewModelScope.launch {
+            _difficultyDialog.update { it.copy(isSwitchingPersona = true, errorMessage = null) }
+            runCatching {
+                repository.switchPersona(personaId)
+                equippedGearCache.syncFromServer(force = true)
+            }
+            _difficultyDialog.update { it.copy(isOpen = false, isSwitchingPersona = false) }
+            onSwitched()
         }
     }
 
@@ -442,6 +535,7 @@ class CharacterStatsViewModel @Inject constructor(
     companion object {
         private val checkedCustomFontWorlds = java.util.Collections.synchronizedSet(mutableSetOf<Boolean>())
         private const val HOME_URL = "https://hentaiverse.org/"
+        private const val EQUIP_URL = "https://hentaiverse.org/?s=Character&ss=eq"
         private const val INVENTORY_URL = "https://hentaiverse.org/?s=Character&ss=it"
         private const val SETTINGS_URL = "https://hentaiverse.org/?s=Character&ss=se"
         private const val WEAPON_LOTTERY_URL = "https://hentaiverse.org/?s=Bazaar&ss=lt"

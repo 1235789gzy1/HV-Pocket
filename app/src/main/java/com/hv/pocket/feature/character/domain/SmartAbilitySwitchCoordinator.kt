@@ -219,10 +219,22 @@ class SmartAbilitySwitchCoordinator @Inject constructor(
             )
         }
 
+        // 预先拉取一次 ?s=Character&ss=ab（默认展示 General 常规树），
+        // 动态收集 HP Tank / MP Tank / SP Tank / Better Health/Mana/Spirit Pots 等服务端真实技能 ID，
+        // 避免静态字典缺失导致红槽主技能无法解析而被跳过！
+        val dynamicIds = linkedMapOf<String, String>()
+        val generalAbRes = httpClient.getInWorld(ABILITIES_URL, lockedIsIsekai)
+        if (generalAbRes.isSuccess) {
+            val generalAbPage = withContext(Dispatchers.Default) {
+                parser.parseAbilities(generalAbRes.body, ABILITIES_URL)
+            }
+            recordAbilityIds(generalAbPage.abilities, dynamicIds)
+        }
+
         val sourceSyncByType = sourceSlots
             .filter { !it.isLocked && !it.isEmpty && it.name.isNotBlank() && !isProtectedName(it.name) }
             .mapNotNull { slot ->
-                val abId = resolveAbilityId(slot)
+                val abId = resolveAbilityId(slot, dynamicIds)
                 if (abId.isBlank()) null else Triple(slot.slotId, abId, slot)
             }
             .groupBy { it.third.slotType }
@@ -269,6 +281,7 @@ class SmartAbilitySwitchCoordinator @Inject constructor(
                 val targetAbPage = withContext(Dispatchers.Default) {
                     parser.parseAbilities(targetAbRes.body, ABILITIES_URL)
                 }
+                recordAbilityIds(targetAbPage.abilities, dynamicIds)
                 val targetSlots = targetAbPage.slots
 
                 var updatedCount = 0
@@ -279,7 +292,7 @@ class SmartAbilitySwitchCoordinator @Inject constructor(
                 val workingBySlot = linkedMapOf<String, String>()
                 targetSlots.forEach { s ->
                     if (!s.isLocked && !s.isEmpty && s.name.isNotBlank()) {
-                        val id = resolveAbilityId(s)
+                        val id = resolveAbilityId(s, dynamicIds)
                         if (id.isNotBlank()) workingBySlot[s.slotId] = id
                     }
                 }
@@ -427,6 +440,9 @@ class SmartAbilitySwitchCoordinator @Inject constructor(
             )
         }
         val preSlots = preAbPage.slots
+        // 动态收集默认 General 常规树（HP/MP/SP Tank、药水加成等）真实服务端 ID
+        val dynamicIds = linkedMapOf<String, String>()
+        recordAbilityIds(preAbPage.abilities, dynamicIds)
 
         val settingsRes = httpClient.getInWorld(SETTINGS_URL, lockedIsIsekai)
         if (!settingsRes.isSuccess) {
@@ -519,6 +535,7 @@ class SmartAbilitySwitchCoordinator @Inject constructor(
             preAbPage
         }
         val currentSlots = currentAbPage.slots
+        recordAbilityIds(currentAbPage.abilities, dynamicIds)
 
         val preReport = GearAbilityConsistencyChecker.check(equipmentPage.slots, preSlots)
         val curReport = GearAbilityConsistencyChecker.check(equipmentPage.slots, currentSlots)
@@ -542,6 +559,7 @@ class SmartAbilitySwitchCoordinator @Inject constructor(
             val treeRes = httpClient.getInWorld(treeUrl, lockedIsIsekai)
             if (treeRes.isSuccess) {
                 val treePage = withContext(Dispatchers.Default) { parser.parseAbilities(treeRes.body, treeUrl) }
+                recordAbilityIds(treePage.abilities, dynamicIds)
                 unlockedByCategory[catEn] = treePage.abilities.filter { it.currentTier > 0 && it.id.isNotBlank() }
             }
         }
@@ -551,7 +569,7 @@ class SmartAbilitySwitchCoordinator @Inject constructor(
         val workingSlotToName = linkedMapOf<String, String>()
         currentSlots.forEach { s ->
             if (!s.isLocked && !s.isEmpty && s.name.isNotBlank()) {
-                val id = resolveAbilityId(s)
+                val id = resolveAbilityId(s, dynamicIds)
                 if (id.isNotBlank()) workingSlotToAbId[s.slotId] = id
                 workingSlotToName[s.slotId] = s.name
             }
@@ -564,12 +582,12 @@ class SmartAbilitySwitchCoordinator @Inject constructor(
                 s.name.lowercase(Locale.ROOT) !in mismatchedNameSetLower
         }
         val toMigrate = compatiblePreSlots.filter { pre ->
-            val abId = resolveAbilityId(pre)
+            val abId = resolveAbilityId(pre, dynamicIds)
             abId.isNotBlank() && workingSlotToAbId[pre.slotId] != abId && abId !in workingSlotToAbId.values
         }
         if (toMigrate.isNotEmpty()) {
             toMigrate.forEachIndexed { idx, pre ->
-                val abId = resolveAbilityId(pre)
+                val abId = resolveAbilityId(pre, dynamicIds)
                 emit(
                     4,
                     titleZh = "正在迁移原始技能搭配（${idx + 1}/${toMigrate.size}）…",
@@ -690,6 +708,56 @@ class SmartAbilitySwitchCoordinator @Inject constructor(
             }
         }
 
+        // 若存在「未装备对应护甲/武器技能组（isMissing == true）」，尝试将目标分支已解锁的技能填入空槽位（绝不消耗技能点）
+        val missingCategories = allMismatches
+            .filter { it.isMissing }
+            .distinctBy { it.requiredCategoryEn }
+        for (missing in missingCategories) {
+            val targetCatEn = missing.requiredCategoryEn
+            val unlockedCandidates = unlockedByCategory[targetCatEn].orEmpty()
+                .filter { it.currentTier > 0 && it.id.isNotBlank() && it.id !in workingSlotToAbId.values }
+                .sortedByDescending { it.currentTier }
+            if (unlockedCandidates.isEmpty()) {
+                skippedNotUnlocked += SkippedAbilityItem(
+                    abilityEn = missing.abilityNameEn,
+                    abilityZh = missing.abilityNameZh,
+                    targetCategoryEn = targetCatEn,
+                    targetCategoryZh = missing.requiredCategoryZh,
+                )
+                continue
+            }
+            var filledAny = false
+            for (cand in unlockedCandidates) {
+                val freeSlot = currentSlots.firstOrNull { s ->
+                    !s.isLocked && s.slotType == cand.slotType && !workingSlotToAbId.containsKey(s.slotId)
+                } ?: continue
+                val eqRes = httpClient.postFormEntriesInWorld(
+                    url = ABILITIES_URL,
+                    formEntries = listOf("equip_slot" to freeSlot.slotId, "equip_ability" to cand.id),
+                    isekai = lockedIsIsekai,
+                )
+                if (eqRes.isSuccess) {
+                    workingSlotToAbId[freeSlot.slotId] = cand.id
+                    workingSlotToName[freeSlot.slotId] = cand.name
+                    replacedPairs += ReplacedAbilityPair(
+                        fromEn = "Empty #${freeSlot.slotId}",
+                        fromZh = "空槽 #${freeSlot.slotId}",
+                        toEn = cand.name,
+                        toZh = AbilityDictZh.displayName(cand.name, "zh"),
+                    )
+                    filledAny = true
+                }
+            }
+            if (!filledAny) {
+                skippedNotUnlocked += SkippedAbilityItem(
+                    abilityEn = missing.abilityNameEn,
+                    abilityZh = missing.abilityNameZh,
+                    targetCategoryEn = targetCatEn,
+                    targetCategoryZh = missing.requiredCategoryZh,
+                )
+            }
+        }
+
         // 最终拉取一次该世界的技能页并刷新缓存
         val finalRes = httpClient.getInWorld(ABILITIES_URL, lockedIsIsekai)
         val finalReport = if (finalRes.isSuccess) {
@@ -749,8 +817,23 @@ class SmartAbilitySwitchCoordinator @Inject constructor(
         return eligible.maxByOrNull { semanticScore(it) }
     }
 
-    private fun resolveAbilityId(slot: AbilitySlotEntry): String =
+    private fun recordAbilityIds(
+        abilities: List<AbilityEntry>,
+        out: MutableMap<String, String>,
+    ) {
+        abilities.forEach { ab ->
+            if (ab.name.isNotBlank() && ab.id.isNotBlank()) {
+                out[ab.name.trim().lowercase(Locale.ROOT)] = ab.id.trim()
+            }
+        }
+    }
+
+    private fun resolveAbilityId(
+        slot: AbilitySlotEntry,
+        dynamicIds: Map<String, String> = emptyMap(),
+    ): String =
         slot.equippedAbilityId.takeIf { it.isNotBlank() }
+            ?: dynamicIds[slot.name.trim().lowercase(Locale.ROOT)]?.takeIf { it.isNotBlank() }
             ?: AbilityDictZh.findAbilityId(slot.name).orEmpty()
 
     private fun categoryToSlug(categoryEn: String): String? = when (categoryEn) {

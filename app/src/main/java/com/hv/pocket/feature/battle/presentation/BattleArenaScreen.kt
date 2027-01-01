@@ -43,6 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.hv.pocket.feature.character.presentation.CharacterSharedTopAppBar
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.hv.pocket.R
@@ -98,23 +99,19 @@ fun BattleArenaScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                expandedHeight = 44.dp,
-                title = { Text(stringResource(R.string.nav_battle)) },
-                actions = {
+            CharacterSharedTopAppBar(
+                navController = navController,
+                titleText = stringResource(R.string.nav_battle),
+                onRefresh = { viewModel.fetchArena() },
+                isRefreshing = uiState.isLoading,
+                refreshEnabled = !uiState.isLoading && !uiState.isEntering,
+                extraActions = {
                     IconButton(
                         onClick = { navController.navigate(Screen.BattleHistory.route) },
                     ) {
                         Icon(Icons.Default.History, contentDescription = stringResource(R.string.battle_history_title))
                     }
-                    IconButton(
-                        onClick = { viewModel.fetchArena() },
-                        enabled = !uiState.isLoading && !uiState.isEntering,
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.common_refresh))
-                    }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
     ) { ip ->

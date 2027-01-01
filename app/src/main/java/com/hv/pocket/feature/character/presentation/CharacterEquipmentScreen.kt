@@ -1386,9 +1386,17 @@ internal fun GearAbilityMismatchBanner(
             report.mismatches.forEach { m ->
                 Text(
                     text = if (isZh) {
-                        "• ${m.abilityNameZh}（${m.abilityNameEn}）：需${m.requiredCategoryZh}，当前为${m.currentGearZh}"
+                        if (m.isMissing) {
+                            "• ${m.abilityNameZh}（当前穿戴：${m.currentGearZh}）"
+                        } else {
+                            "• ${m.abilityNameZh}（${m.abilityNameEn}）：需${m.requiredCategoryZh}，当前为${m.currentGearZh}"
+                        }
                     } else {
-                        "• ${m.abilityNameEn}: requires ${m.requiredCategoryEn}, currently ${m.currentGearEn}"
+                        if (m.isMissing) {
+                            "• ${m.abilityNameEn} (currently ${m.currentGearEn})"
+                        } else {
+                            "• ${m.abilityNameEn}: requires ${m.requiredCategoryEn}, currently ${m.currentGearEn}"
+                        }
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface,

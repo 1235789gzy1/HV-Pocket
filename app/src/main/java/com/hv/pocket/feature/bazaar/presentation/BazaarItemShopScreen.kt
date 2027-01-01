@@ -74,10 +74,9 @@ fun BazaarItemShopScreen(navController: NavController) {
             }
 
             if (!state.page.isLoggedIn) {
-                TopAppBar(
-                    expandedHeight = 44.dp,
-                    title = { Text(stringResource(R.string.nav_bazaar)) },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                com.hv.pocket.feature.character.presentation.CharacterSharedTopAppBar(
+                    navController = navController,
+                    titleText = stringResource(R.string.nav_bazaar),
                 )
                 BazaarSubTabRow(navController, selectedIndex = 1)
                 Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -101,15 +100,12 @@ fun BazaarItemShopScreen(navController: NavController) {
             ) {
                 item(key = "shop_top_chrome") {
                     Column(Modifier.fillMaxWidth()) {
-                        TopAppBar(
-                            expandedHeight = 44.dp,
-                            title = { Text(stringResource(R.string.nav_bazaar)) },
-                            actions = {
-                                IconButton(onClick = { viewModel.refresh() }, enabled = !state.isLoading && !state.isSubmitting) {
-                                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sub_refresh))
-                                }
-                            },
-                            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                        com.hv.pocket.feature.character.presentation.CharacterSharedTopAppBar(
+                            navController = navController,
+                            titleText = stringResource(R.string.nav_bazaar),
+                            onRefresh = { viewModel.refresh() },
+                            isRefreshing = state.isLoading,
+                            refreshEnabled = !state.isLoading && !state.isSubmitting,
                         )
                         BazaarSubTabRow(navController, selectedIndex = 1)
 

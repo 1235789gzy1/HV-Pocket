@@ -121,7 +121,7 @@ class CharacterEquipmentViewModel @Inject constructor(
                     statusMessage = parsed.message ?: it.statusMessage,
                 )
             }
-            if (parsed.isLoggedIn) checkAbilityConsistencyAsync(parsed)
+            if (parsed.isLoggedIn) checkAbilityConsistencyAsync(parsed, forceFetch = true)
         }
     }
 
@@ -213,7 +213,7 @@ class CharacterEquipmentViewModel @Inject constructor(
                     statusMessage = null,
                 )
             }
-            if (parsed.isLoggedIn) checkAbilityConsistencyAsync(parsed)
+            if (parsed.isLoggedIn) checkAbilityConsistencyAsync(parsed, forceFetch = true)
         }
     }
 

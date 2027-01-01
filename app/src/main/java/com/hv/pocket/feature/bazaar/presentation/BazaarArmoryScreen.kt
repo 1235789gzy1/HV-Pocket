@@ -300,23 +300,12 @@ fun BazaarArmoryScreen(navController: NavController) {
     Scaffold(
         topBar = {
             if (isInSubDetail) {
-                TopAppBar(
-                    expandedHeight = 44.dp,
-                    title = { Text(stringResource(R.string.nav_bazaar)) },
-                    actions = {
-                        IconButton(
-                            onClick = { viewModel.refresh() },
-                            enabled = !state.isLoading && !state.isLoadingModify,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Refresh,
-                                contentDescription = stringResource(R.string.eqa_refresh),
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                    ),
+                com.hv.pocket.feature.character.presentation.CharacterSharedTopAppBar(
+                    navController = navController,
+                    titleText = stringResource(R.string.nav_bazaar),
+                    onRefresh = { viewModel.refresh() },
+                    isRefreshing = state.isLoading,
+                    refreshEnabled = !state.isLoading && !state.isLoadingModify,
                 )
             }
         },
@@ -347,23 +336,12 @@ fun BazaarArmoryScreen(navController: NavController) {
             }
 
             if (!state.isLoggedIn) {
-                TopAppBar(
-                    expandedHeight = 44.dp,
-                    title = { Text(stringResource(R.string.nav_bazaar)) },
-                    actions = {
-                        IconButton(
-                            onClick = { viewModel.refresh() },
-                            enabled = !state.isLoading && !state.isLoadingModify,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Refresh,
-                                contentDescription = stringResource(R.string.eqa_refresh),
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                    ),
+                com.hv.pocket.feature.character.presentation.CharacterSharedTopAppBar(
+                    navController = navController,
+                    titleText = stringResource(R.string.nav_bazaar),
+                    onRefresh = { viewModel.refresh() },
+                    isRefreshing = state.isLoading,
+                    refreshEnabled = !state.isLoading && !state.isLoadingModify,
                 )
                 BazaarSubTabRow(navController, selectedIndex = 4)
                 Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -528,23 +506,12 @@ fun BazaarArmoryScreen(navController: NavController) {
             val page = state.page
             val screenIndex = screenTabs.indexOfFirst { it.first == state.selectedScreen }.coerceAtLeast(0)
             if (page == null) {
-                TopAppBar(
-                    expandedHeight = 44.dp,
-                    title = { Text(stringResource(R.string.nav_bazaar)) },
-                    actions = {
-                        IconButton(
-                            onClick = { viewModel.refresh() },
-                            enabled = !state.isLoading && !state.isLoadingModify,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Refresh,
-                                contentDescription = stringResource(R.string.eqa_refresh),
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                    ),
+                com.hv.pocket.feature.character.presentation.CharacterSharedTopAppBar(
+                    navController = navController,
+                    titleText = stringResource(R.string.nav_bazaar),
+                    onRefresh = { viewModel.refresh() },
+                    isRefreshing = state.isLoading,
+                    refreshEnabled = !state.isLoading && !state.isLoadingModify,
                 )
                 BazaarSubTabRow(navController, selectedIndex = 4)
                 HvSubTabRow(
@@ -617,23 +584,12 @@ fun BazaarArmoryScreen(navController: NavController) {
                 // 0. 顶栏 + 功能标签 + 容量余额（随滑动自然滚出）
                 item(key = "armory_scroll_header") {
                     Column(Modifier.fillMaxWidth()) {
-                        TopAppBar(
-                            expandedHeight = 44.dp,
-                            title = { Text(stringResource(R.string.nav_bazaar)) },
-                            actions = {
-                                IconButton(
-                                    onClick = { viewModel.refresh() },
-                                    enabled = !state.isLoading && !state.isLoadingModify,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Refresh,
-                                        contentDescription = stringResource(R.string.eqa_refresh),
-                                    )
-                                }
-                            },
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                            ),
+                        com.hv.pocket.feature.character.presentation.CharacterSharedTopAppBar(
+                            navController = navController,
+                            titleText = stringResource(R.string.nav_bazaar),
+                            onRefresh = { viewModel.refresh() },
+                            isRefreshing = state.isLoading,
+                            refreshEnabled = !state.isLoading && !state.isLoadingModify,
                         )
                         BazaarSubTabRow(navController, selectedIndex = 4)
                         HvSubTabRow(

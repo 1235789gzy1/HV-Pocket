@@ -126,11 +126,13 @@ class CharacterAbilitiesViewModel @Inject constructor(
                     syncResult = result,
                 )
             }
+            refresh()
         }
     }
 
     fun refresh(url: String = _uiState.value.currentUrl) {
         if (_uiState.value.isSubmitting) return
+        refreshSyncMetaAsync()
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, currentUrl = url, errorMessage = null) }
             val res = httpClient.get(url)

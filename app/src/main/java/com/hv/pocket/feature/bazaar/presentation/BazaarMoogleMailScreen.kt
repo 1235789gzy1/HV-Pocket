@@ -95,15 +95,12 @@ fun BazaarMoogleMailScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                expandedHeight = 44.dp,
-                title = { Text(stringResource(R.string.nav_bazaar)) },
-                actions = {
-                    IconButton(onClick = { viewModel.refresh() }, enabled = !state.isLoading && !state.isSubmitting) {
-                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sub_refresh))
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+            com.hv.pocket.feature.character.presentation.CharacterSharedTopAppBar(
+                navController = navController,
+                titleText = stringResource(R.string.nav_bazaar),
+                onRefresh = { viewModel.refresh() },
+                isRefreshing = state.isLoading,
+                refreshEnabled = !state.isLoading && !state.isSubmitting,
             )
         },
     ) { ip ->
