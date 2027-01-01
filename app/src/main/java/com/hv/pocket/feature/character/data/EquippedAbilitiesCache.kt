@@ -28,6 +28,10 @@ class EquippedAbilitiesCache @Inject constructor(
 
     private val byWorld = ConcurrentHashMap<Boolean, Snapshot>()
 
+    fun invalidateAll() {
+        byWorld.clear()
+    }
+
     suspend fun updateFromPage(page: CharacterAbilitiesPage) {
         if (!page.isLoggedIn || page.slots.isEmpty()) return
         val isIsekai = runCatching { preferencesRepository.prefs.first().isekaiMode }.getOrDefault(false)

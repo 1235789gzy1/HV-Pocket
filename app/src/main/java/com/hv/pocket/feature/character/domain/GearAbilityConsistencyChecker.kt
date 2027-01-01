@@ -228,6 +228,14 @@ object GearAbilityConsistencyChecker {
             ?: return ActiveWeaponStyle.NONE
         val off = offSlot?.takeIf { !it.isEmpty && !it.isUnavailable && it.itemName.isNotBlank() }
 
+        // HV 中 Katana(太刀) 本身属于 Two-handed 类别，装备「主手太刀 + 副手胁差」即激活二天一流，
+        // 必须优先于 mainKind == TWO_HANDED 判断，否则二天一流会被误判成双手流！
+        val mainLower = main.itemName.lowercase(Locale.ROOT)
+        val offLower = off?.itemName?.lowercase(Locale.ROOT).orEmpty()
+        if (mainLower.contains("katana") && offLower.contains("wakizashi")) {
+            return ActiveWeaponStyle.NITEN
+        }
+
         val mainKind = classifyWeaponSlot(main)
         val offKind = off?.let { classifyWeaponSlot(it) } ?: WeaponSlotKind.NONE
 
@@ -235,15 +243,7 @@ object GearAbilityConsistencyChecker {
             WeaponSlotKind.STAFF -> ActiveWeaponStyle.STAFF
             WeaponSlotKind.TWO_HANDED -> ActiveWeaponStyle.TWO_HANDED
             WeaponSlotKind.ONE_HANDED -> when (offKind) {
-                WeaponSlotKind.ONE_HANDED -> {
-                    val mainLower = main.itemName.lowercase(Locale.ROOT)
-                    val offLower = off?.itemName?.lowercase(Locale.ROOT).orEmpty()
-                    if (mainLower.contains("katana") && offLower.contains("wakizashi")) {
-                        ActiveWeaponStyle.NITEN
-                    } else {
-                        ActiveWeaponStyle.DUAL_WIELD
-                    }
-                }
+                WeaponSlotKind.ONE_HANDED -> ActiveWeaponStyle.DUAL_WIELD
                 else -> ActiveWeaponStyle.ONE_HANDED
             }
             WeaponSlotKind.SHIELD, WeaponSlotKind.NONE -> ActiveWeaponStyle.NONE
@@ -381,11 +381,11 @@ object GearAbilityConsistencyChecker {
 
     private val TWO_HANDED_NAMES = listOf(
         "longsword", "greatsword", "battleaxe", "halberd", "scythe", "maul",
-        "estoc", "claymore", "zweihander", "nodachi", "two-handed", "mace",
+        "estoc", "claymore", "zweihander", "nodachi", "katana", "two-handed", "mace",
     )
 
     private val ONE_HANDED_NAMES = listOf(
-        "shortsword", "wakizashi", "katana", "rapier", "dagger", "dirk",
+        "shortsword", "wakizashi", "rapier", "dagger", "dirk",
         "club", "axe", "sword", "one-handed",
     )
 }

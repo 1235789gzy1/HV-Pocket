@@ -110,13 +110,16 @@ class GearAbilityConsistencyCheckerTest {
     }
 
     @Test
-    fun nitenIchiryuuDetectedForKatanaPlusWakizashi() {
+    fun nitenIchiryuuDetectedForTwoHandedKatanaPlusWakizashi() {
         val gear = listOf(
-            slot(1, "Main Hand", "Legendary Ethereal Katana of Slaughter", "One-handed"),
+            slot(1, "Main Hand", "Legendary Ethereal Katana of Slaughter", "Two-handed"),
             slot(2, "Off-Hand", "Legendary Ethereal Wakizashi of Balance", "One-handed"),
         )
         val abilities = listOf(
-            ability("Niten Damage"),
+            ability("2H Damage"),
+            ability("DW Accuracy"),
+            ability("2H Parry"),
+            ability("DW Crit"),
             ability("DW Damage"),
         )
 

@@ -19,6 +19,7 @@ import com.hv.pocket.feature.character.data.CharacterOverviewRepository
 import com.hv.pocket.feature.character.data.CharacterOverviewUiState
 import com.hv.pocket.feature.character.data.CharacterSubPagesParser
 import com.hv.pocket.feature.character.data.EquipmentParser
+import com.hv.pocket.feature.character.data.EquippedAbilitiesCache
 import com.hv.pocket.feature.character.data.EquippedGearCache
 import com.hv.pocket.feature.character.data.HomeCacheStore
 import com.hv.pocket.feature.character.data.HvCustomFontHelper
@@ -89,6 +90,7 @@ class CharacterStatsViewModel @Inject constructor(
     private val equipmentParser: EquipmentParser,
     private val preferencesRepository: AppPreferencesRepository,
     private val equippedGearCache: EquippedGearCache,
+    private val equippedAbilitiesCache: EquippedAbilitiesCache,
     private val preBattleCheckRepository: PreBattleCheckRepository,
     private val homeCacheStore: HomeCacheStore,
     private val uiLayoutRepository: UiLayoutRepository,
@@ -244,6 +246,8 @@ class CharacterStatsViewModel @Inject constructor(
     fun switchPersona(personaId: String) {
         viewModelScope.launch {
             repository.switchPersona(personaId)
+            equippedGearCache.invalidateEquipmentPage()
+            equippedAbilitiesCache.invalidateAll()
             equippedGearCache.syncFromServer(force = true)
         }
     }
@@ -257,6 +261,8 @@ class CharacterStatsViewModel @Inject constructor(
     fun createPersona(mode: String) {
         viewModelScope.launch {
             repository.createPersona(mode)
+            equippedGearCache.invalidateEquipmentPage()
+            equippedAbilitiesCache.invalidateAll()
             equippedGearCache.syncFromServer(force = true)
         }
     }
@@ -454,6 +460,8 @@ class CharacterStatsViewModel @Inject constructor(
                 return@launch
             }
             val parsed = equipmentParser.parseEquipmentPage(res.body, emptyMap())
+            equippedGearCache.invalidateEquipmentPage()
+            equippedAbilitiesCache.invalidateAll()
             if (parsed.isLoggedIn) {
                 equippedGearCache.updateFromEquipmentPage(parsed)
                 if (parsed.slots.isEmpty()) equippedGearCache.syncFromServer(force = true)
@@ -481,6 +489,8 @@ class CharacterStatsViewModel @Inject constructor(
             _difficultyDialog.update { it.copy(isSwitchingPersona = true, errorMessage = null) }
             runCatching {
                 repository.switchPersona(personaId)
+                equippedGearCache.invalidateEquipmentPage()
+                equippedAbilitiesCache.invalidateAll()
                 equippedGearCache.syncFromServer(force = true)
             }
             _difficultyDialog.update { it.copy(isOpen = false, isSwitchingPersona = false) }

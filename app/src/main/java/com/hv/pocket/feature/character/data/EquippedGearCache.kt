@@ -143,6 +143,8 @@ class EquippedGearCache @Inject constructor(
     val activeEquipmentSet: StateFlow<Int> = _activeEquipmentSet.asStateFlow()
     private val _availableEquipmentSets = MutableStateFlow<List<Int>>(listOf(1))
     val availableEquipmentSets: StateFlow<List<Int>> = _availableEquipmentSets.asStateFlow()
+    private val _equipPageRevision = MutableStateFlow(0L)
+    val equipPageRevision: StateFlow<Long> = _equipPageRevision.asStateFlow()
 
     /** 当前快照属于哪个世界：false=主世界(赛季外)，true=异世界(赛季服)。 */
     @Volatile
@@ -276,6 +278,12 @@ class EquippedGearCache @Inject constructor(
         }
     }
 
+    /** 切换人格或切换装备套装时立即失效当前世界的装备页缓存，避免商店/军械库对比读到旧人格的装备。 */
+    fun invalidateEquipmentPage(targetIsekai: Boolean = currentWorldIsekai) {
+        worldEquipPages.remove(targetIsekai)
+        _equipPageRevision.value = _equipPageRevision.value + 1L
+    }
+
     fun updateFromEquipmentPage(page: CharacterEquipmentPage, targetIsekai: Boolean = currentWorldIsekai) {
         val isekai = targetIsekai
         if (page.isLoggedIn && page.sets.isNotEmpty()) {
@@ -288,9 +296,21 @@ class EquippedGearCache @Inject constructor(
         }
         if (page.isLoggedIn && page.slots.isNotEmpty()) {
             val prev = worldEquipPages[isekai]
+            val prevEquipIds = prev?.slots?.map { it.slotId to it.equipId }
+            val newEquipIds = page.slots.map { it.slotId to it.equipId }
+            val gearChanged = prev == null || prev.activeSet != page.activeSet || prevEquipIds != newEquipIds
             val newDetailCount = page.slots.count { it.inlineDetail != null }
             val prevDetailCount = prev?.slots?.count { it.inlineDetail != null } ?: 0
-            if (prev == null || newDetailCount >= prevDetailCount) {
+            if (gearChanged) {
+                if (newDetailCount > 0 || page.slots.all { it.isEmpty || it.isUnavailable }) {
+                    worldEquipPages[isekai] = page
+                } else {
+                    // 新页面穿戴装备已变化（例如切换了人格或套装）但本次同步未带 inlineDetail：
+                    // 必须清除旧人格的详细缓存，迫使下次对比重新拉取完整详情，绝不能沿用旧人格装备！
+                    worldEquipPages.remove(isekai)
+                }
+                _equipPageRevision.value = _equipPageRevision.value + 1L
+            } else if (newDetailCount >= prevDetailCount) {
                 worldEquipPages[isekai] = page
             }
         }

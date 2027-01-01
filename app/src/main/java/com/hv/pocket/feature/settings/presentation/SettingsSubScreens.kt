@@ -820,6 +820,14 @@ fun AboutSettingsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        Text(
+                            text = if (isZh) "开源协议：GNU GPL-3.0（点击查看源码与许可）▸" else "License: GNU GPL-3.0 (View License) ▸",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clickable { openUrl("https://github.com/1235789gzy1/HV-Pocket/blob/main/LICENSE") }
+                                .padding(top = 4.dp),
+                        )
                     }
                 }
 

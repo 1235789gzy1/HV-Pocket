@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -288,7 +289,15 @@ class BazaarArmoryViewModel @Inject constructor(
                     currentIsIsekai = isekai
                     if (worldSwitched) {
                         cachedUpgradeContext = null
-                        _uiState.update { it.copy(upgradeMap = emptyMap(), upgradeContextLabelZh = null, upgradeContextLabelEn = null) }
+                        _uiState.update {
+                            it.copy(
+                                upgradeMap = emptyMap(),
+                                upgradeContextLabelZh = null,
+                                upgradeContextLabelEn = null,
+                                equippedDetailsBySlot = emptyMap(),
+                                quickComparePair = null,
+                            )
+                        }
                     }
                     val prev = _uiState.value.shopAllowedQualities
                     _uiState.update { it.copy(shopAllowedQualities = allowed) }
@@ -300,6 +309,45 @@ class BazaarArmoryViewModel @Inject constructor(
                             allItems = curPage.items,
                             pendingDynUrls = lastPendingDynUrls,
                             allowedQualities = allowed,
+                        )
+                    }
+                }
+        }
+
+        // 监听当前装备页变更（切换装备套装、换装或切换人格）并立即清空军械库/商店对比缓存，彻底杜绝跨人格对比旧装备
+        viewModelScope.launch {
+            equippedGearCache.equipPageRevision
+                .drop(1)
+                .collect {
+                    cachedUpgradeContext = null
+                    _uiState.update {
+                        it.copy(
+                            upgradeMap = emptyMap(),
+                            upgradeContextLabelZh = null,
+                            upgradeContextLabelEn = null,
+                            equippedDetailsBySlot = emptyMap(),
+                            quickComparePair = null,
+                        )
+                    }
+                }
+        }
+
+        // 监听人格切换（含外部或主页直接切人格）：立即失效装备缓存与对比快照
+        viewModelScope.launch {
+            overviewRepository.state
+                .map { st -> st.page?.personas?.firstOrNull { p -> p.isSelected }?.id }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    equippedGearCache.invalidateEquipmentPage()
+                    cachedUpgradeContext = null
+                    _uiState.update {
+                        it.copy(
+                            upgradeMap = emptyMap(),
+                            upgradeContextLabelZh = null,
+                            upgradeContextLabelEn = null,
+                            equippedDetailsBySlot = emptyMap(),
+                            quickComparePair = null,
                         )
                     }
                 }
