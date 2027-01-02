@@ -1,0 +1,23 @@
+HV Pocket is an unofficial, open-source native Android client for HentaiVerse (hentaiverse.org), built with Kotlin, Jetpack Compose and Material 3. Game pages are parsed directly into native screens, while an embedded WebView handles login and interactive verification.
+
+Note: this app is a client for the adult browser game HentaiVerse (E-Hentai). It contains no adult content itself, but you need your own HentaiVerse account to use it.
+
+FEATURES
+
+• Battle & automation assistance: native battle UI with hold-to-attack, real-time action speed & network latency telemetry, floating damage popups, a visual block-based condition rule engine, customizable quick macros with anti-misclick confirmation & haptics, and settlement analytics.
+
+• Character & equipment: overview, persona switching, equipment sets with quality/affix coloring & excellence ratings, a 1000-point gear rating system, stat comparison, inventory & hotbar management, abilities, training plans and Hath Perks.
+
+• Bazaar & facilities: item shop, market with reference prices, armory (organize, repair, upgrade, enchant, stat fusion planner), Snowflake's Shrine, Monster Lab daily gift tracking, MoogleMail, lotteries and currency exchange.
+
+• Multi-world, network & sync: main world & Isekai switching, background encounter/training notifications, native two-column landscape layout, scoped HTTP/SOCKS5 proxy (HV / EH / both), custom HV/EH endpoints, and full JSON / WebDAV backup & sync.
+
+PRIVACY
+
+Login cookies, rules and battle logs are stored only on your device (or on your own WebDAV server). The project operates no account collection or relay servers.
+
+DISCLAIMER
+
+HV Pocket is a community client and is not affiliated with, sponsored or endorsed by HentaiVerse or E-Hentai. It is built solely for mobile UI adaptation and interactive assistance: it does not provide unattended full-auto botting or automated RiddleMaster bypass. You are responsible for complying with the official game terms, and assume all risks of using a third-party client.
+
+License: GNU GPL-3.0. Source code: https://github.com/1235789gzy1/HV-Pocket
