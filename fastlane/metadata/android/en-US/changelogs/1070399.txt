@@ -1,0 +1,3 @@
+• About page now shows the open-source license (GNU GPL-3.0)
+• Fixed smart ability setup not recognizing the Niten (dual katana) stance
+• Fixed Armory/Shop comparison mixing equipment data across personas
