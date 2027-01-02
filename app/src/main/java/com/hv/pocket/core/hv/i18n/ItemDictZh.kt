@@ -272,6 +272,10 @@ internal object ItemDictZh {
             "一条用飞行意大利面怪物身上的面团做成的营养附肢。（等级6奖杯）" to
                 "A nutritious pasta-based appendage from the Flying Spaghetti Monster."
             ),
+        "precursor necklace" to (
+            "一条以镀镍先驱者内存条作为吊坠的项链。曾一度身价高不可攀、备受追捧，而在大崩盘之后，人们习惯把它们改造成满是锯齿、根本没法戴的饰品。" to
+                "A necklace with a nickel-plated precursor memory module used as a pendant. Once prized (and priced) above all else, after the Great Collapse it became customary to turn these into accessories too jaggedy to wear."
+            ),
         "peerless voucher" to (
             "可自由选择部位兑换一件免费灵魂绑定无双装备的凭证，由雪花女神赠予虔诚的信徒。（等级10）" to
                 "A voucher for a free soulbound Peerless equipment piece of your choice."
@@ -407,6 +411,7 @@ internal object ItemDictZh {
         "Black T-Shirt" to "黑色Ｔ恤",
         "Unicorn Horn" to "独角兽的角",
         "Noodly Appendage" to "面条般的附肢",
+        "Precursor Necklace" to "先驱者项链",
         "Festival Coupon" to "节日礼券",
         "Charm Pouch" to "护符袋",
         "Lesser Featherweight Charm" to "小型轻羽护符",

@@ -53,8 +53,8 @@ android {
          *   - stable  -> 99
          * 例如：1.6.1-beta.1 -> 1060151，1.6.1 -> 1060199，1.17.5 -> 1170599，2.0.0 -> 2000099。
          */
-        versionCode = 1070399
-        versionName = "1.7.3"
+        versionCode = 1070499
+        versionName = "1.7.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

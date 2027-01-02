@@ -1,0 +1,2 @@
+• 补充新年新奖杯「先驱者项链 (Precursor Necklace)」中文翻译、物品说明与市场参考价条目
+• 新增 F-Droid Fastlane 商店元数据并切换为静态 versionCode / versionName，支持 F-Droid 自动构建与更新

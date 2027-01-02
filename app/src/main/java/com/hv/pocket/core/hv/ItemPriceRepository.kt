@@ -179,7 +179,7 @@ class ItemPriceRepository @Inject constructor(
             "Trophies" to listOf(
                 "ManBearPig Tail", "Holy Hand Grenade of Antioch", "Mithra's Flower", "Dalek Voicebox",
                 "Lock of Blue Hair", "Bunny-Girl Costume", "Hinamatsuri Doll", "Broken Glasses", "Black T-Shirt",
-                "Sapling", "Unicorn Horn", "Noodly Appendage",
+                "Sapling", "Unicorn Horn", "Noodly Appendage", "Precursor Necklace",
             ),
             "Crystals" to listOf(
                 "Crystal of Vigor", "Crystal of Finesse", "Crystal of Swiftness", "Crystal of Fortitude",

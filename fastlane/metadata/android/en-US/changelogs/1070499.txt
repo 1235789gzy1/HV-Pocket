@@ -1,0 +1,2 @@
+• Added Chinese translation and market reference entry for the new trophy "Precursor Necklace"
+• Added F-Droid Fastlane metadata and static versionCode/versionName literals for F-Droid auto-updates
